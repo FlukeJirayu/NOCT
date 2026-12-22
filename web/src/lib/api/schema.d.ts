@@ -522,9 +522,9 @@ export interface components {
          */
         MonitorStatus: "up" | "down" | "pending" | "maintenance" | "paused";
         /** @enum {string} */
-        MonitorType: "http" | "tcp" | "ping" | "dns" | "push" | "docker";
+        MonitorType: "http" | "tcp" | "ping" | "dns" | "push" | "docker" | "memory";
         /**
-         * @description Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` must be set, matching `type`.
+         * @description Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` / `memory` must be set, matching `type`.
          *     Flat shape (instead of oneOf) keeps oapi-codegen and openapi-typescript output simple.
          *     `timeoutSeconds` must be below `intervalSeconds` and `retryIntervalSeconds`.
          */
@@ -570,6 +570,7 @@ export interface components {
             dns?: components["schemas"]["DnsConfig"];
             push?: components["schemas"]["PushConfig"];
             docker?: components["schemas"]["DockerConfig"];
+            memory?: components["schemas"]["MemoryConfig"];
         };
         HttpConfig: {
             /**
@@ -660,6 +661,27 @@ export interface components {
              *     ]
              */
             containers: string[];
+        };
+        /**
+         * @description Up while memory use is below the threshold, for the host or for every listed
+         *     container. Down also when there is no reading, for example because a container is
+         *     stopped. Uses the one-minute readings behind `GET /memory`.
+         */
+        MemoryConfig: {
+            /**
+             * @description Container names, which need DOCKER_HOST. null = the host Noct runs on
+             * @default null
+             */
+            containers: string[] | null;
+            /** @description At most 100 when the unit is percent */
+            threshold: number;
+            /**
+             * @description percent: of the host's memory, or of the container's own limit (of the host's
+             *     memory if it has none). mb: units of 1024 * 1024 bytes
+             * @default percent
+             * @enum {string}
+             */
+            unit: "percent" | "mb";
         };
         /** @description The machine Noct runs on. used + cache + free = total */
         HostMemory: {

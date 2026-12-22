@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/memory"
 )
 
 // Config is one monitor's check settings, decoded by type. Push has none: its signal
@@ -21,6 +22,7 @@ type Config struct {
 	Ping   *PingConfig
 	DNS    *DNSConfig
 	Docker *DockerConfig
+	Memory *MemoryConfig
 }
 
 // Decode reads a stored monitors.config for typ.
@@ -43,6 +45,9 @@ func Decode(typ, raw string) (Config, error) {
 	case "docker":
 		c.Docker = &DockerConfig{}
 		dst = c.Docker
+	case "memory":
+		c.Memory = &MemoryConfig{}
+		dst = c.Memory
 	case "push":
 		return c, nil
 	default:
@@ -67,6 +72,8 @@ func (c Config) Target() string {
 		return c.DNS.RecordType + " " + c.DNS.Host
 	case c.Docker != nil:
 		return "container " + strings.Join(c.Docker.Containers, ", ")
+	case c.Memory != nil:
+		return c.Memory.target()
 	default:
 		return "push"
 	}
@@ -76,11 +83,12 @@ func (c Config) Target() string {
 type Checker struct {
 	HTTP   *HTTP
 	Docker *Docker
+	Memory func() memory.Snapshot // the latest readings
 }
 
 // NewChecker builds the probes; dc is nil when Docker is not configured.
-func NewChecker(dc *docker.Client) *Checker {
-	return &Checker{HTTP: NewHTTP(), Docker: &Docker{Client: dc}}
+func NewChecker(dc *docker.Client, mem func() memory.Snapshot) *Checker {
+	return &Checker{HTTP: NewHTTP(), Docker: &Docker{Client: dc}, Memory: mem}
 }
 
 // Probe checks once. Push is never probed; the runner handles its time window.
@@ -96,6 +104,8 @@ func (k *Checker) Probe(ctx context.Context, c Config, timeout time.Duration) Re
 		return DNS(ctx, *c.DNS, timeout)
 	case c.Docker != nil:
 		return k.Docker.Check(ctx, *c.Docker, timeout)
+	case c.Memory != nil:
+		return Memory(ctx, *c.Memory, k.Memory, timeout)
 	default:
 		return Result{Message: "no probe for type " + c.Type}
 	}

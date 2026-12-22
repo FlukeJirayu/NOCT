@@ -17,7 +17,10 @@ export type FormState = {
 	recordType: RecordType;
 	resolver: string;
 	expectedValue: string;
-	containers: string[]; // docker
+	containers: string[]; // docker, memory
+	memoryOf: 'host' | 'containers';
+	threshold: number | null;
+	unit: 'percent' | 'mb';
 	method: Method;
 	body: string;
 	headers: string; // "Name: value" per line
@@ -48,6 +51,9 @@ export const emptyForm = (): FormState => ({
 	resolver: '',
 	expectedValue: '',
 	containers: [],
+	memoryOf: 'host',
+	threshold: 90,
+	unit: 'percent',
 	method: 'GET',
 	body: '',
 	headers: '',
@@ -95,6 +101,13 @@ export function fromMonitor(m: Monitor): FormState {
 	if (m.tcp) Object.assign(f, { host: m.tcp.host, port: m.tcp.port });
 	if (m.ping) Object.assign(f, { host: m.ping.host, packets: m.ping.packets ?? 3 });
 	if (m.docker) f.containers = m.docker.containers;
+	if (m.memory)
+		Object.assign(f, {
+			memoryOf: m.memory.containers ? 'containers' : 'host',
+			containers: m.memory.containers ?? [],
+			threshold: m.memory.threshold,
+			unit: m.memory.unit
+		});
 	if (m.dns)
 		Object.assign(f, {
 			host: m.dns.host,
@@ -150,6 +163,16 @@ export function toInput(f: FormState): MonitorInput {
 			return { ...base, push: {} };
 		case 'docker':
 			return { ...base, docker: { containers: f.containers } };
+		case 'memory':
+			return {
+				...base,
+				memory: {
+					// An empty list is rejected by the API, so it never turns into the host.
+					containers: f.memoryOf === 'host' ? null : f.containers,
+					threshold: f.threshold ?? 0,
+					unit: f.unit
+				}
+			};
 		case 'http': {
 			const headers: Record<string, string> = {};
 			for (const line of f.headers.split('\n')) {
@@ -175,7 +198,7 @@ export function toInput(f: FormState): MonitorInput {
 	}
 }
 
-const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker'];
+const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker', 'memory'];
 
 // Maps a 422 field such as "tcp.host" or "http.acceptedStatusCodes.0" to a form field.
 export function formField(apiField: string): keyof FormState | 'form' {

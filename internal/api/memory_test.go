@@ -61,6 +61,47 @@ func TestMemoryNow(t *testing.T) {
 	}
 }
 
+// A memory monitor goes through the same states and alerts as any other type.
+func TestMemoryMonitor(t *testing.T) {
+	srv := newTestServerDocker(t, "", false, fakeDocker(t)) // web uses 300 of its 512 MiB
+	c := newClient(t, srv)
+	c.do("POST", "/auth/setup", admin, nil)
+	s, _ := testServers.Load(srv.URL)
+	if err := s.(*Server).Memory.Sample(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	in := func(cfg map[string]any) map[string]any {
+		return map[string]any{"name": "ram", "type": "memory", "retries": 0, "memory": cfg}
+	}
+	web := []string{"web"}
+	for name, cfg := range map[string]map[string]any{
+		"percent over 100": {"containers": web, "threshold": 101},
+		"no containers":    {"containers": []string{}, "threshold": 90},
+		"no threshold":     {"containers": web},
+		"bad name":         {"containers": []string{"a/b"}, "threshold": 90},
+	} {
+		if res := c.do("POST", "/monitors", in(cfg), nil); res.StatusCode != 422 && res.StatusCode != 400 {
+			t.Errorf("%s = %d, want a validation error", name, res.StatusCode)
+		}
+	}
+	var m Monitor
+	if res := c.do("POST", "/monitors", in(map[string]any{"containers": web, "threshold": 90}), &m); res.StatusCode != 201 {
+		t.Fatalf("create = %d", res.StatusCode)
+	}
+	status := func(want MonitorStatus) func() bool {
+		return func() bool { got, _ := c.monitor(m.Id); return got.Status == want }
+	}
+	waitFor(t, "58% is below 90%", status(Up))
+	if got := c.list()[0].Target; got != "RAM web < 90%" {
+		t.Errorf("target = %q", got)
+	}
+	var put Monitor
+	if res := c.do("PUT", "/monitors/"+itoa(m.Id), in(map[string]any{"containers": web, "threshold": 200, "unit": "mb"}), &put); res.StatusCode != 200 || put.Memory == nil || put.Memory.Threshold != 200 || *put.Memory.Unit != "mb" {
+		t.Fatalf("update = %d %+v", res.StatusCode, put.Memory)
+	}
+	waitFor(t, "300 MB is over 200 MB", status(Down))
+}
+
 func TestMemoryDockerOff(t *testing.T) {
 	c := newClient(t, newTestServer(t, "", false))
 	c.do("POST", "/auth/setup", admin, nil)

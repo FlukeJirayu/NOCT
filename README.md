@@ -84,6 +84,7 @@ Noct refuses to start if a value is invalid, for example a malformed `PUBLIC_URL
 | `dns` | The name resolves, and matches the expected value if one is set | A, AAAA, CNAME, MX, TXT and NS records. Optional custom resolver. |
 | `push` | A signal arrives at `/api/v1/push/{token}` within the interval | For cron jobs and backups. `?status=down` marks the monitor down immediately. |
 | `docker` | Every selected container is running, and its healthcheck (if any) is healthy | One container or a group of up to 50. See [Docker integration](#docker-integration). |
+| `memory` | The host, or every selected container, uses less memory than the threshold | In percent or MB. See [Memory alerts](#memory-alerts). |
 
 Every type has the same scheduling settings:
 
@@ -212,6 +213,17 @@ How to read the numbers:
 
 One-minute readings are kept for 7 days, and 10-minute averages with their lowest and
 highest value for 30 days.
+
+### Memory alerts
+
+A `memory` monitor turns these readings into alerts. It uses the same retries, repeated
+alerts and notification channels as every other type. Create one from the Memory page or
+the monitor form, and choose the host or up to 50 containers.
+
+- **Percent** is of the host's memory, or of a container's own limit. A container without a
+  limit is compared with the host's memory, so MB is usually the better unit for it.
+- **No reading** also counts as down, for example when a selected container is stopped.
+- Readings are one minute old at most. To ignore short peaks, raise the number of retries.
 
 ## API, metrics and automation
 

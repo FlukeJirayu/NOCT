@@ -108,7 +108,8 @@ export const t = {
 			ping: 'Ping',
 			dns: 'DNS',
 			push: 'Push (cron job ส่งสัญญาณเข้ามา)',
-			docker: 'Docker container'
+			docker: 'Docker container',
+			memory: 'RAM (หน่วยความจำ)'
 		},
 		push: {
 			url: 'URL สำหรับส่งสัญญาณ',
@@ -134,6 +135,17 @@ export const t = {
 			containers: 'Container ที่จะเช็ค',
 			containersHint:
 				'เลือกตัวเดียวหรือหลายตัวก็ได้ เลือกหลายตัว = เช็ครวมเป็น monitor เดียว ตัวใดตัวหนึ่งมีปัญหาถือว่าล่ม และบอกชื่อตัวที่มีปัญหา ล่มเมื่อ container หยุด หาไม่เจอ healthcheck ไม่ผ่าน หรือ restart ตั้งแต่รอบก่อน ใช้ชื่อ ไม่ใช่ id เพราะ id เปลี่ยนทุกครั้งที่สร้างใหม่',
+			memoryOf: 'RAM ของ',
+			memoryHost: 'เซิร์ฟเวอร์ทั้งเครื่อง',
+			memoryContainers: 'Container ที่เลือก',
+			memoryContainersHint:
+				'เลือกได้หลายตัว ตัวใดตัวหนึ่งถึงเกณฑ์ถือว่าล่ม และบอกชื่อตัวนั้น ถ้า container หยุดหรืออ่าน RAM ไม่ได้ก็ถือว่าล่มด้วย',
+			threshold: 'ล่มเมื่อใช้ถึง',
+			unit: 'หน่วย',
+			thresholdHostHint: 'คิดจาก RAM ทั้งเครื่อง ไม่นับ cache ที่คืนได้',
+			thresholdLimitHint:
+				'คิดจาก limit ของ container ถ้าไม่ได้ตั้ง limit จะคิดจาก RAM ทั้งเครื่อง กรณีนั้นใช้หน่วย MB จะเหมาะกว่า',
+			thresholdMbHint: '1 GB = 1024 MB',
 			url: 'URL',
 			method: 'Method',
 			body: 'Body (POST)',
@@ -312,6 +324,11 @@ export const t = {
 		chartHost: 'RAM ของเซิร์ฟเวอร์ย้อนหลัง',
 		chartCompare: 'เทียบ RAM ของ container',
 		chartHint: (max: number) => `กดชื่อ container ด้านล่างเพื่อเทียบในกราฟ ได้ครั้งละ ${max} ตัว`,
+		history: 'RAM ย้อนหลัง',
+		firstOnly: (n: number, total: number) => `กราฟแสดง ${n} ตัวแรกจาก ${total} ตัว`,
+		addAlert: 'ตั้งแจ้งเตือน',
+		alertName: (names: string[]) =>
+			`RAM ${names[0] ?? 'เซิร์ฟเวอร์'}${names.length > 1 ? ` +${names.length - 1}` : ''}`,
 		showHost: 'กลับไปดูทั้งเซิร์ฟเวอร์',
 		remove: (name: string) => `เอา ${name} ออกจากกราฟ`,
 		chartLabel: (names: string) => `กราฟ RAM ของ ${names}`,

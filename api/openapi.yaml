@@ -862,12 +862,12 @@ components:
 
     MonitorType:
       type: string
-      enum: [http, tcp, ping, dns, push, docker]
+      enum: [http, tcp, ping, dns, push, docker, memory]
 
     MonitorInput:
       type: object
       description: |
-        Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` must be set, matching `type`.
+        Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` / `memory` must be set, matching `type`.
         Flat shape (instead of oneOf) keeps oapi-codegen and openapi-typescript output simple.
         `timeoutSeconds` must be below `intervalSeconds` and `retryIntervalSeconds`.
       required: [name, type]
@@ -922,6 +922,7 @@ components:
         dns: { $ref: "#/components/schemas/DnsConfig" }
         push: { $ref: "#/components/schemas/PushConfig" }
         docker: { $ref: "#/components/schemas/DockerConfig" }
+        memory: { $ref: "#/components/schemas/MemoryConfig" }
 
     HttpConfig:
       type: object
@@ -1010,6 +1011,37 @@ components:
             type: string
             pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"
           examples: [["shop-web-1", "shop-db-1"]]
+
+    MemoryConfig:
+      type: object
+      required: [threshold]
+      description: |
+        Up while memory use is below the threshold, for the host or for every listed
+        container. Down also when there is no reading, for example because a container is
+        stopped. Uses the one-minute readings behind `GET /memory`.
+      properties:
+        containers:
+          type: [array, "null"]
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          default: null
+          description: Container names, which need DOCKER_HOST. null = the host Noct runs on
+          items:
+            type: string
+            pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"
+        threshold:
+          type: integer
+          minimum: 1
+          maximum: 1048576
+          description: At most 100 when the unit is percent
+        unit:
+          type: string
+          enum: [percent, mb]
+          default: percent
+          description: |
+            percent: of the host's memory, or of the container's own limit (of the host's
+            memory if it has none). mb: units of 1024 * 1024 bytes
 
     HostMemory:
       type: object

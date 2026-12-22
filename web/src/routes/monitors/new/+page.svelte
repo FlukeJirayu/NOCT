@@ -34,9 +34,16 @@
 	title={t.monitor.newTitle}
 	initial={{
 		...emptyForm(),
-		...(data.containers.length
-			? { type: 'docker' as const, name: data.name, containers: data.containers }
-			: {}),
+		...(data.memory
+			? {
+					type: 'memory' as const,
+					name: t.memory.alertName(data.containers),
+					memoryOf: data.containers.length ? ('containers' as const) : ('host' as const),
+					containers: data.containers
+				}
+			: data.containers.length
+				? { type: 'docker' as const, name: data.name, containers: data.containers }
+				: {}),
 		notificationIds: data.channels.filter((c) => c.isDefault).map((c) => c.id)
 	}}
 	channels={data.channels}
