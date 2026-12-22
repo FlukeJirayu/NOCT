@@ -148,6 +148,58 @@ func (q *Queries) ListRawHeartbeats(ctx context.Context, arg ListRawHeartbeatsPa
 	return items, nil
 }
 
+const listRecentChanges = `-- name: ListRecentChanges :many
+SELECT c.monitor_id, c.time, c.status, c.previous_status, c.message, m.name AS monitor_name FROM status_changes c JOIN monitors m ON m.id = c.monitor_id
+WHERE c.time >= ?1 AND (CAST(?2 AS TEXT) = '' OR c.status = ?2)
+ORDER BY c.time DESC LIMIT ?3
+`
+
+type ListRecentChangesParams struct {
+	Since  int64
+	Status string
+	Max    int64
+}
+
+type ListRecentChangesRow struct {
+	MonitorID      int64
+	Time           int64
+	Status         string
+	PreviousStatus *string
+	Message        *string
+	MonitorName    string
+}
+
+// Changes of every monitor. Rows of deleted monitors wait for the purge job, so join.
+func (q *Queries) ListRecentChanges(ctx context.Context, arg ListRecentChangesParams) ([]ListRecentChangesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentChanges, arg.Since, arg.Status, arg.Max)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecentChangesRow
+	for rows.Next() {
+		var i ListRecentChangesRow
+		if err := rows.Scan(
+			&i.MonitorID,
+			&i.Time,
+			&i.Status,
+			&i.PreviousStatus,
+			&i.Message,
+			&i.MonitorName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRollup10m = `-- name: ListRollup10m :many
 SELECT monitor_id, bucket, up, down, maintenance, avg_ms, min_ms, max_ms FROM heartbeats_10m
 WHERE monitor_id = ? AND bucket >= ? AND bucket < ?

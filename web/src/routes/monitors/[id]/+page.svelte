@@ -6,6 +6,7 @@
 	import { api } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
 	import LogViewer from '#lib/components/log-viewer.svelte';
+	import RangePicker from '#lib/components/range-picker.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import ResponseChart from '#lib/components/response-chart.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
@@ -122,7 +123,7 @@
 	<PageHeader
 		title={data.monitor.name}
 		subtitle={live?.target}
-		back={{ href: resolve('/'), label: L.back }}
+		back={{ href: resolve('/monitors'), label: L.back }}
 	>
 		<StatusBadge {status} />
 		<Button variant="outline" size="sm" href={resolve('/monitors/[id]/edit', { id: String(id) })}>
@@ -163,19 +164,7 @@
 	<section class="border-b px-4 py-5 sm:px-6">
 		<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
 			<h2 class="font-medium">{L.chartTitle}</h2>
-			<div role="radiogroup" aria-label={L.rangeLabel} class="flex gap-1 rounded-md border p-0.5">
-				{#each Object.keys(ranges) as Range[] as r (r)}
-					<Button
-						size="sm"
-						variant={range === r ? 'secondary' : 'ghost'}
-						role="radio"
-						aria-checked={range === r}
-						onclick={() => (range = r)}
-					>
-						{L.ranges[r]}
-					</Button>
-				{/each}
-			</div>
+			<RangePicker ranges={Object.keys(ranges) as Range[]} bind:value={range} />
 		</div>
 		{#if failed}<p role="alert" class="text-sm text-destructive">{L.loadFailed}</p>{/if}
 		<ResponseChart {points} from={span.from} to={span.to} />

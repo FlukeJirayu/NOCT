@@ -232,7 +232,10 @@ scrape_configs:
 ```
 
 **Live events.** `GET /api/v1/events` is a Server-Sent Events stream of heartbeats and
-monitor changes. The dashboard uses this same stream.
+monitor changes. The overview and the monitor list use this same stream.
+
+**Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
+newest first. Filter with `since` and `status`, for example `?status=down` for outages.
 
 **Password reset.** Run the following on the host. It prints a new password and signs
 out every session:

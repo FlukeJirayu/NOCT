@@ -153,7 +153,7 @@ func TestDockerContainersMigration(t *testing.T) {
 	}
 }
 
-// 00005 only adds tables: monitors and their heartbeats stay.
+// 00005 only adds tables and 00006 an index: monitors, heartbeats and changes stay.
 func TestMemoryMigrationKeepsData(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "m.db")
@@ -170,6 +170,7 @@ func TestMemoryMigrationKeepsData(t *testing.T) {
 		`INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
 			VALUES ('a', 'http', 60, 10, 0, 0, 0, 'up', '[]', '{}', 1, 1)`,
 		`INSERT INTO heartbeats_raw VALUES (1, 1, 'up', 1, NULL, 0, 0)`,
+		`INSERT INTO status_changes VALUES (1, 1, 'up', NULL, NULL)`,
 	} {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
@@ -181,8 +182,8 @@ func TestMemoryMigrationKeepsData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
-	var monitors, beats, memory int
-	if err := st.R.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM monitors), (SELECT count(*) FROM heartbeats_raw), (SELECT count(*) FROM memory_raw)`).Scan(&monitors, &beats, &memory); err != nil || monitors != 1 || beats != 1 || memory != 0 {
-		t.Errorf("monitors %d, heartbeats %d, memory %d (%v); want 1, 1, 0", monitors, beats, memory, err)
+	var monitors, beats, changes, memory int
+	if err := st.R.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM monitors), (SELECT count(*) FROM heartbeats_raw), (SELECT count(*) FROM status_changes), (SELECT count(*) FROM memory_raw)`).Scan(&monitors, &beats, &changes, &memory); err != nil || monitors != 1 || beats != 1 || changes != 1 || memory != 0 {
+		t.Errorf("monitors %d, heartbeats %d, changes %d, memory %d (%v); want 1, 1, 1, 0", monitors, beats, changes, memory, err)
 	}
 }

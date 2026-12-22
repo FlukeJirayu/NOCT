@@ -20,7 +20,9 @@
 		);
 		// Push: open the edit page, where the URL to give the cron job is shown.
 		await goto(
-			data.type === 'push' ? resolve('/monitors/[id]/edit', { id: String(data.id) }) : resolve('/')
+			data.type === 'push'
+				? resolve('/monitors/[id]/edit', { id: String(data.id) })
+				: resolve('/monitors')
 		);
 		return null;
 	}
@@ -39,5 +41,5 @@
 	}}
 	channels={data.channels}
 	onsave={save}
-	oncancel={() => goto(resolve('/'))}
+	oncancel={() => goto(resolve('/monitors'))}
 />

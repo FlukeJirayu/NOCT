@@ -6,6 +6,7 @@ export const t = {
 	confirmPassword: 'ยืนยันรหัสผ่าน',
 	logout: 'ออกจากระบบ',
 	nav: {
+		overview: 'ภาพรวม',
 		monitors: 'Monitor',
 		containers: 'Container',
 		memory: 'หน่วยความจำ',
@@ -32,6 +33,27 @@ export const t = {
 		title: 'Monitor ทั้งหมด',
 		loading: 'กำลังโหลด…',
 		reconnecting: 'ขาดการเชื่อมต่อแบบ realtime กำลังเชื่อมต่อใหม่…'
+	},
+	overview: {
+		title: 'ภาพรวม',
+		live: 'อัปเดตสด',
+		monitors: 'Monitor',
+		upOf: (total: number) => `/ ${total} ปกติ`,
+		none: 'ยังไม่มี monitor',
+		outages: 'ล่มใน 24 ชม.',
+		times: 'ครั้ง',
+		atLeast: (n: number) => `${n}+`,
+		hourly: (n: number) => `จำนวนครั้งที่ล่มรายชั่วโมง ใน 24 ชม. ที่ผ่านมา รวม ${n} ครั้ง`,
+		hour: (from: string, to: string, n: number) => `${from}–${to} ล่ม ${n} ครั้ง`,
+		ago24h: '24 ชม. ก่อน',
+		now: 'ตอนนี้',
+		noOutages: 'ไม่มี monitor ล่ม',
+		attention: 'ต้องดูตอนนี้',
+		allGood: 'ทุกอย่างปกติ',
+		events: 'เหตุการณ์ล่าสุด',
+		noEvents: 'ยังไม่มีการเปลี่ยนสถานะ',
+		top: 'ใช้ RAM มากสุด',
+		seeAll: 'ดูทั้งหมด'
 	},
 	bar: {
 		empty: 'ยังไม่มีผลการเช็ค',
