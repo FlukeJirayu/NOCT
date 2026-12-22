@@ -188,7 +188,11 @@ default alert channels.
 ## Memory readings
 
 Every minute, Noct records how much memory the host uses and, with `DOCKER_HOST` set, how
-much each running container uses. There is no page for this yet; read it from the API:
+much each running container uses. The Memory page shows the latest reading, history for up
+to 30 days, the containers that use the most, and those that keep growing or use 80% or more
+of their limit. Select up to four containers to compare them in one chart.
+
+The same data is in the API:
 
 - `GET /api/v1/memory` returns the latest reading: the host's used, cache, free and swap
   memory, and each container's use and limit, highest first.

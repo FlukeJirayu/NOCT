@@ -2,6 +2,7 @@
 	import Activity from '@lucide/svelte/icons/activity';
 	import Bell from '@lucide/svelte/icons/bell';
 	import Container from '@lucide/svelte/icons/container';
+	import MemoryStick from '@lucide/svelte/icons/memory-stick';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import Settings from '@lucide/svelte/icons/settings';
 	import { resolve } from '$app/paths';
@@ -25,7 +26,8 @@
 					under: '/containers/',
 					label: t.nav.containers,
 					icon: Container
-				}
+				},
+				{ href: resolve('/memory'), under: '/memory/', label: t.nav.memory, icon: MemoryStick }
 			]
 		},
 		{
