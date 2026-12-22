@@ -9,7 +9,7 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// The 00002 rebuild of monitors must keep rows, links, cert alerts and the id counter.
+// The rebuilds of monitors in 00002 and 00007 must keep rows, links, cert alerts and the id counter.
 func TestDockerTypeMigrationKeepsData(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "m.db")
@@ -41,7 +41,7 @@ func TestDockerTypeMigrationKeepsData(t *testing.T) {
 	}
 	_ = db.Close()
 
-	st, err := Open(ctx, path) // runs 00002
+	st, err := Open(ctx, path) // runs 00002 and later
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +77,9 @@ func TestDockerTypeMigrationKeepsData(t *testing.T) {
 	}
 	if id, _ := res.LastInsertId(); id != 3 {
 		t.Errorf("new id = %d, want 3", id)
+	}
+	if _, err := st.W.ExecContext(ctx, "UPDATE monitors SET type = 'memory' WHERE id = 3"); err != nil {
+		t.Errorf("memory type rejected after migration: %v", err)
 	}
 	if _, err := st.W.ExecContext(ctx, "DELETE FROM monitors WHERE id = 1"); err != nil {
 		t.Fatal(err)

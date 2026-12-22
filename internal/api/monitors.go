@@ -345,6 +345,9 @@ func (s *Server) toMonitor(ctx context.Context, row store.Monitor) (Monitor, err
 	case Docker:
 		m.Docker = &DockerConfig{}
 		dst = m.Docker
+	case Memory:
+		m.Memory = &MemoryConfig{}
+		dst = m.Memory
 	case Push:
 		if row.PushToken != nil {
 			u := baseURLFrom(ctx) + basePath + "/push/" + *row.PushToken
@@ -443,7 +446,7 @@ func validHost(h string) bool {
 // typeConfig checks that exactly the config object for in.Type is set, validates it and
 // returns it as stored: every default filled.
 func typeConfig(in MonitorInput, add func(field, msg string)) string {
-	set := map[MonitorType]bool{Http: in.Http != nil, Tcp: in.Tcp != nil, Ping: in.Ping != nil, Dns: in.Dns != nil, Push: in.Push != nil, Docker: in.Docker != nil}
+	set := map[MonitorType]bool{Http: in.Http != nil, Tcp: in.Tcp != nil, Ping: in.Ping != nil, Dns: in.Dns != nil, Push: in.Push != nil, Docker: in.Docker != nil, Memory: in.Memory != nil}
 	for t, ok := range set {
 		if ok && t != in.Type {
 			add(string(t), "must match type")
@@ -456,6 +459,13 @@ func typeConfig(in MonitorInput, add func(field, msg string)) string {
 	host := func(field, h string) {
 		if !validHost(h) {
 			add(field, "must be a hostname or IP address (no scheme, port or path)")
+		}
+	}
+	names := func(field string, containers []string) {
+		for i, name := range containers {
+			if !docker.ValidName(name) {
+				add(fmt.Sprintf("%s.%d", field, i), "must be a container name")
+			}
 		}
 	}
 	var cfg any
@@ -506,12 +516,18 @@ func typeConfig(in MonitorInput, add func(field, msg string)) string {
 		}
 		cfg = c
 	case Docker:
-		for i, name := range in.Docker.Containers {
-			if !docker.ValidName(name) {
-				add(fmt.Sprintf("docker.containers.%d", i), "must be a container name")
-			}
-		}
+		names("docker.containers", in.Docker.Containers)
 		cfg = check.DockerConfig{Containers: in.Docker.Containers}
+	case Memory:
+		m := in.Memory
+		c := check.MemoryConfig{Containers: val(m.Containers), Threshold: int64(m.Threshold), Unit: check.Percent}
+		names("memory.containers", c.Containers)
+		if val(m.Unit) == check.MB {
+			c.Unit = check.MB
+		} else if m.Threshold > 100 {
+			add("memory.threshold", "must be at most 100 percent")
+		}
+		cfg = c
 	case Push:
 		cfg = struct{}{} // the token lives in monitors.push_token, so PUT can never change it
 	}

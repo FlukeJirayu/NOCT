@@ -3,6 +3,7 @@
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import BellPlus from '@lucide/svelte/icons/bell-plus';
 	import Gauge from '@lucide/svelte/icons/gauge';
 	import TrendingUp from '@lucide/svelte/icons/trending-up';
 	import X from '@lucide/svelte/icons/x';
@@ -161,9 +162,18 @@
 <main>
 	<PageHeader title={L.title}>
 		{#if memory}
-			<p class="text-sm text-muted-foreground">
+			<p class="text-sm text-muted-foreground max-sm:order-last max-sm:w-full">
 				{memory.sampledAt ? L.sampledAt(clock.format(new Date(memory.sampledAt))) : L.waiting}
 			</p>
+			<Button
+				variant="outline"
+				size="sm"
+				href="{resolve('/monitors/new')}?type=memory{picked
+					.map((n) => `&container=${encodeURIComponent(n)}`)
+					.join('')}"
+			>
+				<BellPlus aria-hidden="true" />{L.addAlert}
+			</Button>
 		{/if}
 	</PageHeader>
 

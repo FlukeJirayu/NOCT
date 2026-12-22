@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
@@ -8,12 +7,11 @@
 	import TrendingUp from '@lucide/svelte/icons/trending-up';
 	import { api } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
-	import MemoryChart from '#lib/components/memory-chart.svelte';
+	import MemoryHistory from '#lib/components/memory-history.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
-	import RangePicker from '#lib/components/range-picker.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { formatBytes, memoryHistory, nearLimit, type MemoryRange } from '#lib/memory.js';
+	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
@@ -109,23 +107,6 @@
 	const host = $derived(memory?.host ?? null);
 	const containers = $derived(memory?.containers ?? []);
 	const heavy = $derived(containers.filter((c) => c.growth || nearLimit(c)));
-
-	const ranges: MemoryRange[] = ['24h', '7d', '30d'];
-	let range = $state<MemoryRange>('24h');
-	let history = $state<Awaited<ReturnType<typeof memoryHistory>>>(null);
-	let historyFailed = $state(false);
-	let historyRequest = 0;
-	$effect(() => {
-		void memory?.sampledAt;
-		const r = range;
-		void untrack(async () => {
-			const mine = ++historyRequest;
-			const h = await memoryHistory(r);
-			if (mine !== historyRequest) return;
-			historyFailed = !h;
-			if (h) history = h;
-		});
-	});
 
 	const pct = (n: number, of: number) => (of > 0 ? (n / of) * 100 : 0);
 	const monitorUrl = (id: number) => resolve('/monitors/[id]', { id: String(id) });
@@ -269,27 +250,7 @@
 	</div>
 
 	{#if host}
-		<section class="border-b px-4 py-5 sm:px-6">
-			<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-				<h2 class="font-medium">{t.memory.chartHost}</h2>
-				<RangePicker {ranges} bind:value={range} />
-			</div>
-			{#if historyFailed}
-				<p role="alert" class="text-sm text-destructive">{t.detail.loadFailed}</p>
-			{/if}
-			{#if history}
-				<MemoryChart
-					from={history.from}
-					to={history.to}
-					step={history.step}
-					series={history.series.map((s) => ({
-						name: t.memory.used,
-						color: '--primary',
-						points: s.points
-					}))}
-				/>
-			{/if}
-		</section>
+		<MemoryHistory title={t.memory.chartHost} version={memory?.sampledAt} />
 	{/if}
 
 	<div class="grid grid-cols-1 border-b max-lg:divide-y lg:grid-cols-3 lg:divide-x">

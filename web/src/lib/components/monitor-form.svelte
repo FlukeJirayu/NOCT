@@ -30,7 +30,7 @@
 	let { title, initial, channels, lockType = false, pushUrl, onsave, oncancel }: Props = $props();
 	let copied = $state<boolean | 'manual'>(false);
 	let pushField = $state<HTMLInputElement | null>(null);
-	const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker'] as const;
+	const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker', 'memory'] as const;
 	const recordTypes = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as const;
 
 	async function copy() {
@@ -92,6 +92,7 @@
 		| 'resendEveryChecks'
 		| 'maxRedirects'
 		| 'port'
+		| 'threshold'
 		| 'packets',
 	label: string
 )}
@@ -190,6 +191,47 @@
 								</p>
 							</div>
 						{/if}
+					</div>
+				{:else if f.type === 'memory'}
+					<div class="grid gap-2">
+						<Label for="memoryOf">{L.memoryOf}</Label>
+						<NativeSelect.Root id="memoryOf" bind:value={f.memoryOf}>
+							<NativeSelect.Option value="host">{L.memoryHost}</NativeSelect.Option>
+							<NativeSelect.Option value="containers">{L.memoryContainers}</NativeSelect.Option>
+						</NativeSelect.Root>
+					</div>
+					{#if f.memoryOf === 'containers'}
+						<div class="grid gap-2">
+							<Label for="containers">{L.containers}</Label>
+							<ContainerPicker
+								bind:selected={f.containers}
+								invalid={!!errors.containers}
+								describedby="containers-hint{errors.containers ? ' containers-error' : ''}"
+							/>
+							<p id="containers-hint" class="text-xs text-muted-foreground">
+								{L.memoryContainersHint}
+							</p>
+							{@render err('containers')}
+						</div>
+					{/if}
+					<div class="grid gap-2">
+						<div class="grid grid-cols-2 gap-4">
+							{@render num('threshold', L.threshold)}
+							<div class="grid content-start gap-2">
+								<Label for="unit">{L.unit}</Label>
+								<NativeSelect.Root id="unit" bind:value={f.unit}>
+									<NativeSelect.Option value="percent">%</NativeSelect.Option>
+									<NativeSelect.Option value="mb">MB</NativeSelect.Option>
+								</NativeSelect.Root>
+							</div>
+						</div>
+						<p class="text-xs text-muted-foreground">
+							{f.unit === 'mb'
+								? L.thresholdMbHint
+								: f.memoryOf === 'host'
+									? L.thresholdHostHint
+									: L.thresholdLimitHint}
+						</p>
 					</div>
 				{:else if f.type === 'push'}
 					<div class="grid gap-2 rounded-md border bg-muted/40 p-3">

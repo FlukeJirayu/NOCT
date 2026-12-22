@@ -5,6 +5,7 @@
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import { api } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
+	import MemoryHistory from '#lib/components/memory-history.svelte';
 	import LogViewer from '#lib/components/log-viewer.svelte';
 	import RangePicker from '#lib/components/range-picker.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
@@ -134,9 +135,11 @@
 	<!-- Every cell draws its right and bottom line; the margin hides the outer ones. -->
 	<div class="overflow-hidden border-b">
 		<dl
-			class="-mr-px -mb-px grid grid-cols-2 sm:grid-cols-3 {certDays === null
-				? 'xl:grid-cols-5'
-				: 'xl:grid-cols-6'}"
+			class="-mr-px -mb-px grid grid-cols-2 {data.monitor.memory
+				? 'xl:grid-cols-4'
+				: certDays === null
+					? 'sm:grid-cols-3 xl:grid-cols-5'
+					: 'sm:grid-cols-3 xl:grid-cols-6'}"
 		>
 			{#each uptimes as [r, v] (r)}
 				<div class="border-r border-b px-4 py-4 sm:px-6">
@@ -144,12 +147,14 @@
 					<dd class="mt-1 text-2xl tabular-nums">{v == null ? t.monitor.noData : `${v}%`}</dd>
 				</div>
 			{/each}
-			<div class="border-r border-b px-4 py-4 sm:px-6">
-				<dt class="text-sm text-muted-foreground">{L.avgResponse}</dt>
-				<dd class="mt-1 text-2xl tabular-nums">
-					{s?.avgResponseMs24h == null ? t.monitor.noData : t.monitor.ms(s.avgResponseMs24h)}
-				</dd>
-			</div>
+			{#if !data.monitor.memory}
+				<div class="border-r border-b px-4 py-4 sm:px-6">
+					<dt class="text-sm text-muted-foreground">{L.avgResponse}</dt>
+					<dd class="mt-1 text-2xl tabular-nums">
+						{s?.avgResponseMs24h == null ? t.monitor.noData : t.monitor.ms(s.avgResponseMs24h)}
+					</dd>
+				</div>
+			{/if}
 			{#if certDays !== null}
 				<div class="border-r border-b px-4 py-4 sm:px-6">
 					<dt class="text-sm text-muted-foreground">{L.cert}</dt>
@@ -161,14 +166,22 @@
 		</dl>
 	</div>
 
-	<section class="border-b px-4 py-5 sm:px-6">
-		<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-			<h2 class="font-medium">{L.chartTitle}</h2>
-			<RangePicker ranges={Object.keys(ranges) as Range[]} bind:value={range} />
-		</div>
-		{#if failed}<p role="alert" class="text-sm text-destructive">{L.loadFailed}</p>{/if}
-		<ResponseChart {points} from={span.from} to={span.to} />
-	</section>
+	{#if data.monitor.memory}
+		<MemoryHistory
+			title={t.memory.history}
+			names={data.monitor.memory.containers ?? []}
+			version={live?.lastCheckedAt}
+		/>
+	{:else}
+		<section class="border-b px-4 py-5 sm:px-6">
+			<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+				<h2 class="font-medium">{L.chartTitle}</h2>
+				<RangePicker ranges={Object.keys(ranges) as Range[]} bind:value={range} />
+			</div>
+			{#if failed}<p role="alert" class="text-sm text-destructive">{L.loadFailed}</p>{/if}
+			<ResponseChart {points} from={span.from} to={span.to} />
+		</section>
+	{/if}
 
 	<section class="border-b px-4 py-5 sm:px-6">
 		<h2 class="mb-4 font-medium">{L.events}</h2>

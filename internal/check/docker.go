@@ -58,20 +58,25 @@ func (d *Docker) Check(ctx context.Context, cfg DockerConfig, timeout time.Durat
 			failed = append(failed, name+": "+last)
 		}
 	}
-	res := Result{OK: len(failed) == 0, ResponseMs: elapsedMs(start)}
-	n := len(cfg.Containers)
+	return Result{
+		OK: len(failed) == 0, ResponseMs: elapsedMs(start),
+		Message: groupMessage(len(cfg.Containers), failed, last, "running", "down"),
+	}
+}
+
+// groupMessage sums up a check of n containers. One container just shows its own state.
+func groupMessage(n int, failed []string, last, good, bad string) string {
 	switch {
 	case n == 1:
-		res.Message = last
-	case res.OK:
-		res.Message = fmt.Sprintf("all %d containers running", n)
-	default:
-		res.Message = fmt.Sprintf("%d of %d down: %s", len(failed), n, strings.Join(failed[:min(len(failed), maxListed)], "; "))
-		if more := len(failed) - maxListed; more > 0 {
-			res.Message += fmt.Sprintf("; and %d more", more)
-		}
+		return last
+	case len(failed) == 0:
+		return fmt.Sprintf("all %d containers %s", n, good)
 	}
-	return res
+	msg := fmt.Sprintf("%d of %d %s: %s", len(failed), n, bad, strings.Join(failed[:min(len(failed), maxListed)], "; "))
+	if more := len(failed) - maxListed; more > 0 {
+		msg += fmt.Sprintf("; and %d more", more)
+	}
+	return msg
 }
 
 func judge(st docker.State, restarted bool) (ok bool, msg string) {
