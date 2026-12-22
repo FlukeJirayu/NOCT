@@ -20,76 +20,77 @@
 	--popover-foreground: #092a33;
 	--primary: #007e75;
 	--primary-foreground: oklch(1 0 0);
-	--secondary: oklch(0.97 0 0);
+	--secondary: oklch(0.955 0.008 180);
 	--secondary-foreground: oklch(0.205 0 0);
-	--muted: oklch(0.97 0 0);
-	--muted-foreground: oklch(0.556 0 0);
+	--muted: oklch(0.965 0.005 180);
+	--muted-foreground: oklch(0.5 0.015 180);
 	--accent: #e7f8f3;
 	--accent-foreground: #092a33;
 	--destructive: oklch(0.577 0.245 27.325);
-	--border: oklch(0.922 0 0);
-	--input: oklch(0.922 0 0);
+	--border: oklch(0.91 0.006 180);
+	--input: oklch(0.85 0.01 180);
 	--ring: #007e75;
 	--chart-1: oklch(0.87 0 0);
 	--chart-2: oklch(0.556 0 0);
 	--chart-3: oklch(0.439 0 0);
 	--chart-4: oklch(0.371 0 0);
 	--chart-5: oklch(0.269 0 0);
-	--radius: 0.625rem;
-	--sidebar: oklch(0.985 0 0);
-	--sidebar-foreground: oklch(0.145 0 0);
+	--radius: 0.5rem;
+	--sidebar: #f4f8f6;
+	--sidebar-foreground: #092a33;
 	--sidebar-primary: #007e75;
 	--sidebar-primary-foreground: oklch(1 0 0);
-	--sidebar-accent: oklch(0.97 0 0);
-	--sidebar-accent-foreground: oklch(0.205 0 0);
-	--sidebar-border: oklch(0.922 0 0);
+	--sidebar-accent: #e2efea;
+	--sidebar-accent-foreground: #092a33;
+	--sidebar-border: oklch(0.91 0.006 180);
 	--sidebar-ring: oklch(0.708 0 0);
 	/* Monitor status. Always pair the colour with an icon or text. */
-	--status-up: oklch(0.62 0.16 150);
-	--status-down: oklch(0.58 0.22 27);
-	--status-pending: oklch(0.75 0.16 75);
-	--status-maintenance: oklch(0.6 0.15 255);
-	--status-paused: oklch(0.6 0 0);
+	--status-up: oklch(0.52 0.11 158);
+	--status-down: oklch(0.54 0.19 25);
+	--status-pending: oklch(0.54 0.11 75);
+	--status-maintenance: oklch(0.52 0.13 255);
+	--status-paused: oklch(0.52 0 0);
 }
 
 .dark {
-	/* Dark mode: mint #47ECC3 on the guide's night background #061F26. */
-	--background: #061f26;
+	/* Dark mode: the guide's mint #47ECC3 on a near-black green, darker than its night
+	   background #061F26 so thin lines and muted status colours stand out. */
+	--background: #0c100f;
 	--foreground: oklch(0.985 0 0);
-	--card: #0c2b33;
+	--card: #111716;
 	--card-foreground: oklch(0.985 0 0);
-	--popover: #0c2b33;
+	--popover: #141b19;
 	--popover-foreground: oklch(0.985 0 0);
 	--primary: #47ecc3;
 	--primary-foreground: #092a33;
-	--secondary: #143a43;
+	--secondary: #1c2523;
 	--secondary-foreground: oklch(0.985 0 0);
-	--muted: #143a43;
-	--muted-foreground: oklch(0.76 0.03 200);
-	--accent: #143a43;
+	--muted: #19211f;
+	--muted-foreground: oklch(0.72 0.015 175);
+	--accent: #1c2826;
 	--accent-foreground: oklch(0.985 0 0);
-	--destructive: oklch(0.704 0.191 22.216);
-	--border: oklch(1 0 0 / 10%);
-	--input: oklch(1 0 0 / 15%);
+	--destructive: oklch(0.7 0.15 22);
+	--border: oklch(1 0.02 170 / 11%);
+	--input: oklch(1 0.02 170 / 20%);
 	--ring: #47ecc3;
 	--chart-1: oklch(0.87 0 0);
 	--chart-2: oklch(0.556 0 0);
 	--chart-3: oklch(0.439 0 0);
 	--chart-4: oklch(0.371 0 0);
 	--chart-5: oklch(0.269 0 0);
-	--sidebar: #0c2b33;
+	--sidebar: #060908;
 	--sidebar-foreground: oklch(0.985 0 0);
 	--sidebar-primary: #47ecc3;
 	--sidebar-primary-foreground: oklch(0.985 0 0);
-	--sidebar-accent: oklch(0.269 0 0);
+	--sidebar-accent: #16211e;
 	--sidebar-accent-foreground: oklch(0.985 0 0);
-	--sidebar-border: oklch(1 0 0 / 10%);
+	--sidebar-border: oklch(1 0.02 170 / 11%);
 	--sidebar-ring: oklch(0.556 0 0);
-	--status-up: oklch(0.72 0.17 150);
-	--status-down: oklch(0.68 0.2 25);
-	--status-pending: oklch(0.82 0.15 80);
-	--status-maintenance: oklch(0.7 0.14 255);
-	--status-paused: oklch(0.65 0 0);
+	--status-up: oklch(0.74 0.09 160);
+	--status-down: oklch(0.7 0.15 22);
+	--status-pending: oklch(0.8 0.1 82);
+	--status-maintenance: oklch(0.72 0.1 255);
+	--status-paused: oklch(0.68 0 0);
 }
 
 @theme inline {

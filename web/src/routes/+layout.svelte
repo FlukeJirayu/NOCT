@@ -3,16 +3,21 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
+	import Menu from '@lucide/svelte/icons/menu';
 	import { api } from '#lib/api/client.js';
+	import AppLogo from '#lib/components/app-logo.svelte';
+	import AppNav from '#lib/components/app-nav.svelte';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { t } from '#lib/strings.js';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
+	let menuOpen = $state(false);
 
 	async function logout() {
+		menuOpen = false;
 		await api.POST('/auth/logout');
 		await invalidateAll();
 		await goto(resolve('/login'));
@@ -24,46 +29,37 @@
 </svelte:head>
 
 {#if data.user}
-	<header class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2">
-		<a href={resolve('/')} class="shrink-0" aria-label={t.appName}>
-			<img
-				src="/brand/noct-wide.svg"
-				alt=""
-				width="96"
-				height="30"
-				class="h-7.5 w-auto dark:hidden"
+	<div class="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+		<aside class="sticky top-0 hidden h-dvh border-r border-sidebar-border lg:block">
+			<AppNav username={data.user.username} onlogout={logout} />
+		</aside>
+		<header class="flex h-14 items-center gap-2 border-b bg-sidebar px-2 sm:px-4 lg:hidden">
+			<Button
+				variant="ghost"
+				size="icon"
+				aria-label={t.nav.open}
+				aria-haspopup="dialog"
+				onclick={() => (menuOpen = true)}
+			>
+				<Menu />
+			</Button>
+			<a href={resolve('/')} class="rounded-sm" aria-label={t.appName}><AppLogo /></a>
+		</header>
+		<div class="min-w-0">{@render children()}</div>
+	</div>
+	<Dialog.Root bind:open={menuOpen}>
+		<Dialog.Content
+			class="top-0 left-0 h-dvh w-64 max-w-none translate-x-0 translate-y-0 gap-0 rounded-none p-0 sm:max-w-none data-open:zoom-in-100 data-open:slide-in-from-left data-closed:zoom-out-100 data-closed:slide-out-to-left"
+		>
+			<Dialog.Title class="sr-only">{t.nav.main}</Dialog.Title>
+			<AppNav
+				username={data.user.username}
+				onlogout={logout}
+				onnavigate={() => (menuOpen = false)}
 			/>
-			<img
-				src="/brand/noct-wide-dark.svg"
-				alt=""
-				width="96"
-				height="30"
-				class="hidden h-7.5 w-auto dark:block"
-			/>
-		</a>
-		<nav aria-label={t.nav.main} class="flex gap-1 text-sm whitespace-nowrap">
-			{#each [{ href: resolve('/'), label: t.nav.monitors }, { href: resolve('/containers'), label: t.nav.containers }, { href: resolve('/notifications'), label: t.nav.notifications }, { href: resolve('/settings'), label: t.nav.settings }] as link (link.href)}
-				<a
-					href={link.href}
-					aria-current={page.url.pathname === link.href ||
-					(link.href !== resolve('/') && page.url.pathname.startsWith(link.href + '/'))
-						? 'page'
-						: undefined}
-					class="rounded-md px-2 py-1 text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-primary"
-				>
-					{link.label}
-				</a>
-			{/each}
-		</nav>
-		<!-- the name hides on phones so the header fits 375px -->
-		<span class="ml-auto hidden text-sm text-muted-foreground sm:inline">
-			{t.loggedInAs(data.user.username)}
-		</span>
-		<Button variant="ghost" size="sm" class="ml-auto sm:ml-0" onclick={logout}>{t.logout}</Button>
-		<ThemeToggle />
-	</header>
+		</Dialog.Content>
+	</Dialog.Root>
 {:else}
 	<div class="fixed top-3 right-3"><ThemeToggle /></div>
+	{@render children()}
 {/if}
-
-{@render children()}

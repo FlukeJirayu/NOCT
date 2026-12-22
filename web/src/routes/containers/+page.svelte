@@ -10,6 +10,7 @@
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import PageHeader from '#lib/components/page-header.svelte';
 	import { groupByProject } from '#lib/containers.js';
 	import type { components } from '#lib/api/schema.js';
 	import { t } from '#lib/strings.js';
@@ -67,7 +68,7 @@
 </script>
 
 {#snippet row(c: Container)}
-	<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
+	<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 sm:px-6">
 		<div class="grid min-w-48 flex-1 gap-0.5">
 			<p class="truncate font-mono text-sm font-medium">{c.name}</p>
 			<p class="truncate text-xs text-muted-foreground" title={c.image}>{c.image}</p>
@@ -98,17 +99,17 @@
 
 <svelte:head><title>{L.title} · {t.appName}</title></svelte:head>
 
-<main class="mx-auto max-w-3xl p-4 sm:p-6">
-	<h1 class="mb-4 text-2xl font-bold">{L.title}</h1>
+<main>
+	<PageHeader title={L.title} />
 
 	{#if data.off}
-		<div class="grid gap-3 rounded-lg border p-4">
+		<div class="grid max-w-3xl gap-3 px-4 py-6 sm:px-6">
 			<h2 class="font-semibold">{L.offTitle}</h2>
 			<p class="text-sm text-muted-foreground">{L.offBody}</p>
 			<pre class="overflow-x-auto rounded-md bg-muted p-3 text-xs">{dockerHostExample}</pre>
 		</div>
 	{:else if data.error}
-		<div class="flex flex-wrap items-center gap-3 rounded-lg border p-4">
+		<div class="flex flex-wrap items-center gap-3 border-b px-4 py-6 sm:px-6">
 			<TriangleAlert class="size-5 shrink-0 text-destructive" aria-hidden="true" />
 			<div class="grid gap-0.5">
 				<p class="font-medium">{L.error}</p>
@@ -119,7 +120,7 @@
 			</Button>
 		</div>
 	{:else}
-		<div class="mb-3 flex flex-wrap items-center gap-3">
+		<div class="flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:px-6">
 			<Input
 				type="search"
 				bind:value={q}
@@ -150,15 +151,15 @@
 			</p>
 		</div>
 		{#if shown.length === 0}
-			<p class="rounded-lg border border-dashed p-8 text-center text-muted-foreground">
+			<p class="px-4 py-16 text-center text-muted-foreground">
 				{L.empty}
 			</p>
 		{:else}
 			{#if grouped}
-				<div class="grid gap-3">
+				<div>
 					{#each groups as g (g.project)}
-						<section class="rounded-lg border" aria-label={g.project || L.noProject}>
-							<div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+						<section class="border-b" aria-label={g.project || L.noProject}>
+							<div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 sm:px-6">
 								<h2 class="min-w-48 flex-1">
 									<button
 										type="button"
@@ -190,7 +191,7 @@
 								{/if}
 							</div>
 							{#if g.open}
-								<ul class="divide-y border-t">
+								<ul class="divide-y border-t bg-muted/40 sm:pl-6">
 									{#each g.items as c (c.name)}{@render row(c)}{/each}
 								</ul>
 							{/if}
@@ -198,7 +199,7 @@
 					{/each}
 				</div>
 			{:else}
-				<ul class="divide-y rounded-lg border">
+				<ul class="divide-y border-b">
 					{#each shown as c (c.name)}{@render row(c)}{/each}
 				</ul>
 			{/if}

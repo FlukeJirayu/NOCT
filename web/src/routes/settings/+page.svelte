@@ -7,7 +7,8 @@
 	import { copyText } from '#lib/clipboard.js';
 	import type { components } from '#lib/api/schema.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
+	import FormSection from '#lib/components/form-section.svelte';
+	import PageHeader from '#lib/components/page-header.svelte';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -124,15 +125,11 @@
 
 <svelte:head><title>{L.title} · {t.appName}</title></svelte:head>
 
-<main class="mx-auto grid max-w-3xl gap-6 p-4 sm:p-6">
-	<h1 class="text-2xl font-bold">{L.title}</h1>
+<main>
+	<PageHeader title={L.title} />
 
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{L.keysTitle}</h2></Card.Title>
-			<Card.Description>{L.keysHint}</Card.Description>
-		</Card.Header>
-		<Card.Content class="grid gap-4">
+	<FormSection title={L.keysTitle} description={L.keysHint}>
+		<div class="grid gap-4">
 			{#if created}
 				<div class="grid gap-2 rounded-lg border border-primary/40 bg-accent p-3" role="status">
 					<p class="text-sm font-medium">{L.createdOnce(created.name)}</p>
@@ -208,15 +205,11 @@
 					{/each}
 				</ul>
 			{/if}
-		</Card.Content>
-	</Card.Root>
+		</div>
+	</FormSection>
 
-	<Card.Root>
-		<Card.Header>
-			<Card.Title><h2>{L.passwordTitle}</h2></Card.Title>
-			<Card.Description>{L.passwordHint}</Card.Description>
-		</Card.Header>
-		<Card.Content>
+	<FormSection title={L.passwordTitle} description={L.passwordHint}>
+		<div>
 			<form class="grid max-w-sm gap-4" onsubmit={changePassword} novalidate>
 				{#if pw.form}<p role="alert" class="text-sm text-destructive">{pw.form}</p>{/if}
 				{#if pw.ok}<p role="status" class="text-sm text-status-up">{L.passwordChanged}</p>{/if}
@@ -264,8 +257,8 @@
 					{L.changePassword}
 				</Button>
 			</form>
-		</Card.Content>
-	</Card.Root>
+		</div>
+	</FormSection>
 </main>
 
 <Dialog.Root bind:open={revokeOpen}>

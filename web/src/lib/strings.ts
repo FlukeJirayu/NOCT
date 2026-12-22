@@ -10,7 +10,10 @@ export const t = {
 		containers: 'Container',
 		notifications: 'การแจ้งเตือน',
 		settings: 'ตั้งค่า',
-		main: 'เมนูหลัก'
+		main: 'เมนูหลัก',
+		open: 'เปิดเมนู',
+		watch: 'เฝ้าดู',
+		system: 'ระบบ'
 	},
 	loggedInAs: (name: string) => `เข้าสู่ระบบในชื่อ ${name}`,
 	setup: {

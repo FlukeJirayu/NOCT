@@ -45,13 +45,18 @@
 				axes: [
 					{
 						stroke: fg,
-						grid: { stroke: grid, width: 1 },
+						grid: { stroke: grid, width: 1, dash: [4, 4] },
 						ticks: { stroke: grid },
 						// Thai 24h clock for short ranges, day and month for long ones.
 						values: (_u, splits) =>
 							splits.map((v) => (to - from <= 2 * DAY ? hm : dm).format(v * 1000))
 					},
-					{ stroke: fg, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid }, size: 48 }
+					{
+						stroke: fg,
+						grid: { stroke: grid, width: 1, dash: [4, 4] },
+						ticks: { stroke: grid },
+						size: 48
+					}
 				],
 				series: [
 					{},
