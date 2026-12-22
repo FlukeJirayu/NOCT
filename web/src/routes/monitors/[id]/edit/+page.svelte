@@ -15,7 +15,7 @@
 			body: input
 		});
 		if (error) return error;
-		await goto(resolve('/'));
+		await goto(resolve('/monitors'));
 		return null;
 	}
 </script>
@@ -29,5 +29,5 @@
 	lockType
 	pushUrl={data.monitor.push?.url}
 	onsave={save}
-	oncancel={() => goto(resolve('/'))}
+	oncancel={() => goto(resolve('/monitors'))}
 />

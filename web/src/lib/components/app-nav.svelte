@@ -2,6 +2,7 @@
 	import Activity from '@lucide/svelte/icons/activity';
 	import Bell from '@lucide/svelte/icons/bell';
 	import Container from '@lucide/svelte/icons/container';
+	import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 	import MemoryStick from '@lucide/svelte/icons/memory-stick';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import Settings from '@lucide/svelte/icons/settings';
@@ -20,7 +21,13 @@
 		{
 			label: t.nav.watch,
 			links: [
-				{ href: resolve('/'), under: '/monitors/', label: t.nav.monitors, icon: Activity },
+				{ href: resolve('/'), under: null, label: t.nav.overview, icon: LayoutDashboard },
+				{
+					href: resolve('/monitors'),
+					under: '/monitors/',
+					label: t.nav.monitors,
+					icon: Activity
+				},
 				{
 					href: resolve('/containers'),
 					under: '/containers/',
@@ -66,7 +73,7 @@
 						<li>
 							<a
 								href={link.href}
-								aria-current={path === link.href || path.startsWith(link.under)
+								aria-current={path === link.href || (link.under && path.startsWith(link.under))
 									? 'page'
 									: undefined}
 								onclick={onnavigate}

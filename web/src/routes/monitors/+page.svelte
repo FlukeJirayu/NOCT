@@ -1,0 +1,184 @@
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import Plus from '@lucide/svelte/icons/plus';
+	import Search from '@lucide/svelte/icons/search';
+	import { api } from '#lib/api/client.js';
+	import type { components } from '#lib/api/schema.js';
+	import DeleteMonitorDialog from '#lib/components/delete-monitor-dialog.svelte';
+	import PageHeader from '#lib/components/page-header.svelte';
+	import MonitorRow from '#lib/components/monitor-row.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import { monitors } from '#lib/monitors.svelte.js';
+	import { t } from '#lib/strings.js';
+
+	type Status = components['schemas']['MonitorStatus'];
+
+	let deleting = $state<{ id: number; name: string } | null>(null);
+	let deleteOpen = $state(false);
+	let query = $state('');
+	let tag = $state<string | null>(null);
+
+	$effect(() => monitors.use());
+
+	// Down first, then the ones that need attention, healthy and paused last.
+	const rank: Record<Status, number> = { down: 0, pending: 1, up: 2, maintenance: 3, paused: 4 };
+	const filterOrder: Status[] = ['down', 'pending', 'up', 'maintenance', 'paused'];
+	// The overview links here with ?status=
+	let status = $state(filterOrder.find((s) => s === page.url.searchParams.get('status')) ?? null);
+
+	// A selected filter stays visible even when nothing matches it any more.
+	const tags = $derived(
+		[...new Set([...monitors.items.flatMap((m) => m.tags), ...(tag ? [tag] : [])])].sort()
+	);
+	const counts = $derived(
+		monitors.items.reduce<Partial<Record<Status, number>>>(
+			(acc, m) => ((acc[m.status] = (acc[m.status] ?? 0) + 1), acc),
+			{}
+		)
+	);
+	const visible = $derived.by(() => {
+		const q = query.trim().toLowerCase();
+		return monitors.items
+			.filter(
+				(m) =>
+					(!status || m.status === status) &&
+					(!tag || m.tags.includes(tag)) &&
+					(!q || m.name.toLowerCase().includes(q) || m.target.toLowerCase().includes(q))
+			)
+			.toSorted(
+				(a, b) =>
+					rank[a.status] - rank[b.status] || a.name.localeCompare(b.name, 'th', { numeric: true })
+			);
+	});
+	const filtered = $derived(!!(query.trim() || status || tag));
+
+	async function toggle(id: number, paused: boolean) {
+		const path = paused ? '/monitors/{monitorId}/resume' : '/monitors/{monitorId}/pause';
+		await api.POST(path, { params: { path: { monitorId: id } } });
+	}
+
+	async function remove() {
+		if (!deleting) return;
+		await api.DELETE('/monitors/{monitorId}', { params: { path: { monitorId: deleting.id } } });
+	}
+
+	function clear() {
+		query = '';
+		status = null;
+		tag = null;
+	}
+</script>
+
+<svelte:head><title>{t.home.title} · {t.appName}</title></svelte:head>
+
+<main>
+	<PageHeader title={t.home.title}>
+		{#if monitors.loaded && !monitors.connected}
+			<p role="status" class="text-sm text-muted-foreground">{t.home.reconnecting}</p>
+		{/if}
+		<Button href={resolve('/monitors/new')}><Plus />{t.monitor.add}</Button>
+	</PageHeader>
+
+	{#if !monitors.loaded}
+		<div class="divide-y border-b" aria-busy="true" aria-label={t.home.loading}>
+			{#each { length: 6 }, i (i)}
+				<div class="flex items-center gap-4 px-4 py-4 sm:px-6">
+					<Skeleton class="h-4 w-48" /><Skeleton class="h-4 w-16" /><Skeleton class="h-6 flex-1" />
+				</div>
+			{/each}
+		</div>
+	{:else if monitors.items.length === 0}
+		<div class="px-4 py-20 text-center">
+			<p class="mb-4 text-muted-foreground">{t.dashboard.emptyHint}</p>
+			<Button href={resolve('/monitors/new')}><Plus />{t.dashboard.addFirst}</Button>
+		</div>
+	{:else}
+		<div class="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-6">
+			<div class="relative w-full sm:w-64">
+				<Search
+					class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+					aria-hidden="true"
+				/>
+				<Input
+					type="search"
+					bind:value={query}
+					placeholder={t.dashboard.search}
+					aria-label={t.dashboard.search}
+					class="pl-8"
+				/>
+			</div>
+			<div class="flex flex-wrap gap-1" role="group" aria-label={t.dashboard.statusFilter}>
+				<Button
+					size="sm"
+					variant={status === null ? 'secondary' : 'ghost'}
+					aria-pressed={status === null}
+					onclick={() => (status = null)}
+				>
+					{t.dashboard.all} <span class="tabular-nums">{monitors.items.length}</span>
+				</Button>
+				{#each filterOrder.filter((s) => counts[s] || status === s) as s (s)}
+					<Button
+						size="sm"
+						variant={status === s ? 'secondary' : 'ghost'}
+						aria-pressed={status === s}
+						onclick={() => (status = status === s ? null : s)}
+					>
+						<span
+							class="size-2 rounded-full"
+							style="background: var(--status-{s})"
+							aria-hidden="true"
+						></span>
+						{t.status[s]} <span class="tabular-nums">{counts[s] ?? 0}</span>
+					</Button>
+				{/each}
+			</div>
+			{#if tags.length}
+				<div class="flex flex-wrap gap-1" role="group" aria-label={t.dashboard.tagFilter}>
+					{#each tags as tg (tg)}
+						<Button
+							size="sm"
+							variant={tag === tg ? 'secondary' : 'outline'}
+							aria-pressed={tag === tg}
+							onclick={() => (tag = tag === tg ? null : tg)}
+						>
+							#{tg}
+						</Button>
+					{/each}
+				</div>
+			{/if}
+			{#if filtered && visible.length}
+				<Button size="sm" variant="ghost" onclick={clear}>{t.dashboard.clearFilters}</Button>
+			{/if}
+			<p class="ml-auto text-sm text-muted-foreground" aria-live="polite">
+				{t.dashboard.summary(visible.length, monitors.items.length)}
+			</p>
+		</div>
+
+		{#if visible.length === 0}
+			<div class="px-4 py-16 text-center">
+				<p class="mb-3 text-muted-foreground">{t.dashboard.noMatch}</p>
+				<Button variant="outline" onclick={clear}>{t.dashboard.clearFilters}</Button>
+			</div>
+		{:else}
+			<ul class="divide-y border-b">
+				{#each visible as m (m.id)}
+					<MonitorRow
+						{m}
+						ontoggle={() => toggle(m.id, m.status === 'paused')}
+						ondelete={() => {
+							deleting = { id: m.id, name: m.name };
+							deleteOpen = true;
+						}}
+					/>
+				{/each}
+			</ul>
+		{/if}
+	{/if}
+</main>
+
+{#if deleting}
+	<DeleteMonitorDialog name={deleting.name} bind:open={deleteOpen} ondelete={remove} />
+{/if}

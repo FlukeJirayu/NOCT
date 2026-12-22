@@ -6,29 +6,28 @@
 	import Gauge from '@lucide/svelte/icons/gauge';
 	import TrendingUp from '@lucide/svelte/icons/trending-up';
 	import X from '@lucide/svelte/icons/x';
-	import { api } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
 	import MemoryChart from '#lib/components/memory-chart.svelte';
+	import RangePicker from '#lib/components/range-picker.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { groupByProject } from '#lib/containers.js';
-	import { formatBytes, nearLimit, type ContainerMemory } from '#lib/memory.js';
+	import {
+		formatBytes,
+		memoryHistory,
+		nearLimit,
+		type ContainerMemory,
+		type MemoryRange
+	} from '#lib/memory.js';
 	import { t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
 	type Point = components['schemas']['MemoryPoint'];
-	type Range = '1h' | '24h' | '7d' | '30d';
+	const ranges: MemoryRange[] = ['1h', '24h', '7d', '30d'];
 
 	let { data }: PageProps = $props();
 	const L = t.memory;
 	const MINUTE = 60_000;
-	const HOUR = 60 * MINUTE;
-	const ranges: Record<Range, { ms: number; res: 'raw' | '10m' | '1h'; step: number }> = {
-		'1h': { ms: HOUR, res: 'raw', step: MINUTE },
-		'24h': { ms: 24 * HOUR, res: '10m', step: 10 * MINUTE },
-		'7d': { ms: 7 * 24 * HOUR, res: '10m', step: 10 * MINUTE },
-		'30d': { ms: 30 * 24 * HOUR, res: '1h', step: HOUR }
-	};
 	const clock = new Intl.DateTimeFormat('th-TH', { timeStyle: 'short' });
 	const date = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short' });
 
@@ -63,7 +62,7 @@
 		else if (free >= 0) slots[free] = name;
 	}
 
-	let range = $state<Range>('24h');
+	let range = $state<MemoryRange>('24h');
 	let chart = $state<{
 		series: { name: string; color: string; points: Point[] }[];
 		from: number;
@@ -73,33 +72,19 @@
 	let failed = $state(false);
 	let request = 0;
 
-	async function loadHistory(r: Range, names: string[]) {
+	async function loadHistory(r: MemoryRange, names: string[]) {
 		const mine = ++request;
-		const to = Date.now();
-		const from = to - ranges[r].ms;
-		const { data: d } = await api
-			.GET('/memory/history', {
-				params: {
-					query: {
-						from: new Date(from).toISOString(),
-						resolution: ranges[r].res,
-						...(names.length ? { name: names } : {})
-					}
-				}
-			})
-			.catch(() => ({ data: undefined }));
+		const d = await memoryHistory(r, names);
 		if (mine !== request) return; // a newer choice won
 		failed = !d;
 		if (!d) return;
 		chart = {
+			...d,
 			series: d.series.map((s) => ({
 				name: s.name || L.used,
 				color: s.name ? colorOf(s.name) : '--primary',
 				points: s.points
-			})),
-			from,
-			to,
-			step: ranges[r].step
+			}))
 		};
 	}
 
@@ -307,23 +292,7 @@
 		<section class="border-b px-4 py-5 sm:px-6">
 			<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
 				<h2 class="font-medium">{picked.length ? L.chartCompare : L.chartHost}</h2>
-				<div
-					role="radiogroup"
-					aria-label={t.detail.rangeLabel}
-					class="flex gap-1 rounded-md border p-0.5"
-				>
-					{#each Object.keys(ranges) as Range[] as r (r)}
-						<Button
-							size="sm"
-							variant={range === r ? 'secondary' : 'ghost'}
-							role="radio"
-							aria-checked={range === r}
-							onclick={() => (range = r)}
-						>
-							{t.detail.ranges[r]}
-						</Button>
-					{/each}
-				</div>
+				<RangePicker {ranges} bind:value={range} />
 			</div>
 			{#if picked.length}
 				<div class="mb-3 flex flex-wrap items-center gap-2">
