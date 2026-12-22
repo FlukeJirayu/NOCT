@@ -148,3 +148,38 @@ func TestPurgeMillionDoesNotBlockWriter(t *testing.T) {
 		t.Errorf("freelist_count after purge = %d (%v), want freed pages returned", free, err)
 	}
 }
+
+func TestMemoryRetention(t *testing.T) {
+	ctx := context.Background()
+	st, _ := setup(t)
+	day := 24 * time.Hour
+	ago := func(d time.Duration) int64 { return time.Now().Add(-d).UnixMilli() }
+	ids := map[string]int64{}
+	for name, ages := range map[string][]time.Duration{"web": {31 * day, 29 * day, 8 * day, day}, "removed": {31 * day}} {
+		id, err := st.UpsertMemorySeries(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = id
+		for _, a := range ages {
+			if err := st.InsertMemoryRaw(ctx, store.InsertMemoryRawParams{SeriesID: id, Time: ago(a), UsedBytes: 1}); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.UpsertMemory10m(ctx, store.UpsertMemory10mParams{SeriesID: id, Bucket: ago(a), Used: 1}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if n, err := New(st, quiet).Pass(ctx); err != nil || n != 3+1+1+1 {
+		t.Errorf("purged %d rows, %v; want 6", n, err)
+	}
+	for q, want := range map[string]int{"SELECT count(*) FROM memory_raw": 1, "SELECT count(*) FROM memory_10m": 3, "SELECT count(*) FROM memory_series": 1} {
+		var n int
+		if err := st.R.QueryRow(q).Scan(&n); err != nil || n != want {
+			t.Errorf("%s = %d %v, want %d", q, n, err, want)
+		}
+	}
+	if id, err := st.GetMemorySeries(ctx, "web"); err != nil || id != ids["web"] {
+		t.Errorf("web series = %d %v", id, err)
+	}
+}

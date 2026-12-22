@@ -18,6 +18,7 @@ import (
 	"github.com/getkin/kin-openapi/routers/legacy"
 
 	"github.com/FlukeJirayu/NOCT/internal/auth"
+	"github.com/FlukeJirayu/NOCT/internal/memory"
 	"github.com/FlukeJirayu/NOCT/internal/notify"
 	"github.com/FlukeJirayu/NOCT/internal/realtime"
 	"github.com/FlukeJirayu/NOCT/internal/runner"
@@ -36,6 +37,7 @@ type Server struct {
 	Hub      *realtime.Hub
 	Notifier *notify.Worker
 	Docker   *docker.Client // nil when DOCKER_HOST is unset
+	Memory   *memory.Collector
 	Log      *slog.Logger
 
 	logStreams atomic.Int32

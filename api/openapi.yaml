@@ -33,6 +33,7 @@ tags:
   - name: events
   - name: push
   - name: containers
+  - name: memory
   - name: system
 
 paths:
@@ -632,6 +633,93 @@ paths:
         "502": { $ref: "#/components/responses/DockerUnavailable" }
         "503": { $ref: "#/components/responses/DockerUnavailable" }
 
+  # ---------- memory ----------
+  /memory:
+    get:
+      tags: [memory]
+      operationId: getMemory
+      summary: Memory in use now, by the host and by each running container
+      description: Read once a minute. Every value comes from the latest reading.
+      responses:
+        "200":
+          description: The latest reading
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sampledAt, host, docker, containers]
+                properties:
+                  sampledAt:
+                    type: [string, "null"]
+                    format: date-time
+                    description: null until the first reading, right after a start
+                  host:
+                    description: null when Noct does not run on Linux
+                    oneOf:
+                      - { $ref: "#/components/schemas/HostMemory" }
+                      - { type: "null" }
+                  docker:
+                    type: string
+                    enum: [ok, "off", error]
+                    description: "off: DOCKER_HOST is not set. error: Docker did not answer the latest reading"
+                  containers:
+                    type: array
+                    description: Highest use first
+                    items: { $ref: "#/components/schemas/ContainerMemory" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /memory/history:
+    get:
+      tags: [memory]
+      operationId: getMemoryHistory
+      summary: Memory use over time, for charts
+      description: |
+        `raw` (one point a minute) is kept 7 days, `10m` and `1h` 30 days. Ranges beyond
+        that get 422, and so do `raw` ranges over 24 hours.
+      parameters:
+        - name: name
+          in: query
+          description: Container names. Without any, the history of the host
+          schema:
+            type: array
+            maxItems: 10
+            uniqueItems: true
+            items: { type: string, minLength: 1, maxLength: 255 }
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+          description: Defaults to now
+        - name: resolution
+          in: query
+          schema: { type: string, enum: [raw, 10m, 1h], default: 10m }
+      responses:
+        "200":
+          description: One series per name, in the order asked. Unknown names have no points
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [resolution, series]
+                properties:
+                  resolution: { type: string, enum: [raw, 10m, 1h] }
+                  series:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, points]
+                      properties:
+                        name: { type: string, description: Empty for the host }
+                        points:
+                          type: array
+                          description: Oldest first
+                          items: { $ref: "#/components/schemas/MemoryPoint" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
 components:
   securitySchemes:
     cookieAuth:
@@ -892,6 +980,61 @@ components:
             pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"
           examples: [["shop-web-1", "shop-db-1"]]
 
+    HostMemory:
+      type: object
+      description: The machine Noct runs on. used + cache + free = total
+      required: [totalBytes, usedBytes, cacheBytes, freeBytes, swapTotalBytes, swapUsedBytes]
+      properties:
+        totalBytes: { type: integer, format: int64 }
+        usedBytes: { type: integer, format: int64 }
+        cacheBytes:
+          type: integer
+          format: int64
+          description: Held for caches; given back when a program needs it
+        freeBytes: { type: integer, format: int64 }
+        swapTotalBytes: { type: integer, format: int64 }
+        swapUsedBytes: { type: integer, format: int64 }
+    ContainerMemory:
+      type: object
+      required: [name, project, usedBytes, limitBytes, startedAt, growth]
+      properties:
+        name: { type: string }
+        project:
+          type: string
+          description: Docker Compose project; empty when Compose did not create the container
+        usedBytes:
+          type: integer
+          format: int64
+          description: Without reclaimable page cache, as `docker stats` shows it
+        limitBytes:
+          type: [integer, "null"]
+          format: int64
+          description: The container's own memory limit; null when it has none
+        startedAt: { type: string, format: date-time }
+        growth:
+          description: |
+            Set when the container's lowest use kept rising for at least a day since it
+            started, by over 50 MiB and 20%. A hint to look for a leak, not proof of one.
+          oneOf:
+            - { $ref: "#/components/schemas/MemoryGrowth" }
+            - { type: "null" }
+    MemoryGrowth:
+      type: object
+      required: [since, bytes, bytesPerDay]
+      properties:
+        since: { type: string, format: date-time }
+        bytes: { type: integer, format: int64 }
+        bytesPerDay: { type: integer, format: int64 }
+    MemoryPoint:
+      type: object
+      required: [time, usedBytes, maxBytes]
+      properties:
+        time: { type: string, format: date-time }
+        usedBytes:
+          type: integer
+          format: int64
+          description: The average of the bucket for 10m and 1h
+        maxBytes: { type: integer, format: int64 }
     Container:
       type: object
       required: [name, image, state, status, health, project]

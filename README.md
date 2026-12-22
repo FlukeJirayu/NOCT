@@ -26,6 +26,7 @@ dashboard and sends alerts to Discord, Telegram, email or a signed webhook.
 - [Monitor types](#monitor-types)
 - [How a check becomes an alert](#how-a-check-becomes-an-alert)
 - [Docker integration](#docker-integration)
+- [Memory readings](#memory-readings)
 - [API, metrics and automation](#api-metrics-and-automation)
 - [Security model](#security-model)
 - [Architecture](#architecture)
@@ -67,7 +68,7 @@ All configuration is through environment variables. There is no config file.
 | `TZ` | `Asia/Bangkok` | Time zone for times in alert messages. |
 | `ADDR` | `:8080` | Listen address. |
 | `DATA_DIR` | `/data` in the image, `./data` otherwise | Directory of `monitor.db`. Noct creates the database with mode `0600`. |
-| `DOCKER_HOST` | unset | Docker Engine API address: `tcp://host:port` or `unix:///path`. Turns on docker monitors and the Container page. |
+| `DOCKER_HOST` | unset | Docker Engine API address: `tcp://host:port` or `unix:///path`. Turns on docker monitors, the Container page and memory readings per container. |
 | `DOCKER_AUTO_MONITOR` | `false` | `true`: Noct creates a docker monitor for each new container. `project`: one monitor per Compose project instead. Needs `DOCKER_HOST`. |
 
 Noct refuses to start if a value is invalid, for example a malformed `PUBLIC_URL` or
@@ -184,6 +185,30 @@ default alert channels.
   own monitor.
 - **Opt-out.** Give a container the label `noct.monitor=false` to keep it out.
 
+## Memory readings
+
+Every minute, Noct records how much memory the host uses and, with `DOCKER_HOST` set, how
+much each running container uses. There is no page for this yet; read it from the API:
+
+- `GET /api/v1/memory` returns the latest reading: the host's used, cache, free and swap
+  memory, and each container's use and limit, highest first.
+- `GET /api/v1/memory/history` returns a series for charts, for the host or for up to 10
+  containers.
+
+How to read the numbers:
+
+- **Host.** Used memory is `MemTotal - MemAvailable` from `/proc/meminfo`, so cache that the
+  kernel can take back does not count. It describes the machine Noct runs on, needs Linux,
+  and is `null` elsewhere. If `DOCKER_HOST` points to another machine, the containers are
+  that machine's but the host figures are not.
+- **Containers.** Used memory leaves out reclaimable page cache, as `docker stats` does.
+- **Growth.** A container is marked as growing when its lowest use kept rising for at least
+  a day since it started, by more than 50 MiB and 20%. It is a hint to look for a leak, not
+  proof. Less than two days after a start, a normal daily rhythm can also trigger it.
+
+One-minute readings are kept for 7 days, and 10-minute averages with their lowest and
+highest value for 30 days.
+
 ## API, metrics and automation
 
 **API keys.** Create a key in Settings and send it as `Authorization: Bearer noct_…`.
@@ -280,6 +305,7 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
 | `internal/stats` | Heartbeat writer and rollups |
 | `internal/notify` | Alert channels and the delivery queue |
 | `internal/docker` | Read-only Docker Engine API client |
+| `internal/memory` | Memory readings of the host and containers |
 | `internal/purge` | Retention job |
 | `internal/store` | SQLite access, migrations (goose) and generated queries |
 | `web` | SvelteKit (Svelte 5) single-page app, Tailwind and shadcn-svelte |

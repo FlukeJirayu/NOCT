@@ -17,6 +17,7 @@ import (
 	"github.com/FlukeJirayu/NOCT/internal/auth"
 	"github.com/FlukeJirayu/NOCT/internal/check"
 	"github.com/FlukeJirayu/NOCT/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/memory"
 	"github.com/FlukeJirayu/NOCT/internal/notify"
 	"github.com/FlukeJirayu/NOCT/internal/realtime"
 	"github.com/FlukeJirayu/NOCT/internal/runner"
@@ -52,6 +53,7 @@ func newTestServerDocker(t *testing.T, publicURL string, tls bool, dc *docker.Cl
 		Hub:      realtime.NewHub(),
 		Notifier: notify.New(st, &http.Client{Transport: discord}, log),
 		Docker:   dc,
+		Memory:   memory.NewCollector(st, dc, log),
 		Log:      log,
 	}
 	go s.Notifier.Run(ctx)

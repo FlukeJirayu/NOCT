@@ -13,7 +13,7 @@ import (
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
-// Retention per table; the heartbeats API rejects ranges past it. 1h keeps
+// Retention per table; the heartbeats and memory APIs reject ranges past it. 1h keeps
 // a day over a year so a "1y" chart is full.
 var Retention = struct{ Raw, TenMin, Hour time.Duration }{
 	Raw: 7 * 24 * time.Hour, TenMin: 30 * 24 * time.Hour, Hour: 366 * 24 * time.Hour,
@@ -39,6 +39,15 @@ var tables = []struct{ name, sql string }{
 		(SELECT bucket FROM heartbeats_1h WHERE monitor_id = ?1 AND bucket < ?2 LIMIT ?3)`},
 	{"status_changes", `DELETE FROM status_changes WHERE rowid IN
 		(SELECT rowid FROM status_changes WHERE monitor_id = ?1 AND time < ?2 LIMIT ?3)`},
+}
+
+// memoryTables hold samples per memory series instead of per monitor. A container's series
+// goes once its last sample has expired.
+var memoryTables = []struct{ name, sql string }{
+	{"memory_raw", `DELETE FROM memory_raw WHERE series_id = ?1 AND time IN
+		(SELECT time FROM memory_raw WHERE series_id = ?1 AND time < ?2 LIMIT ?3)`},
+	{"memory_10m", `DELETE FROM memory_10m WHERE series_id = ?1 AND bucket IN
+		(SELECT bucket FROM memory_10m WHERE series_id = ?1 AND bucket < ?2 LIMIT ?3)`},
 }
 
 // Job runs purge passes. Not safe for concurrent Pass calls.
@@ -89,6 +98,8 @@ func (j *Job) Pass(ctx context.Context) (int64, error) {
 		"heartbeats_10m": now.Add(-Retention.TenMin).UnixMilli(),
 		"heartbeats_1h":  now.Add(-Retention.Hour).UnixMilli(),
 		"status_changes": math.MinInt64, // kept while the monitor exists
+		"memory_raw":     now.Add(-Retention.Raw).UnixMilli(),
+		"memory_10m":     now.Add(-Retention.TenMin).UnixMilli(),
 	}
 	var total int64
 	for id := int64(1); id <= maxID; id++ {
@@ -111,7 +122,30 @@ func (j *Job) Pass(ctx context.Context) (int64, error) {
 			j.done[id] = true
 		}
 	}
+	n, err := j.memory(ctx, cutoff)
+	total += n
+	if err != nil {
+		return total, err
+	}
 	return total, j.vacuum(ctx)
+}
+
+func (j *Job) memory(ctx context.Context, cutoff map[string]int64) (int64, error) {
+	ids, err := store.New(j.st.R).ListMemorySeriesIDs(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, id := range ids {
+		for _, tb := range memoryTables {
+			n, err := j.drain(ctx, tb.sql, id, cutoff[tb.name])
+			total += n
+			if err != nil {
+				return total, fmt.Errorf("%s series %d: %w", tb.name, id, err)
+			}
+		}
+	}
+	return total, j.st.DeleteEmptyMemorySeries(ctx)
 }
 
 // ids returns the existing monitor ids and the highest id ever given out (ids are never

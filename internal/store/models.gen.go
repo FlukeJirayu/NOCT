@@ -57,6 +57,26 @@ type HeartbeatsRaw struct {
 	DownCount  int64
 }
 
+type Memory10m struct {
+	SeriesID int64
+	Bucket   int64
+	Samples  int64
+	AvgBytes float64
+	MinBytes int64
+	MaxBytes int64
+}
+
+type MemoryRaw struct {
+	SeriesID  int64
+	Time      int64
+	UsedBytes int64
+}
+
+type MemorySeries struct {
+	ID   int64
+	Name string
+}
+
 type Monitor struct {
 	ID             int64
 	Name           string
