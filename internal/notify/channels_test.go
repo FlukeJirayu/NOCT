@@ -1,0 +1,159 @@
+package notify
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+var testEvent = Event{Event: "monitor.down", Monitor: Monitor{ID: 1, Name: "เว็บหลัก", Type: "http", Target: "https://example.com"}, Status: "down", Message: "HTTP 503", Time: time.Unix(0, 0).UTC()}
+
+func TestTelegram(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/bot123:abc/sendMessage" {
+			w.WriteHeader(404)
+			_, _ = io.WriteString(w, `{"ok":false,"description":"Not Found"}`)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	defer srv.Close()
+	old := TelegramAPI
+	TelegramAPI = srv.URL
+	defer func() { TelegramAPI = old }()
+
+	if err := sendTelegram(context.Background(), srv.Client(), TelegramConfig{BotToken: "123:abc", ChatID: "-100"}, Text(testEvent)); err != nil {
+		t.Fatal(err)
+	}
+	if got["chat_id"] != "-100" || !strings.HasPrefix(got["text"].(string), "[🔴 Down] เว็บหลัก") {
+		t.Errorf("sent %v", got)
+	}
+	err := sendTelegram(context.Background(), srv.Client(), TelegramConfig{BotToken: "999:zzz", ChatID: "1"}, "x")
+	if err == nil || !strings.Contains(err.Error(), "Not Found") || strings.Contains(err.Error(), "999:zzz") {
+		t.Errorf("bad token err = %v; want provider detail without the token", err)
+	}
+}
+
+func TestWebhook(t *testing.T) {
+	type req struct {
+		sig  string
+		body []byte
+	}
+	got := make(chan req, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ok":
+			b, _ := io.ReadAll(r.Body)
+			got <- req{r.Header.Get("X-Signature"), b}
+		case "/redirect":
+			http.Redirect(w, r, "/internal", http.StatusFound)
+		default:
+			w.WriteHeader(500)
+			_, _ = io.WriteString(w, "internal secret page")
+		}
+	}))
+	defer srv.Close()
+
+	if err := sendWebhook(context.Background(), srv.Client(), WebhookConfig{URL: srv.URL + "/ok", Secret: "s3"}, testEvent); err != nil {
+		t.Fatal(err)
+	}
+	r := <-got
+	if r.sig != Sign("s3", r.body) {
+		t.Errorf("signature %q does not match body", r.sig)
+	}
+	var e Event
+	if err := json.Unmarshal(r.body, &e); err != nil || e.Event != "monitor.down" || e.Monitor.Target != "https://example.com" {
+		t.Errorf("payload %s", r.body)
+	}
+	if err := sendWebhook(context.Background(), srv.Client(), WebhookConfig{URL: srv.URL + "/fail"}, testEvent); err == nil || strings.Contains(err.Error(), "secret page") {
+		t.Errorf("error = %v; want status only, never the reply body", err)
+	}
+	if err := sendWebhook(context.Background(), srv.Client(), WebhookConfig{URL: srv.URL + "/redirect"}, testEvent); err == nil || !strings.Contains(err.Error(), "302") {
+		t.Errorf("redirect = %v; want 302 failure, not followed", err)
+	}
+}
+
+// fakeSMTP accepts one plain (no TLS, no auth) session and returns the DATA it received.
+func fakeSMTP(t *testing.T) (port int, data chan string) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	data = make(chan string, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		rd := bufio.NewReader(conn)
+		say := func(s string) { _, _ = io.WriteString(conn, s+"\r\n") }
+		say("220 fake ESMTP")
+		var body strings.Builder
+		inData := false
+		for {
+			line, err := rd.ReadString('\n')
+			if err != nil {
+				return
+			}
+			if inData {
+				if line == ".\r\n" {
+					inData = false
+					data <- body.String()
+					say("250 queued")
+					continue
+				}
+				body.WriteString(line)
+				continue
+			}
+			switch cmd := strings.ToUpper(strings.TrimSpace(line)); {
+			case strings.HasPrefix(cmd, "EHLO"), strings.HasPrefix(cmd, "HELO"):
+				say("250 fake")
+			case strings.HasPrefix(cmd, "DATA"):
+				inData = true
+				say("354 go")
+			case strings.HasPrefix(cmd, "QUIT"):
+				say("221 bye")
+				return
+			case strings.HasPrefix(cmd, "RCPT") && strings.Contains(cmd, "BAD@"):
+				say("550 no such user")
+			default:
+				say("250 ok")
+			}
+		}
+	}()
+	return ln.Addr().(*net.TCPAddr).Port, data
+}
+
+func TestEmail(t *testing.T) {
+	port, data := fakeSMTP(t)
+	cfg := EmailConfig{SMTPHost: "127.0.0.1", SMTPPort: port, Security: "none", From: "Monitor <mon@example.test>", To: []string{"ops@example.test"}}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := sendEmail(ctx, cfg, Text(testEvent)); err != nil {
+		t.Fatal(err)
+	}
+	msg := <-data
+	for _, want := range []string{"From: \"Monitor\" <mon@example.test>", "To: <ops@example.test>", "Subject: =?utf-8?q?", "charset=utf-8"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message lacks %q:\n%s", want, msg)
+		}
+	}
+
+	port, _ = fakeSMTP(t)
+	cfg.SMTPPort, cfg.To = port, []string{"bad@example.test"}
+	if err := sendEmail(ctx, cfg, "x"); err == nil || !strings.Contains(err.Error(), "550") {
+		t.Errorf("rejected rcpt = %v, want the 550", err)
+	}
+
+}

@@ -1,0 +1,202 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"mime"
+	"net/http"
+	"strings"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/getkin/kin-openapi/routers"
+
+	"monitor/internal/auth"
+	"monitor/internal/store"
+)
+
+// requireJSON answers 415 for a request body that is not application/json.
+func requireJSON(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// /push ignores any body; cron tools often send a form body with POST.
+		push := strings.HasPrefix(r.URL.Path, basePath+"/push/")
+		if !push && r.ContentLength != 0 && r.Body != nil && r.Body != http.NoBody {
+			mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if err != nil || mt != "application/json" {
+				writeProblem(w, http.StatusUnsupportedMediaType, "Unsupported media type", "request body must be application/json")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// csrf requires X-Requested-With: fetch on writes that do not carry a bearer token.
+// Browsers cannot add that header cross-site without a CORS preflight, which we never allow.
+func csrf(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			_, bearer := auth.BearerToken(r)
+			push := strings.HasPrefix(r.URL.Path, basePath+"/push/")
+			if !bearer && !push && r.Header.Get("X-Requested-With") != "fetch" {
+				writeProblem(w, http.StatusForbidden, "Forbidden", "missing X-Requested-With: fetch header")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// contract finds the operation in openapi.yaml, enforces its security requirement and
+// validates the request against the schema, so handlers receive in-range input.
+func (s *Server) contract(router routers.Router, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), keyClientIP, s.Sessions.Config.ClientIP(r))
+		ctx = context.WithValue(ctx, keyBaseURL, baseURL(s.Sessions.Config, r))
+
+		rr := r.Clone(ctx)
+		rr.URL.Path = strings.TrimPrefix(r.URL.Path, basePath)
+		route, params, err := router.FindRoute(rr)
+		if err != nil {
+			next.ServeHTTP(w, r.WithContext(ctx)) // unknown path or method: the mux answers 404/405
+			return
+		}
+
+		if cookieOK, bearerOK := schemes(route); cookieOK || bearerOK {
+			var err error
+			if ctx, err = s.authenticate(w, r, ctx, cookieOK, bearerOK); err != nil {
+				if errors.Is(err, auth.ErrNoSession) || errors.Is(err, auth.ErrNoKey) {
+					writeProblem(w, http.StatusUnauthorized, "Unauthorized", "")
+					return
+				}
+				s.Log.Error("authenticate", "request_id", requestIDFrom(ctx), "err", err)
+				writeProblem(w, http.StatusInternalServerError, "Internal server error", "")
+				return
+			}
+		}
+
+		err = openapi3filter.ValidateRequest(ctx, &openapi3filter.RequestValidationInput{
+			Request:    rr,
+			PathParams: params,
+			Route:      route,
+			Options:    &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, MultiError: true},
+		})
+		if err != nil {
+			writeProblemValue(w, validationProblem(err))
+			return
+		}
+		r = r.WithContext(ctx)
+		r.Body = rr.Body // validation read the shared body and left a fresh reader on rr
+		next.ServeHTTP(w, r)
+	})
+}
+
+// schemes reports which credentials the operation accepts (its own security list, or
+// the spec default). Neither means the operation is public.
+func schemes(route *routers.Route) (cookie, bearer bool) {
+	sec := route.Spec.Security
+	if route.Operation.Security != nil {
+		sec = *route.Operation.Security
+	}
+	for _, req := range sec {
+		_, c := req["cookieAuth"]
+		_, b := req["bearerAuth"]
+		cookie, bearer = cookie || c, bearer || b
+	}
+	return cookie, bearer
+}
+
+// authenticate checks the request's credential and puts the user, and the session token
+// for cookies, into ctx. A bearer header is decisive: a bad key is refused even when a
+// valid cookie is also sent, because csrf let the request through on that header alone.
+func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, ctx context.Context, cookieOK, bearerOK bool) (context.Context, error) {
+	if token, ok := auth.BearerToken(r); ok {
+		if !bearerOK {
+			return ctx, auth.ErrNoKey
+		}
+		id, err := s.Sessions.AuthenticateKey(ctx, token)
+		if err != nil {
+			return ctx, err
+		}
+		// Keys belong to the installation, which has one admin.
+		uid, err := store.New(s.Store.R).FirstUserID(ctx)
+		if err != nil {
+			return ctx, err
+		}
+		return context.WithValue(context.WithValue(ctx, keyUserID, uid), keyCredential, apiKeyOwner(id)), nil
+	}
+	if !cookieOK {
+		return ctx, auth.ErrNoKey
+	}
+	uid, token, renew, err := s.Sessions.Authenticate(r)
+	if err != nil {
+		return ctx, err
+	}
+	if renew != nil {
+		http.SetCookie(w, renew)
+	}
+	ctx = context.WithValue(context.WithValue(ctx, keyUserID, uid), keySessionToken, token)
+	return context.WithValue(ctx, keyCredential, sessionOwner(token)), nil
+}
+
+// validationProblem maps kin-openapi errors to 422 with per-field errors, or 400 when
+// the body or a parameter could not be parsed at all.
+func validationProblem(err error) Problem {
+	p := Problem{Title: "Validation failed", Status: http.StatusUnprocessableEntity}
+	var fields []struct {
+		Field   string `json:"field"`
+		Message string `json:"message"`
+	}
+	add := func(field, msg string) {
+		fields = append(fields, struct {
+			Field   string `json:"field"`
+			Message string `json:"message"`
+		}{field, msg})
+	}
+
+	var walk func(err error, field string)
+	walk = func(err error, field string) {
+		var multi openapi3.MultiError
+		var reqErr *openapi3filter.RequestError
+		var schemaErr *openapi3.SchemaError
+		var parseErr *openapi3filter.ParseError
+		switch {
+		case errors.As(err, &multi):
+			for _, e := range multi {
+				walk(e, field)
+			}
+		case errors.As(err, &parseErr):
+			p.Title, p.Status = "Bad request", http.StatusBadRequest
+			add(field, parseErr.Error())
+		case errors.As(err, &reqErr):
+			if reqErr.Parameter != nil {
+				field = reqErr.Parameter.Name
+			}
+			if reqErr.Err == nil {
+				add(field, reqErr.Reason)
+				return
+			}
+			walk(reqErr.Err, field)
+		case errors.As(err, &schemaErr):
+			f := strings.Join(schemaErr.JSONPointer(), ".")
+			if field != "" && f != "" {
+				f = field + "." + f
+			} else if f == "" {
+				f = field
+			}
+			add(f, schemaErr.Reason)
+		default:
+			add(field, err.Error())
+		}
+	}
+	walk(err, "")
+
+	p.Errors = &[]struct {
+		Field   string `json:"field"`
+		Message string `json:"message"`
+	}{}
+	*p.Errors = append(*p.Errors, fields...)
+	return p
+}

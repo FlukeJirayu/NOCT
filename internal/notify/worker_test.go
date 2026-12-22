@@ -1,0 +1,230 @@
+package notify
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"monitor/internal/store"
+)
+
+// provider fakes Discord at the transport: fail(n) answers the n-th call (from 1).
+type provider struct {
+	mu     sync.Mutex
+	calls  int
+	bodies []string
+	fail   func(n int) error
+}
+
+func (p *provider) RoundTrip(r *http.Request) (*http.Response, error) {
+	b, _ := io.ReadAll(r.Body)
+	p.mu.Lock()
+	p.calls++
+	n := p.calls
+	p.bodies = append(p.bodies, string(b))
+	fail := p.fail
+	p.mu.Unlock()
+	if err := fail(n); err != nil {
+		return nil, err
+	}
+	return &http.Response{StatusCode: 204, Status: "204 No Content", Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+}
+
+func (p *provider) sent() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.bodies...)
+}
+
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+func openStore(t *testing.T, path string) *store.Store {
+	t.Helper()
+	st, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// setup makes one monitor linked to one discord channel and returns their ids.
+func setup(t *testing.T, st *store.Store) (monitorID, channelID int64) {
+	t.Helper()
+	ctx := context.Background()
+	m, err := st.CreateMonitor(ctx, store.CreateMonitorParams{
+		Name: "m", Type: "http", IntervalS: 60, TimeoutS: 5, Status: "pending", Tags: "[]", Config: "{}",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := st.CreateNotification(ctx, store.CreateNotificationParams{
+		Name: "d", Type: "discord", Config: `{"webhookUrl":"https://discord.com/api/webhooks/1/tok"}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddMonitorNotification(ctx, store.AddMonitorNotificationParams{MonitorID: m.ID, NotificationID: n.ID}); err != nil {
+		t.Fatal(err)
+	}
+	return m.ID, n.ID
+}
+
+func enqueue(t *testing.T, st *store.Store, monitorID int64, event string) {
+	t.Helper()
+	b, _ := json.Marshal(Event{Event: event, Monitor: Monitor{ID: monitorID, Name: "m"}, Time: time.Now()})
+	if _, err := st.EnqueueMonitorNotify(context.Background(), store.EnqueueMonitorNotifyParams{
+		Payload: string(b), Now: time.Now().UnixMilli(), MonitorID: monitorID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func fastBackoff(t *testing.T) {
+	old := Backoff
+	Backoff = []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}
+	t.Cleanup(func() { Backoff = old })
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func jobs(t *testing.T, st *store.Store) (n, attempts int64) {
+	t.Helper()
+	if err := st.W.QueryRow("SELECT COUNT(*), COALESCE(MAX(attempts), 0) FROM notify_jobs").Scan(&n, &attempts); err != nil {
+		t.Fatal(err)
+	}
+	return n, attempts
+}
+
+func start(st *store.Store, p *provider) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	w := New(st, &http.Client{Transport: p}, quiet)
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	return func() { cancel(); <-done }
+}
+
+// A job that failed before a restart is sent after it.
+func TestRestartDelivers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db")
+	st := openStore(t, path)
+	mid, _ := setup(t, st)
+	enqueue(t, st, mid, "monitor.down")
+
+	// Before the restart: the provider is down; the job survives with one attempt counted.
+	down := &provider{fail: func(int) error { return errors.New("connection refused") }}
+	stop := start(st, down)
+	waitFor(t, "first attempt", func() bool { _, a := jobs(t, st); return a == 1 })
+	stop()
+	_ = st.Close()
+
+	st = openStore(t, path)
+	defer func() { _ = st.Close() }()
+	if err := st.RetryNotifyJob(context.Background(), store.RetryNotifyJobParams{Attempts: 1, NextAttemptAt: 0, ID: 1}); err != nil {
+		t.Fatal(err) // skip the 5s backoff
+	}
+	up := &provider{fail: func(int) error { return nil }}
+	stop = start(st, up)
+	defer stop()
+	waitFor(t, "delivery after restart", func() bool { n, _ := jobs(t, st); return n == 0 })
+	if got := up.sent(); len(got) != 1 || !strings.Contains(got[0], "[🔴 Down] m") {
+		t.Errorf("sent after restart = %v", got)
+	}
+}
+
+// Up must not pass a down that is waiting for its retry.
+func TestOrderKeptAcrossRetry(t *testing.T) {
+	fastBackoff(t)
+	st := openStore(t, filepath.Join(t.TempDir(), "db"))
+	defer func() { _ = st.Close() }()
+	mid, _ := setup(t, st)
+	enqueue(t, st, mid, "monitor.down")
+	enqueue(t, st, mid, "monitor.up")
+	p := &provider{fail: func(n int) error {
+		if n == 1 {
+			return errors.New("flaky")
+		}
+		return nil
+	}}
+	stop := start(st, p)
+	defer stop()
+	waitFor(t, "both sent", func() bool { n, _ := jobs(t, st); return n == 0 })
+	got := p.sent()
+	if len(got) != 3 || !strings.Contains(got[0], "Down") || !strings.Contains(got[1], "Down") || !strings.Contains(got[2], "Up") {
+		t.Errorf("order = %v, want down, down (retry), up", got)
+	}
+}
+
+// After 1 try + 3 retries the job is dropped and lastError is set, without the webhook token.
+func TestGiveUpRecordsError(t *testing.T) {
+	fastBackoff(t)
+	st := openStore(t, filepath.Join(t.TempDir(), "db"))
+	defer func() { _ = st.Close() }()
+	mid, nid := setup(t, st)
+	enqueue(t, st, mid, "monitor.down")
+	p := &provider{fail: func(int) error { return errors.New("no route to host") }}
+	stop := start(st, p)
+	defer stop()
+	waitFor(t, "give up", func() bool { n, _ := jobs(t, st); return n == 0 })
+	if len(p.sent()) != 1+len(Backoff) {
+		t.Errorf("attempts = %d, want %d", len(p.sent()), 1+len(Backoff))
+	}
+	n, err := st.GetNotification(context.Background(), nid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.LastError == nil || *n.LastError != "no route to host" || n.LastErrorAt == nil {
+		t.Errorf("lastError = %v at %v", n.LastError, n.LastErrorAt)
+	}
+
+	// The next success clears it.
+	p.mu.Lock()
+	p.fail = func(int) error { return nil }
+	p.mu.Unlock()
+	enqueue(t, st, mid, "monitor.up")
+	waitFor(t, "cleared", func() bool {
+		n, _ := st.GetNotification(context.Background(), nid)
+		return n.LastError == nil
+	})
+}
+
+func TestDiscordURL(t *testing.T) {
+	for url, ok := range map[string]bool{
+		"https://discord.com/api/webhooks/1/x":    true,
+		"https://discordapp.com/api/webhooks/1/x": true,
+		"http://discord.com/api/webhooks/1/x":     false,
+		"https://discord.com.evil/api/webhooks/1": false,
+		"https://discord.com/api/other":           false,
+		"https://u:p@discord.com/api/webhooks/1":  false,
+		"https://127.0.0.1/api/webhooks/1/x":      false,
+	} {
+		if ValidDiscordURL(url) != ok {
+			t.Errorf("ValidDiscordURL(%q) = %v", url, !ok)
+		}
+	}
+}
+
+func TestText(t *testing.T) {
+	d := int64(12 * 60)
+	got := Text(Event{Event: "monitor.up", Monitor: Monitor{Name: "เว็บหลัก", Target: "https://x"}, Message: "200 OK", DowntimeSeconds: &d, Time: time.Now()})
+	for _, want := range []string{"[✅ Up] เว็บหลัก", "200 OK", "ล่มไป 12 นาที", "https://x", "เวลา ("} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+}

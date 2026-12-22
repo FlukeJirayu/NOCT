@@ -1,0 +1,210 @@
+package api
+
+import (
+	"bufio"
+	"context"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"monitor/internal/docker"
+)
+
+// fakeDocker serves "web" (running, healthy) whose log is two lines and then stays open
+// until the request ends, as `docker logs -f` does.
+func fakeDocker(t *testing.T) *docker.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/containers/json":
+			fmt.Fprint(w, `[{"Names":["/web"],"Image":"nginx","State":"running","Status":"Up 1 hour (healthy)"},{"Names":["/api"],"Image":"api","State":"exited","Status":"Exited (1)"}]`)
+		case "/containers/web/json":
+			fmt.Fprint(w, `{"Name":"/web","RestartCount":0,"State":{"Status":"running","Health":{"Status":"healthy"}},"Config":{"Tty":false}}`)
+		case "/containers/web/logs":
+			for _, s := range []string{"2026-12-22T10:00:00Z hello <b>\n", "2026-12-22T10:00:01Z second\n"} {
+				h := make([]byte, 8)
+				h[0] = 1
+				binary.BigEndian.PutUint32(h[4:], uint32(len(s)))
+				_, _ = w.Write(append(h, s...))
+			}
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	dc, err := docker.New("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dc
+}
+
+func TestContainersOff(t *testing.T) {
+	c := newClient(t, newTestServer(t, "", false))
+	c.do("POST", "/auth/setup", admin, nil)
+	if res := c.do("GET", "/containers", nil, nil); res.StatusCode != 503 {
+		t.Errorf("list without DOCKER_HOST = %d, want 503", res.StatusCode)
+	}
+	if res := c.do("GET", "/containers/web/logs", nil, nil); res.StatusCode != 503 {
+		t.Errorf("logs without DOCKER_HOST = %d, want 503", res.StatusCode)
+	}
+	var p Problem
+	res := c.do("POST", "/monitors", map[string]any{"name": "d", "type": "docker", "docker": map[string]string{"container": "web"}}, &p)
+	if res.StatusCode != 422 || p.Errors == nil || len(*p.Errors) == 0 || (*p.Errors)[0].Field != "docker.container" {
+		t.Errorf("docker monitor without DOCKER_HOST = %d %+v, want 422 on docker.container", res.StatusCode, p)
+	}
+}
+
+func TestContainersListAndMonitor(t *testing.T) {
+	c := newClient(t, newTestServerDocker(t, "", false, fakeDocker(t)))
+	c.do("POST", "/auth/setup", admin, nil)
+	var list struct{ Items []Container }
+	if res := c.do("GET", "/containers", nil, &list); res.StatusCode != 200 || len(list.Items) != 2 || list.Items[0].Name != "api" || list.Items[1].Health != "healthy" {
+		t.Fatalf("list = %d %+v", res.StatusCode, list)
+	}
+	k := newKey(t, c, map[string]any{"name": "script"})
+	req, _ := http.NewRequest("GET", c.srv.URL+"/api/v1/containers", nil)
+	req.Header.Set("Authorization", "Bearer "+k.Token)
+	if res, _ := c.srv.Client().Do(req); res.StatusCode != 401 {
+		t.Errorf("list with API key = %d, want 401 (cookie only)", res.StatusCode)
+	}
+
+	for _, bad := range []string{"../x", "a b", ""} {
+		if res := c.do("POST", "/monitors", map[string]any{"name": "d", "type": "docker", "docker": map[string]string{"container": bad}}, nil); res.StatusCode != 422 && res.StatusCode != 400 {
+			t.Errorf("container %q = %d, want 4xx", bad, res.StatusCode)
+		}
+	}
+	var m Monitor
+	if res := c.do("POST", "/monitors", map[string]any{"name": "web", "type": "docker", "docker": map[string]string{"container": "web"}}, &m); res.StatusCode != 201 || m.Docker == nil || m.Docker.Container != "web" {
+		t.Fatalf("create docker monitor = %d %+v", res.StatusCode, m)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		c.do("GET", "/monitors/"+itoa(m.Id), nil, &m)
+		if m.Status == Up {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if m.Status != Up {
+		t.Errorf("docker monitor status = %s, want up", m.Status)
+	}
+}
+
+func openLogs(t *testing.T, c *client, path string) (*http.Response, *bufio.Reader) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+	req, _ := http.NewRequestWithContext(ctx, "GET", c.srv.URL+"/api/v1"+path, nil)
+	res, err := c.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = res.Body.Close() })
+	return res, bufio.NewReader(res.Body)
+}
+
+func TestContainerLogsStream(t *testing.T) {
+	c := newClient(t, newTestServerDocker(t, "", false, fakeDocker(t)))
+	c.do("POST", "/auth/setup", admin, nil)
+
+	if res, _ := openLogs(t, c, "/containers/nope/logs"); res.StatusCode != 404 {
+		t.Errorf("missing container = %d, want 404", res.StatusCode)
+	}
+	if res, _ := openLogs(t, c, "/containers/web/logs?tail=5000"); res.StatusCode != 422 {
+		t.Errorf("tail over max = %d, want 422", res.StatusCode)
+	}
+	res, r := openLogs(t, c, "/containers/web/logs?tail=10")
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("open = %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	var got []string
+	for len(got) < 2 {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read: %v (got %q)", err, got)
+		}
+		if strings.HasPrefix(line, "data: ") {
+			got = append(got, strings.TrimSpace(line))
+		}
+	}
+	if got[0] != `data: {"stream":"stdout","text":"hello \u003cb\u003e","time":"2026-12-22T10:00:00Z"}` || !strings.Contains(got[1], `"second"`) {
+		t.Errorf("lines %q", got)
+	}
+
+	c.do("POST", "/auth/logout", nil, nil)
+	done := make(chan error, 1)
+	go func() { _, err := io.Copy(io.Discard, r); done <- err }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("log stream still open after logout")
+	}
+}
+
+func TestContainerLogsLimit(t *testing.T) {
+	c := newClient(t, newTestServerDocker(t, "", false, fakeDocker(t)))
+	c.do("POST", "/auth/setup", admin, nil)
+	for i := range maxLogStreams {
+		if res, _ := openLogs(t, c, "/containers/web/logs"); res.StatusCode != 200 {
+			t.Fatalf("stream %d = %d", i, res.StatusCode)
+		}
+	}
+	if res, _ := openLogs(t, c, "/containers/web/logs"); res.StatusCode != 429 {
+		t.Errorf("stream over the limit = %d, want 429", res.StatusCode)
+	}
+}
+
+// A proxy that drops an idle log request must not end the stream while the container runs:
+// the server reopens it from after the last line, and ends it once the container stops.
+func TestContainerLogsReopen(t *testing.T) {
+	var calls atomic.Int32
+	running := atomic.Bool{}
+	running.Store(true)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/containers/web/json":
+			st := "running"
+			if !running.Load() {
+				st = "exited"
+			}
+			fmt.Fprintf(w, `{"Name":"/web","State":{"Status":%q},"Config":{"Tty":true}}`, st)
+		case "/containers/web/logs":
+			switch calls.Add(1) {
+			case 1:
+				fmt.Fprint(w, "2026-12-22T10:00:00.5Z first\n") // then the "proxy" closes it
+			case 2:
+				if r.URL.Query().Get("since") != "1797933600.500000001" || r.URL.Query().Get("tail") != "0" {
+					t.Errorf("reopen query %s", r.URL.RawQuery)
+				}
+				fmt.Fprint(w, "2026-12-22T10:00:05Z second\n")
+				running.Store(false) // the container stops; this stream ends too
+			default:
+				t.Error("reopened after the container stopped")
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	dc, _ := docker.New("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
+	c := newClient(t, newTestServerDocker(t, "", false, dc))
+	c.do("POST", "/auth/setup", admin, nil)
+	_, r := openLogs(t, c, "/containers/web/logs")
+	body, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(body)
+	if !strings.Contains(s, `"first"`) || !strings.Contains(s, `"second"`) || !strings.HasSuffix(s, "event: end\ndata: {}\n\n") {
+		t.Errorf("stream:\n%s", s)
+	}
+}

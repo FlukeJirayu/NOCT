@@ -1,0 +1,8 @@
+# Run via `make gen`. Output is committed; CI fails if it drifts from openapi.yaml.
+package: api
+output: internal/api/api.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  embedded-spec: true

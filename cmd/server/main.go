@@ -1,0 +1,153 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+	_ "time/tzdata" // TZ works without system zoneinfo (distroless image)
+
+	"monitor/internal/api"
+	"monitor/internal/auth"
+	"monitor/internal/check"
+	"monitor/internal/docker"
+	"monitor/internal/notify"
+	"monitor/internal/purge"
+	"monitor/internal/realtime"
+	"monitor/internal/runner"
+	"monitor/internal/stats"
+	"monitor/internal/store"
+	"monitor/internal/webui"
+	"monitor/web"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "reset-password" {
+		if err := resetPassword(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "reset-password:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	addr := flag.String("addr", envOr("ADDR", ":8080"), "listen address (env ADDR)")
+	dataDir := flag.String("data", envOr("DATA_DIR", "data"), "directory for the database (env DATA_DIR)")
+	flag.Parse()
+
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	cfg, err := auth.ParseConfig(os.Getenv("PUBLIC_URL"), os.Getenv("TRUSTED_PROXIES"))
+	if err != nil {
+		log.Error("config", "err", err)
+		os.Exit(1)
+	}
+	if os.Getenv("TZ") == "" { // alert times use TZ, default Asia/Bangkok
+		if loc, err := time.LoadLocation("Asia/Bangkok"); err == nil {
+			time.Local = loc
+		}
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := os.MkdirAll(*dataDir, 0o700); err != nil {
+		log.Error("data dir", "err", err)
+		os.Exit(1)
+	}
+	st, err := store.Open(ctx, filepath.Join(*dataDir, "monitor.db"))
+	if err != nil {
+		log.Error("open store", "err", err)
+		os.Exit(1)
+	}
+	defer func() { _ = st.Close() }()
+
+	dc, err := docker.New(os.Getenv("DOCKER_HOST"))
+	if err != nil {
+		log.Error("config", "err", err)
+		os.Exit(1)
+	}
+	autoMonitor := false
+	if v := os.Getenv("DOCKER_AUTO_MONITOR"); v != "" {
+		if autoMonitor, err = strconv.ParseBool(v); err != nil || (autoMonitor && dc == nil) {
+			log.Error("config", "err", "DOCKER_AUTO_MONITOR must be true or false and needs DOCKER_HOST")
+			os.Exit(1)
+		}
+	}
+	if dc != nil {
+		log.Info("docker monitors enabled", "docker_host", os.Getenv("DOCKER_HOST"), "auto_monitor", autoMonitor)
+	}
+
+	sessions := &auth.Sessions{Store: st, Config: cfg}
+	go sessions.Cleanup(ctx)
+	go purge.New(st, log).Run(ctx)
+	hub := realtime.NewHub()
+	server := &api.Server{Version: version, Store: st, Sessions: sessions, Limiter: &auth.Limiter{}, Hub: hub, Docker: dc, Log: log}
+
+	server.Notifier = notify.New(st, &http.Client{}, log) // Send sets the 15s timeout
+	notifyDone := make(chan struct{})
+	go func() { server.Notifier.Run(ctx); close(notifyDone) }()
+	writer := stats.NewWriter(st, log, func(b []stats.Beat) {
+		server.PublishBeats(b)
+		server.Notifier.Wake()
+	})
+	go writer.Run()
+	server.Runner = runner.New(ctx, st, writer, check.NewChecker(dc).Probe, log)
+	if err := server.Runner.Start(); err != nil {
+		log.Error("load monitors", "err", err)
+		os.Exit(1)
+	}
+	if autoMonitor {
+		go server.WatchContainers(ctx, time.Minute)
+	}
+	apiHandler, err := api.NewHandler(server)
+	if err != nil {
+		log.Error("api", "err", err)
+		os.Exit(1)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/api/v1/", apiHandler)
+	mux.Handle("/metrics", server.Metrics())
+	if ui := web.FS(); ui != nil {
+		mux.Handle("/", webui.Handler(ui))
+	} else {
+		log.Info("web UI not embedded (build with -tags embed); serving the API only")
+	}
+
+	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	srv.RegisterOnShutdown(hub.Close) // SSE streams would otherwise hold Shutdown open
+
+	go func() {
+		log.Info("listening", "addr", *addr, "version", version)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("listen", "err", err)
+			os.Exit(1)
+		}
+	}()
+	<-ctx.Done()
+
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdown); err != nil {
+		log.Error("shutdown", "err", err)
+	}
+	// Order matters: checks stop first, then queued beats are written, then the store closes.
+	server.Runner.Wait()
+	writer.Close()
+	<-notifyDone // sends in progress finish or stay queued for the next start
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}

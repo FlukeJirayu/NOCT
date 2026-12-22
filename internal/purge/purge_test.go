@@ -1,0 +1,150 @@
+package purge
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"monitor/internal/monitor"
+	"monitor/internal/stats"
+	"monitor/internal/store"
+)
+
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+func setup(t *testing.T) (*store.Store, func(name string) int64) {
+	t.Helper()
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st, func(name string) int64 {
+		m, err := st.CreateMonitor(context.Background(), store.CreateMonitorParams{Name: name, Type: "http", IntervalS: 60, TimeoutS: 10, Status: "up", Tags: "[]", Config: "{}"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.ID
+	}
+}
+
+func count(t *testing.T, st *store.Store, table string, id int64) (n int) {
+	t.Helper()
+	if err := st.R.QueryRow("SELECT count(*) FROM "+table+" WHERE monitor_id = ?", id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestRetentionAndDeleted(t *testing.T) {
+	ctx := context.Background()
+	st, create := setup(t)
+	live, gone := create("live"), create("gone")
+	day := 24 * time.Hour
+	ago := func(d time.Duration) int64 { return time.Now().Add(-d).UnixMilli() }
+	for _, id := range []int64{live, gone} {
+		for _, q := range []struct {
+			sql string
+			at  int64
+		}{
+			{"INSERT INTO heartbeats_raw VALUES (?, ?, 'up', 1, NULL, 0, 0)", ago(8 * day)},
+			{"INSERT INTO heartbeats_raw VALUES (?, ?, 'up', 1, NULL, 0, 0)", ago(day)},
+			{"INSERT INTO heartbeats_10m VALUES (?, ?, 1, 0, 0, 1, 1, 1)", ago(31 * day)},
+			{"INSERT INTO heartbeats_10m VALUES (?, ?, 1, 0, 0, 1, 1, 1)", ago(29 * day)},
+			{"INSERT INTO heartbeats_1h VALUES (?, ?, 1, 0, 0, 1, 1, 1)", ago(367 * day)},
+			{"INSERT INTO heartbeats_1h VALUES (?, ?, 1, 0, 0, 1, 1, 1)", ago(300 * day)},
+			{"INSERT INTO status_changes VALUES (?, ?, 'up', NULL, NULL)", ago(800 * day)},
+		} {
+			if _, err := st.W.ExecContext(ctx, q.sql, id, q.at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := st.DeleteMonitor(ctx, gone); err != nil {
+		t.Fatal(err)
+	}
+
+	j := New(st, quiet)
+	if _, err := j.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for table, want := range map[string]int{"heartbeats_raw": 1, "heartbeats_10m": 1, "heartbeats_1h": 1, "status_changes": 1} {
+		if got := count(t, st, table, live); got != want {
+			t.Errorf("live %s = %d, want %d", table, got, want)
+		}
+		if got := count(t, st, table, gone); got != 0 {
+			t.Errorf("deleted monitor %s = %d, want 0", table, got)
+		}
+	}
+	if n, err := j.Pass(ctx); err != nil || n != 0 {
+		t.Errorf("second pass = %d, %v; want nothing left", n, err)
+	}
+}
+
+// Purging a deleted monitor with 1 million heartbeats does not hold up the
+// heartbeat writer of the monitors still running.
+func TestPurgeMillionDoesNotBlockWriter(t *testing.T) {
+	rows := 20_000 // default suite: same path, quick
+	if os.Getenv("PURGE_1M") != "" {
+		rows = 1_000_000 // PURGE_1M=1 go test -run Million ./internal/purge
+	}
+	ctx := context.Background()
+	st, create := setup(t)
+	gone, live := create("gone"), create("live")
+	start := time.Now().Add(-6 * 24 * time.Hour).UnixMilli()
+	if _, err := st.W.ExecContext(ctx, `WITH RECURSIVE c(x) AS (SELECT 0 UNION ALL SELECT x + 1 FROM c WHERE x < ? - 1)
+		INSERT INTO heartbeats_raw SELECT ?, ? + x * 30, 'up', 120, 'HTTP 200', 0, 0 FROM c`, rows, gone, start); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DeleteMonitor(ctx, gone); err != nil {
+		t.Fatal(err)
+	}
+
+	w := stats.NewWriter(st, quiet, nil)
+	go w.Run()
+	defer w.Close()
+	stop := make(chan struct{})
+	worst := make(chan time.Duration)
+	go func() { // a running monitor: one beat every 20ms, each waited until committed
+		var max time.Duration
+		for {
+			select {
+			case <-stop:
+				worst <- max
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+			t0 := time.Now()
+			w.Add(stats.Beat{MonitorID: live, Time: time.Now(), Status: monitor.Up})
+			w.Sync()
+			if d := time.Since(t0); d > max {
+				max = d
+			}
+		}
+	}()
+
+	j := New(st, quiet)
+	t0 := time.Now()
+	n, err := j.Pass(ctx)
+	took := time.Since(t0)
+	close(stop)
+	maxWrite := <-worst
+	if err != nil || n != int64(rows) {
+		t.Fatalf("pass = %d rows, %v", n, err)
+	}
+	t.Logf("purged %d rows in %v, longest batch %v, longest beat commit %v", n, took.Round(time.Millisecond), j.MaxBatch, maxWrite)
+	if j.MaxBatch > 100*time.Millisecond || maxWrite > 250*time.Millisecond {
+		t.Errorf("longest batch %v, longest beat commit %v; want under 100ms and 250ms", j.MaxBatch, maxWrite)
+	}
+	if got := count(t, st, "heartbeats_raw", live); got == 0 {
+		t.Error("live monitor beats were not written during the purge")
+	}
+	var free int
+	if err := st.R.QueryRow("PRAGMA freelist_count").Scan(&free); err != nil || free > vacuumPages {
+		t.Errorf("freelist_count after purge = %d (%v), want freed pages returned", free, err)
+	}
+}

@@ -1,0 +1,202 @@
+package api
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// target is a fake site that counts hits and answers with the status in code.
+type target struct {
+	*httptest.Server
+	hits atomic.Int32
+	code atomic.Int32
+}
+
+func newTarget(t *testing.T) *target {
+	tg := &target{}
+	tg.code.Store(200)
+	tg.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		tg.hits.Add(1)
+		w.WriteHeader(int(tg.code.Load()))
+	}))
+	t.Cleanup(tg.Close)
+	return tg
+}
+
+func loggedIn(t *testing.T) *client {
+	c := newClient(t, newTestServer(t, "", false))
+	if res := c.do("POST", "/auth/setup", admin, nil); res.StatusCode != 201 {
+		t.Fatalf("setup = %d", res.StatusCode)
+	}
+	return c
+}
+
+// waitFor polls cond every 50ms for up to 5s.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func (c *client) monitor(id int64) (Monitor, int) {
+	c.t.Helper()
+	req, _ := http.NewRequest("GET", c.srv.URL+"/api/v1/monitors/"+itoa(id), nil)
+	res, err := c.c.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, _ := io.ReadAll(res.Body)
+	var m Monitor
+	if res.StatusCode == 200 {
+		if err := json.Unmarshal(b, &m); err != nil {
+			c.t.Fatal(err)
+		}
+	} else if res.StatusCode != 404 {
+		c.t.Fatalf("GET monitor %d = %d %s", id, res.StatusCode, b)
+	}
+	return m, res.StatusCode
+}
+
+func itoa(id int64) string { return strconv.FormatInt(id, 10) }
+
+func (c *client) list() []MonitorSummary {
+	var l ListMonitors200JSONResponse
+	c.do("GET", "/monitors", nil, &l)
+	return l.Items
+}
+
+// Create, check, pause, resume, edit, delete.
+func TestMonitorLifecycle(t *testing.T) {
+	c := loggedIn(t)
+	tg := newTarget(t)
+
+	// Only name, type and url: every default comes back filled.
+	var m Monitor
+	res := c.do("POST", "/monitors", map[string]any{"name": "site", "type": "http", "http": map[string]any{"url": tg.URL}}, &m)
+	if res.StatusCode != 201 || res.Header.Get("Location") != "/api/v1/monitors/"+itoa(m.Id) {
+		t.Fatalf("create = %d Location %q", res.StatusCode, res.Header.Get("Location"))
+	}
+	h := m.Http
+	if m.Status != Pending || m.IntervalSeconds != 60 || m.TimeoutSeconds != 10 || m.Retries != 1 || m.Tags == nil || m.NotificationIds == nil ||
+		h == nil || val(h.Method) != GET || val(h.MaxRedirects) != 10 || len(val(h.AcceptedStatusCodes)) != 1 || h.Headers == nil || h.CertExpiryAlert == nil {
+		t.Fatalf("created monitor missing defaults: %+v http %+v", m, h)
+	}
+
+	// First check runs at once; the writer commits within about a second.
+	waitFor(t, "first beat", func() bool { m, _ = c.monitor(m.Id); return m.Status == Up })
+	l := c.list()
+	if len(l) != 1 || l[0].Target != tg.URL || len(l[0].Recent) != 1 || l[0].LastResponseMs == nil || l[0].Uptime24h == nil || *l[0].Uptime24h != 100 {
+		t.Errorf("summary = %+v", l)
+	}
+
+	// Pause: no more checks, and the status stays paused.
+	if res := c.do("POST", "/monitors/"+itoa(m.Id)+"/pause", nil, &m); res.StatusCode != 200 || m.Status != Paused {
+		t.Fatalf("pause = %d %s", res.StatusCode, m.Status)
+	}
+	if res := c.do("POST", "/monitors/"+itoa(m.Id)+"/pause", nil, &m); res.StatusCode != 200 || m.Status != Paused {
+		t.Errorf("second pause = %d %s, want a no-op", res.StatusCode, m.Status)
+	}
+	hits := tg.hits.Load()
+
+	// Edit while paused keeps paused.
+	tg.code.Store(503)
+	body := map[string]any{"name": "site", "type": "http", "intervalSeconds": 30, "retries": 0, "http": map[string]any{"url": tg.URL}}
+	if res := c.do("PUT", "/monitors/"+itoa(m.Id), body, &m); res.StatusCode != 200 || m.Status != Paused || m.IntervalSeconds != 30 {
+		t.Fatalf("put while paused = %d %s %d", res.StatusCode, m.Status, m.IntervalSeconds)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if tg.hits.Load() != hits {
+		t.Errorf("paused monitor was checked")
+	}
+
+	// Resume: pending, checked at once, and the target now fails with retries 0.
+	if res := c.do("POST", "/monitors/"+itoa(m.Id)+"/resume", nil, &m); res.StatusCode != 200 || m.Status != Pending {
+		t.Fatalf("resume = %d %s", res.StatusCode, m.Status)
+	}
+	waitFor(t, "down after resume", func() bool { m, _ = c.monitor(m.Id); return m.Status == Down })
+
+	// Renaming does not reset; changing a check setting does.
+	body["name"] = "renamed"
+	if res := c.do("PUT", "/monitors/"+itoa(m.Id), body, &m); res.StatusCode != 200 || m.Status != Down || m.Name != "renamed" {
+		t.Errorf("rename = %d %s %q, want status kept", res.StatusCode, m.Status, m.Name)
+	}
+	tg.code.Store(200)
+	body["timeoutSeconds"] = 5
+	if res := c.do("PUT", "/monitors/"+itoa(m.Id), body, &m); res.StatusCode != 200 || m.Status != Pending {
+		t.Errorf("check-setting change = %d %s, want pending", res.StatusCode, m.Status)
+	}
+	waitFor(t, "up after reset", func() bool { m, _ = c.monitor(m.Id); return m.Status == Up })
+
+	// Delete: 404 afterwards and no further checks.
+	if res := c.do("DELETE", "/monitors/"+itoa(m.Id), nil, nil); res.StatusCode != 204 {
+		t.Fatalf("delete = %d", res.StatusCode)
+	}
+	if _, code := c.monitor(m.Id); code != 404 {
+		t.Errorf("get after delete = %d", code)
+	}
+	if res := c.do("POST", "/monitors/"+itoa(m.Id)+"/pause", nil, nil); res.StatusCode != 404 {
+		t.Errorf("pause after delete = %d", res.StatusCode)
+	}
+	if len(c.list()) != 0 {
+		t.Error("deleted monitor still listed")
+	}
+}
+
+func TestMonitorValidation(t *testing.T) {
+	c := loggedIn(t)
+	fields := func(body map[string]any) map[string]bool {
+		var p Problem
+		if res := c.do("POST", "/monitors", body, &p); res.StatusCode != 422 {
+			t.Fatalf("%v = %d, want 422", body, res.StatusCode)
+		}
+		got := map[string]bool{}
+		for _, e := range *p.Errors {
+			got[e.Field] = true
+		}
+		return got
+	}
+	for _, tc := range []struct {
+		body map[string]any
+		want string
+	}{
+		{map[string]any{"name": "x", "type": "http"}, "http"},
+		{map[string]any{"name": "x", "type": "http", "http": map[string]any{"url": "ftp://x"}}, "http.url"},
+		{map[string]any{"name": "x", "type": "http", "http": map[string]any{"url": "https://http://x/"}}, "http.url"}, // pasted over the prefilled scheme
+		{map[string]any{"name": "x", "type": "http", "http": map[string]any{"url": "http://x", "body": "a"}}, "http.body"},
+		{map[string]any{"name": "x", "type": "http", "http": map[string]any{"url": "http://x", "acceptedStatusCodes": []string{"299-200"}}}, "http.acceptedStatusCodes.0"},
+		{map[string]any{"name": "x", "type": "http", "intervalSeconds": 20, "timeoutSeconds": 20, "http": map[string]any{"url": "http://x"}}, "timeoutSeconds"},
+		{map[string]any{"name": "x", "type": "http", "notificationIds": []int{7}, "http": map[string]any{"url": "http://x"}}, "notificationIds.0"},
+		{map[string]any{"name": "x", "type": "http", "tcp": map[string]any{"host": "a", "port": 1}, "http": map[string]any{"url": "http://x"}}, "tcp"},
+		{map[string]any{"name": "x", "type": "tcp"}, "tcp"},
+		{map[string]any{"name": "x", "type": "tcp", "tcp": map[string]any{"host": "http://a", "port": 1}}, "tcp.host"},
+		{map[string]any{"name": "x", "type": "ping", "ping": map[string]any{"host": "a/b"}}, "ping.host"},
+		{map[string]any{"name": "x", "type": "dns", "dns": map[string]any{"host": "a.com", "recordType": "A", "resolver": "1.1.1.1"}}, "dns.resolver"},
+		{map[string]any{"name": "x", "type": "push", "push": map[string]any{}, "http": map[string]any{"url": "http://x"}}, "http"},
+		{map[string]any{"name": "", "type": "http", "http": map[string]any{"url": "http://x"}}, "name"}, // schema rule
+	} {
+		if got := fields(tc.body); !got[tc.want] {
+			t.Errorf("%v: fields %v, want %q", tc.body, got, tc.want)
+		}
+	}
+
+	var m Monitor
+	c.do("POST", "/monitors", map[string]any{"name": "x", "type": "http", "http": map[string]any{"url": "http://127.0.0.1:1"}}, &m)
+	var p Problem
+	if res := c.do("PUT", "/monitors/"+itoa(m.Id), map[string]any{"name": "x", "type": "tcp", "tcp": map[string]any{"host": "a", "port": 1}}, &p); res.StatusCode != 422 {
+		t.Errorf("type change = %d, want 422", res.StatusCode)
+	}
+	if res := c.do("PUT", "/monitors/999", map[string]any{"name": "x", "type": "http", "http": map[string]any{"url": "http://x"}}, nil); res.StatusCode != 404 {
+		t.Errorf("put missing = %d, want 404", res.StatusCode)
+	}
+}

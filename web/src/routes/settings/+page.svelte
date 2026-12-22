@@ -1,0 +1,282 @@
+<script lang="ts">
+	import { invalidate } from '$app/navigation';
+	import Check from '@lucide/svelte/icons/check';
+	import Copy from '@lucide/svelte/icons/copy';
+	import Trash from '@lucide/svelte/icons/trash-2';
+	import { api } from '#lib/api/client.js';
+	import { copyText } from '#lib/clipboard.js';
+	import type { components } from '#lib/api/schema.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+	import { t } from '#lib/strings.js';
+	import type { PageProps } from './$types';
+
+	type ApiKey = components['schemas']['ApiKey'];
+	let { data }: PageProps = $props();
+	const L = t.settings;
+	const fmt = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
+	const day = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium' });
+
+	// ---- password ----
+	let current = $state('');
+	let next = $state('');
+	let confirmNext = $state('');
+	let pw = $state<{
+		current?: string;
+		next?: string;
+		confirm?: string;
+		form?: string;
+		ok?: boolean;
+	}>({});
+	let pwBusy = $state(false);
+
+	async function changePassword(e: SubmitEvent) {
+		e.preventDefault();
+		if (next !== confirmNext) {
+			pw = { confirm: t.errors.passwordMismatch };
+			return;
+		}
+		pwBusy = true;
+		try {
+			const { error, response } = await api.PUT('/auth/password', {
+				body: { currentPassword: current, newPassword: next }
+			});
+			if (response.ok) {
+				pw = { ok: true };
+				current = next = confirmNext = '';
+			} else if (response.status === 422) {
+				const fields = new Set(error?.errors?.map((x) => x.field));
+				pw = {
+					current: fields.has('currentPassword') ? L.wrongPassword : undefined,
+					next: fields.has('newPassword') ? t.errors.passwordLength : undefined
+				};
+			} else if (response.status === 429) {
+				pw = { form: t.errors.tooManyAttempts(Number(response.headers.get('Retry-After')) || 60) };
+			} else {
+				pw = { form: t.errors.unknown };
+			}
+		} catch {
+			pw = { form: t.errors.network };
+		} finally {
+			pwBusy = false;
+		}
+	}
+
+	// ---- API keys ----
+	let keyName = $state('');
+	let keyExpiry = $state(''); // yyyy-mm-dd from <input type="date">, '' = never
+	let keyError = $state('');
+	let keyBusy = $state(false);
+	let created = $state<{ name: string; token: string } | null>(null);
+	let copied = $state<boolean | 'manual'>(false);
+	let tokenField = $state<HTMLInputElement | null>(null);
+	let revoking = $state<ApiKey | null>(null);
+	let revokeOpen = $state(false);
+	const refresh = () => invalidate('app:api-keys');
+
+	async function createKey(e: SubmitEvent) {
+		e.preventDefault();
+		keyBusy = true;
+		keyError = '';
+		try {
+			// The key works through the whole chosen day, in local time.
+			const expiresAt = keyExpiry ? new Date(`${keyExpiry}T23:59:59`).toISOString() : null;
+			const {
+				data: k,
+				error,
+				response
+			} = await api.POST('/api-keys', {
+				body: { name: keyName, expiresAt }
+			});
+			if (k) {
+				created = { name: k.name, token: k.token };
+				copied = false;
+				keyName = keyExpiry = '';
+				await refresh();
+			} else if (response.status === 422) {
+				const fields = new Set(error?.errors?.map((x) => x.field));
+				keyError = fields.has('expiresAt') ? L.expiryPast : L.nameRequired;
+			} else {
+				keyError = t.errors.unknown;
+			}
+		} catch {
+			keyError = t.errors.network;
+		} finally {
+			keyBusy = false;
+		}
+	}
+
+	async function copyToken() {
+		if (!created) return;
+		copied = (await copyText(created.token, tokenField)) || 'manual';
+	}
+
+	async function revoke() {
+		if (!revoking) return;
+		await api.DELETE('/api-keys/{apiKeyId}', { params: { path: { apiKeyId: revoking.id } } });
+		revokeOpen = false;
+		await refresh();
+	}
+</script>
+
+<svelte:head><title>{L.title} · {t.appName}</title></svelte:head>
+
+<main class="mx-auto grid max-w-3xl gap-6 p-4 sm:p-6">
+	<h1 class="text-2xl font-bold">{L.title}</h1>
+
+	<Card.Root>
+		<Card.Header>
+			<Card.Title><h2>{L.keysTitle}</h2></Card.Title>
+			<Card.Description>{L.keysHint}</Card.Description>
+		</Card.Header>
+		<Card.Content class="grid gap-4">
+			{#if created}
+				<div class="grid gap-2 rounded-lg border border-primary/40 bg-accent p-3" role="status">
+					<p class="text-sm font-medium">{L.createdOnce(created.name)}</p>
+					<div class="flex gap-2">
+						<Input
+							bind:ref={tokenField}
+							readonly
+							value={created.token}
+							aria-label={L.token}
+							class="font-mono text-xs"
+						/>
+						<Button variant="outline" onclick={copyToken}>
+							{#if copied === true}<Check />{L.copied}{:else}<Copy />{L.copy}{/if}
+						</Button>
+					</div>
+					{#if copied === 'manual'}<p class="text-xs font-medium">{t.copyManual}</p>{/if}
+					<p class="text-xs text-muted-foreground">{L.usage}</p>
+				</div>
+			{/if}
+
+			<form
+				class="grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end"
+				onsubmit={createKey}
+				novalidate
+			>
+				<div class="grid gap-2">
+					<Label for="key-name">{L.keyName}</Label>
+					<Input
+						id="key-name"
+						bind:value={keyName}
+						maxlength={100}
+						placeholder={L.keyNamePlaceholder}
+					/>
+				</div>
+				<div class="grid gap-2">
+					<Label for="key-expiry">{L.expiry}</Label>
+					<Input id="key-expiry" type="date" bind:value={keyExpiry} />
+				</div>
+				<Button type="submit" disabled={keyBusy}>{L.create}</Button>
+				{#if keyError}<p role="alert" class="text-sm text-destructive sm:col-span-3">
+						{keyError}
+					</p>{/if}
+			</form>
+
+			{#if data.keys.length === 0}
+				<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+					{L.noKeys}
+				</p>
+			{:else}
+				<ul class="divide-y rounded-lg border">
+					{#each data.keys as k (k.id)}
+						<li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+							<div class="min-w-0 grow">
+								<p class="font-medium">{k.name}</p>
+								<p class="font-mono text-xs text-muted-foreground">{k.prefix}…</p>
+							</div>
+							<div class="text-xs text-muted-foreground">
+								<p>{k.lastUsedAt ? L.lastUsed(fmt.format(new Date(k.lastUsedAt))) : L.neverUsed}</p>
+								<p>{k.expiresAt ? L.expires(day.format(new Date(k.expiresAt))) : L.noExpiry}</p>
+							</div>
+							<Button
+								variant="ghost"
+								size="icon"
+								aria-label={L.revokeTitle(k.name)}
+								onclick={() => {
+									revoking = k;
+									revokeOpen = true;
+								}}
+							>
+								<Trash class="text-destructive" />
+							</Button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</Card.Content>
+	</Card.Root>
+
+	<Card.Root>
+		<Card.Header>
+			<Card.Title><h2>{L.passwordTitle}</h2></Card.Title>
+			<Card.Description>{L.passwordHint}</Card.Description>
+		</Card.Header>
+		<Card.Content>
+			<form class="grid max-w-sm gap-4" onsubmit={changePassword} novalidate>
+				{#if pw.form}<p role="alert" class="text-sm text-destructive">{pw.form}</p>{/if}
+				{#if pw.ok}<p role="status" class="text-sm text-status-up">{L.passwordChanged}</p>{/if}
+				<div class="grid gap-2">
+					<Label for="pw-current">{L.currentPassword}</Label>
+					<Input
+						id="pw-current"
+						type="password"
+						autocomplete="current-password"
+						bind:value={current}
+						aria-invalid={!!pw.current}
+						aria-describedby={pw.current ? 'pw-current-error' : undefined}
+					/>
+					{#if pw.current}<p id="pw-current-error" class="text-sm text-destructive">
+							{pw.current}
+						</p>{/if}
+				</div>
+				<div class="grid gap-2">
+					<Label for="pw-next">{L.newPassword}</Label>
+					<Input
+						id="pw-next"
+						type="password"
+						autocomplete="new-password"
+						bind:value={next}
+						aria-invalid={!!pw.next}
+						aria-describedby={pw.next ? 'pw-next-error' : undefined}
+					/>
+					{#if pw.next}<p id="pw-next-error" class="text-sm text-destructive">{pw.next}</p>{/if}
+				</div>
+				<div class="grid gap-2">
+					<Label for="pw-confirm">{L.confirmPassword}</Label>
+					<Input
+						id="pw-confirm"
+						type="password"
+						autocomplete="new-password"
+						bind:value={confirmNext}
+						aria-invalid={!!pw.confirm}
+						aria-describedby={pw.confirm ? 'pw-confirm-error' : undefined}
+					/>
+					{#if pw.confirm}<p id="pw-confirm-error" class="text-sm text-destructive">
+							{pw.confirm}
+						</p>{/if}
+				</div>
+				<Button type="submit" disabled={pwBusy} class="justify-self-start">
+					{L.changePassword}
+				</Button>
+			</form>
+		</Card.Content>
+	</Card.Root>
+</main>
+
+<Dialog.Root bind:open={revokeOpen}>
+	<Dialog.Content>
+		<Dialog.Header>
+			<Dialog.Title>{revoking ? L.revokeTitle(revoking.name) : ''}</Dialog.Title>
+			<Dialog.Description>{L.revokeBody}</Dialog.Description>
+		</Dialog.Header>
+		<Dialog.Footer>
+			<Button variant="outline" onclick={() => (revokeOpen = false)}>{t.monitor.cancel}</Button>
+			<Button variant="destructive" onclick={revoke}>{L.revoke}</Button>
+		</Dialog.Footer>
+	</Dialog.Content>
+</Dialog.Root>

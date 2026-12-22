@@ -1,0 +1,108 @@
+package auth
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"monitor/internal/store"
+)
+
+func TestClientIP(t *testing.T) {
+	cfg, err := ParseConfig("", "10.0.0.0/8, 127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, remote, xff, want string
+	}{
+		{"direct client ignores XFF", "203.0.113.9:5000", "1.2.3.4", "203.0.113.9"},
+		{"trusted proxy uses XFF", "127.0.0.1:5000", "198.51.100.7", "198.51.100.7"},
+		{"right-most untrusted hop wins", "10.0.0.2:5000", "6.6.6.6, 198.51.100.7, 10.0.0.1", "198.51.100.7"},
+		{"trusted proxy without XFF", "10.0.0.2:5000", "", "10.0.0.2"},
+		{"garbage XFF stops the walk", "10.0.0.2:5000", "nonsense", "10.0.0.2"},
+		{"ipv4-mapped ipv6", "[::ffff:127.0.0.1]:5000", "198.51.100.7", "198.51.100.7"},
+	}
+	for _, c := range cases {
+		r := httptest.NewRequest("POST", "/", nil)
+		r.RemoteAddr = c.remote
+		if c.xff != "" {
+			r.Header.Set("X-Forwarded-For", c.xff)
+		}
+		if got := cfg.ClientIP(r); got != netip.MustParseAddr(c.want) {
+			t.Errorf("%s: got %v, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+func TestParseConfig(t *testing.T) {
+	for _, bad := range [][2]string{{"ftp://x", ""}, {"monitor.example.com", ""}, {"", "not-an-ip"}} {
+		if _, err := ParseConfig(bad[0], bad[1]); err == nil {
+			t.Errorf("ParseConfig(%q, %q) accepted", bad[0], bad[1])
+		}
+	}
+	for url, secure := range map[string]bool{"": false, "http://lan:8080": false, "https://monitor.example.com": true} {
+		c, err := ParseConfig(url, "")
+		if err != nil || c.Secure() != secure {
+			t.Errorf("ParseConfig(%q).Secure() = %v (err %v), want %v", url, c.Secure(), err, secure)
+		}
+	}
+}
+
+func TestLimiter(t *testing.T) {
+	var l Limiter
+	ip := netip.MustParseAddr("192.0.2.1")
+	for i := range failBurst {
+		if _, blocked := l.Blocked(ip); blocked {
+			t.Fatalf("blocked after %d failures", i)
+		}
+		l.Fail(ip)
+	}
+	d, blocked := l.Blocked(ip)
+	if !blocked || d <= 0 || d > failEvery {
+		t.Errorf("after %d failures: blocked=%v retryAfter=%v", failBurst, blocked, d)
+	}
+	if _, blocked := l.Blocked(netip.MustParseAddr("192.0.2.2")); blocked {
+		t.Error("another IP is blocked")
+	}
+}
+
+func TestSessionRenewal(t *testing.T) {
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	u, err := st.CreateUser(ctx, store.CreateUserParams{Username: "a", PasswordHash: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	s := &Sessions{Store: st, Now: func() time.Time { return now }}
+	c, err := s.Create(ctx, st.Queries, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := func() *http.Request {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.AddCookie(c)
+		return r
+	}
+
+	if _, _, renew, err := s.Authenticate(req()); err != nil || renew != nil {
+		t.Fatalf("fresh session: renew=%v err=%v, want no renewal", renew, err)
+	}
+	now = now.Add(2 * time.Hour)
+	if _, _, renew, err := s.Authenticate(req()); err != nil || renew == nil {
+		t.Fatalf("after 2h: renew=%v err=%v, want renewal", renew, err)
+	}
+	now = now.Add(SessionTTL + time.Minute)
+	if _, _, _, err := s.Authenticate(req()); err != ErrNoSession {
+		t.Errorf("expired session: err=%v, want ErrNoSession", err)
+	}
+}

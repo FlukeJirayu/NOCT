@@ -1,0 +1,123 @@
+package store
+
+import (
+	"context"
+	"io/fs"
+	"path/filepath"
+	"testing"
+
+	"github.com/pressly/goose/v3"
+)
+
+// The 00002 rebuild of monitors must keep rows, links, cert alerts and the id counter.
+func TestDockerTypeMigrationKeepsData(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+
+	// A database at version 1 with a deleted monitor (id 2) and a live one with links.
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, err := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, created_at, updated_at)
+			VALUES ('a', 'http', 60, 10, 0, 0, 0, 'up', '[]', '{}', NULL, 1, 1), ('b', 'push', 60, 10, 0, 0, 0, 'up', '[]', '{}', 'tok', 1, 1)`,
+		`DELETE FROM monitors WHERE id = 2`,
+		`INSERT INTO notifications (name, type, is_default, config, created_at) VALUES ('n', 'discord', 0, '{}', 1)`,
+		`INSERT INTO monitor_notifications VALUES (1, 1)`,
+		`INSERT INTO cert_alerts_sent VALUES (1, 21, 'fp')`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	_ = db.Close()
+
+	st, err := Open(ctx, path) // runs 00002
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	count := func(q string) (n int) {
+		if err := st.W.QueryRowContext(ctx, q).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return n
+	}
+	if n := count("SELECT count(*) FROM monitors WHERE id = 1 AND name = 'a'"); n != 1 {
+		t.Error("monitor row lost")
+	}
+	if n := count("SELECT count(*) FROM monitor_notifications"); n != 1 {
+		t.Error("monitor_notifications link lost (cascade during the rebuild?)")
+	}
+	if n := count("SELECT count(*) FROM cert_alerts_sent"); n != 1 {
+		t.Error("cert_alerts_sent row lost")
+	}
+	if n := count("SELECT seq FROM sqlite_sequence WHERE name = 'monitors'"); n != 2 {
+		t.Errorf("monitors seq = %d, want 2 (deleted id must not be reused)", n)
+	}
+	if n := count("PRAGMA foreign_keys"); n != 1 {
+		t.Errorf("foreign_keys = %d, want 1 after the migration", n)
+	}
+	if n := count("SELECT count(*) FROM pragma_foreign_key_check"); n != 0 {
+		t.Errorf("%d foreign key violations", n)
+	}
+	res, err := st.W.ExecContext(ctx, `INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
+		VALUES ('d', 'docker', 60, 10, 0, 0, 0, 'pending', '[]', '{"container":"web"}', 1, 1)`)
+	if err != nil {
+		t.Fatalf("docker type rejected after migration: %v", err)
+	}
+	if id, _ := res.LastInsertId(); id != 3 {
+		t.Errorf("new id = %d, want 3", id)
+	}
+	if _, err := st.W.ExecContext(ctx, "DELETE FROM monitors WHERE id = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count("SELECT count(*) FROM monitor_notifications"); n != 0 {
+		t.Error("ON DELETE CASCADE no longer works after the rebuild")
+	}
+}
+
+// With every monitor deleted there are no rows to copy; the counter must still carry over.
+func TestDockerTypeMigrationEmptyTable(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
+		VALUES ('a', 'http', 60, 10, 0, 0, 0, 'up', '[]', '{}', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM monitors`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	res, err := st.W.ExecContext(ctx, `INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
+		VALUES ('b', 'http', 60, 10, 0, 0, 0, 'up', '[]', '{}', 1, 1)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := res.LastInsertId(); id != 2 {
+		t.Errorf("new id = %d, want 2", id)
+	}
+}

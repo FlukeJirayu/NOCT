@@ -1,0 +1,210 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"math"
+	"time"
+
+	"monitor/internal/purge"
+	"monitor/internal/store"
+)
+
+// Retention per resolution. A request reaching further back gets 422.
+var retention = map[ListHeartbeatsParamsResolution]time.Duration{
+	ListHeartbeatsParamsResolutionRaw: purge.Retention.Raw, ListHeartbeatsParamsResolutionN10m: purge.Retention.TenMin, ListHeartbeatsParamsResolutionN1h: purge.Retention.Hour,
+}
+
+// retentionSlack absorbs clock skew and the time between the frontend computing `from`
+// and the request arriving.
+const retentionSlack = 10 * time.Minute
+
+func pct(up, down int64) *float32 {
+	if up+down == 0 {
+		return nil
+	}
+	v := float32(math.Round(float64(up)/float64(up+down)*10000) / 100)
+	return &v
+}
+
+func floorMs(t time.Time, d time.Duration) int64 {
+	ms := t.UnixMilli()
+	return ms - ms%d.Milliseconds()
+}
+
+func (s *Server) GetMonitorStats(ctx context.Context, req GetMonitorStatsRequestObject) (GetMonitorStatsResponseObject, error) {
+	r := store.New(s.Store.R)
+	m, err := r.GetMonitor(ctx, req.MonitorId)
+	if errors.Is(err, sql.ErrNoRows) {
+		return GetMonitorStats404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse(notFound())}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	since10m := func(d time.Duration) (store.MonitorTotals10mSinceRow, error) {
+		return r.MonitorTotals10mSince(ctx, store.MonitorTotals10mSinceParams{MonitorID: m.ID, Bucket: floorMs(now.Add(-d), 10*time.Minute)})
+	}
+	var out MonitorStats
+	day, err := since10m(24 * time.Hour)
+	if err != nil {
+		return nil, err
+	}
+	out.Uptime24h = pct(day.Up, day.Down)
+	if day.MsN > 0 {
+		v := int(math.Round(day.MsSum / float64(day.MsN)))
+		out.AvgResponseMs24h = &v
+	}
+	for _, w := range []struct {
+		d   time.Duration
+		dst **float32
+	}{{7 * 24 * time.Hour, &out.Uptime7d}, {30 * 24 * time.Hour, &out.Uptime30d}} {
+		t, err := since10m(w.d)
+		if err != nil {
+			return nil, err
+		}
+		*w.dst = pct(t.Up, t.Down)
+	}
+	year, err := r.MonitorTotals1hSince(ctx, store.MonitorTotals1hSinceParams{MonitorID: m.ID, Bucket: floorMs(now.AddDate(-1, 0, 0), time.Hour)})
+	if err != nil {
+		return nil, err
+	}
+	out.Uptime1y = pct(year.Up, year.Down)
+	if m.CertExpiresAt != nil {
+		t := time.UnixMilli(*m.CertExpiresAt).UTC()
+		out.CertExpiresAt = &t
+	}
+	out.CertIssuer = m.CertIssuer
+	return GetMonitorStats200JSONResponse(out), nil
+}
+
+func ptrInt(v *int64) *int {
+	if v == nil {
+		return nil
+	}
+	i := int(*v)
+	return &i
+}
+
+// rollupPoint turns a 10m or 1h bucket into a chart point: status is the worst in the
+// bucket (down > maintenance > up), responseMs the average of up checks.
+func rollupPoint(bucket, up, down, maint int64, avg *float64, minMs, maxMs *int64) HeartbeatPoint {
+	st := Up
+	switch {
+	case down > 0:
+		st = Down
+	case maint > 0:
+		st = Maintenance
+	}
+	var ms *int
+	if avg != nil {
+		v := int(math.Round(*avg))
+		ms = &v
+	}
+	u, d, mt := int(up), int(down), int(maint)
+	return HeartbeatPoint{Time: time.UnixMilli(bucket).UTC(), Status: st, ResponseMs: ms, MinResponseMs: ptrInt(minMs), MaxResponseMs: ptrInt(maxMs),
+		UpCount: &u, DownCount: &d, MaintenanceCount: &mt}
+}
+
+func (s *Server) ListHeartbeats(ctx context.Context, req ListHeartbeatsRequestObject) (ListHeartbeatsResponseObject, error) {
+	r := store.New(s.Store.R)
+	if _, err := r.GetMonitor(ctx, req.MonitorId); errors.Is(err, sql.ErrNoRows) {
+		return ListHeartbeats404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse(notFound())}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	p := req.Params
+	res, limit, now := ListHeartbeatsParamsResolutionN10m, 1440, time.Now()
+	if p.Resolution != nil {
+		res = *p.Resolution
+	}
+	if p.Limit != nil {
+		limit = *p.Limit
+	}
+	to := now
+	if p.To != nil {
+		to = *p.To
+	}
+	invalid := func(field, msg string) (ListHeartbeatsResponseObject, error) {
+		return ListHeartbeats422ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse(validation([]fieldError{{Field: field, Message: msg}}))}, nil
+	}
+	if !p.From.Before(to) {
+		return invalid("from", "must be before to")
+	}
+	if p.From.Before(now.Add(-retention[res] - retentionSlack)) {
+		return invalid("from", "older than the "+string(res)+" retention; use a coarser resolution")
+	}
+	// One extra row tells whether the range holds more than limit points.
+	q := int64(limit) + 1
+	var items []HeartbeatPoint
+	switch res {
+	case ListHeartbeatsParamsResolutionRaw:
+		rows, err := r.ListRawHeartbeats(ctx, store.ListRawHeartbeatsParams{MonitorID: req.MonitorId, Time: p.From.UnixMilli(), Time_2: to.UnixMilli(), Limit: q})
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range rows {
+			items = append(items, HeartbeatPoint{Time: time.UnixMilli(h.Time).UTC(), Status: MonitorStatus(h.Status), ResponseMs: ptrInt(h.ResponseMs), Message: h.Message})
+		}
+	case ListHeartbeatsParamsResolutionN10m:
+		rows, err := r.ListRollup10m(ctx, store.ListRollup10mParams{MonitorID: req.MonitorId, Bucket: floorMs(p.From, 10*time.Minute), Bucket_2: to.UnixMilli(), Limit: q})
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range rows {
+			items = append(items, rollupPoint(h.Bucket, h.Up, h.Down, h.Maintenance, h.AvgMs, h.MinMs, h.MaxMs))
+		}
+	case ListHeartbeatsParamsResolutionN1h:
+		rows, err := r.ListRollup1h(ctx, store.ListRollup1hParams{MonitorID: req.MonitorId, Bucket: floorMs(p.From, time.Hour), Bucket_2: to.UnixMilli(), Limit: q})
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range rows {
+			items = append(items, rollupPoint(h.Bucket, h.Up, h.Down, h.Maintenance, h.AvgMs, h.MinMs, h.MaxMs))
+		}
+	}
+	if len(items) > limit {
+		return invalid("limit", "range holds more points than limit; raise limit or use a coarser resolution")
+	}
+	if items == nil {
+		items = []HeartbeatPoint{}
+	}
+	return ListHeartbeats200JSONResponse{Resolution: ListHeartbeats200JSONResponseBodyResolution(res), Items: items}, nil
+}
+
+func (s *Server) ListStatusChanges(ctx context.Context, req ListStatusChangesRequestObject) (ListStatusChangesResponseObject, error) {
+	r := store.New(s.Store.R)
+	if _, err := r.GetMonitor(ctx, req.MonitorId); errors.Is(err, sql.ErrNoRows) {
+		return ListStatusChanges404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse(notFound())}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	limit := 50
+	if req.Params.Limit != nil {
+		limit = *req.Params.Limit
+	}
+	before := int64(math.MaxInt64)
+	if req.Params.Before != nil {
+		before = req.Params.Before.UnixMilli()
+	}
+	// shortcut: the cursor is a time, so two changes in the same millisecond across a page
+	// boundary lose one; add a rowid tiebreak if that is ever seen.
+	rows, err := r.ListStatusChanges(ctx, store.ListStatusChangesParams{MonitorID: req.MonitorId, Time: before, Limit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	out := ListStatusChanges200JSONResponse{Items: make([]StatusChange, len(rows))}
+	for i, c := range rows {
+		out.Items[i] = StatusChange{Time: time.UnixMilli(c.Time).UTC(), Status: MonitorStatus(c.Status), Message: c.Message}
+		if c.PreviousStatus != nil {
+			ps := MonitorStatus(*c.PreviousStatus)
+			out.Items[i].PreviousStatus = &ps
+		}
+	}
+	if len(rows) == limit {
+		t := out.Items[len(rows)-1].Time
+		out.NextBefore = &t
+	}
+	return out, nil
+}

@@ -1,0 +1,70 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"monitor/internal/store"
+)
+
+const (
+	// KeyPrefix starts every API key so it is recognisable in configs and secret scanners.
+	KeyPrefix = "noct_"
+	// keyShown is how much of a key the list keeps, to tell keys apart.
+	keyShown = 12
+	// lastUsedAt is written at most this often per key, to keep writes rare.
+	touchEvery = time.Minute
+)
+
+var ErrNoKey = errors.New("no valid API key")
+
+// BearerToken returns the token of an "Authorization: Bearer" header, and whether the
+// header was a bearer one at all (an empty token still counts, so it is refused, not ignored).
+func BearerToken(r *http.Request) (string, bool) {
+	h := r.Header.Get("Authorization")
+	if len(h) < 7 || !strings.EqualFold(h[:7], "bearer ") {
+		return "", false
+	}
+	return strings.TrimSpace(h[7:]), true
+}
+
+// NewKey returns a fresh API key, the part shown in lists, and the hash to store.
+func NewKey() (token, prefix string, tokenHash []byte, err error) {
+	b := make([]byte, 32)
+	if _, err = rand.Read(b); err != nil {
+		return "", "", nil, err
+	}
+	token = KeyPrefix + base64.RawURLEncoding.EncodeToString(b)
+	return token, token[:keyShown], hash(token), nil
+}
+
+// AuthenticateKey looks the key up on every call (no cache), so deleting it takes effect
+// on the next request. It returns the key id.
+func (s *Sessions) AuthenticateKey(ctx context.Context, token string) (int64, error) {
+	if !strings.HasPrefix(token, KeyPrefix) {
+		return 0, ErrNoKey
+	}
+	now := s.now()
+	k, err := store.New(s.Store.R).GetApiKeyByHash(ctx, store.GetApiKeyByHashParams{TokenHash: hash(token), ExpiresAt: new(now.UnixMilli())})
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNoKey
+	}
+	if err != nil {
+		return 0, err
+	}
+	if k.LastUsedAt == nil || now.Sub(time.UnixMilli(*k.LastUsedAt)) >= touchEvery {
+		// Best effort: a failed bookkeeping write must not fail the caller's request.
+		_ = s.Store.TouchApiKey(ctx, store.TouchApiKeyParams{LastUsedAt: new(now.UnixMilli()), ID: k.ID})
+	}
+	return k.ID, nil
+}
+
+// TokenID names a session token for matching open streams to it, without the token itself.
+func TokenID(token string) string { return hex.EncodeToString(hash(token)[:8]) }

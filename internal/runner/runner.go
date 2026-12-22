@@ -1,0 +1,317 @@
+// Package runner connects the scheduler, the checkers, the status engine and the heartbeat
+// writer, and owns every monitor's live state.
+package runner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"monitor/internal/check"
+	"monitor/internal/monitor"
+	"monitor/internal/notify"
+	"monitor/internal/scheduler"
+	"monitor/internal/stats"
+	"monitor/internal/store"
+)
+
+// Probe checks one monitor once. Tests swap it to avoid the network.
+type Probe func(ctx context.Context, cfg check.Config, timeout time.Duration) check.Result
+
+// ErrNotFound: no active monitor for a push (unknown, deleted or paused).
+var ErrNotFound = errors.New("monitor not found or paused")
+
+// pushGrace is the slack on a push monitor's window.
+const pushGrace = time.Second
+
+type Runner struct {
+	st    *store.Store
+	w     *stats.Writer
+	sched *scheduler.Scheduler
+	probe Probe
+	log   *slog.Logger
+	ctx   context.Context // server lifetime; never a request context
+
+	mu   sync.Mutex
+	live map[int64]*live
+
+	done chan struct{} // closed when the scheduler has stopped
+}
+
+// live is one monitor's settings and engine state. Checks run unlocked; gen changes on every
+// pause, resume, reset or delete so a check that was in flight is thrown away.
+type live struct {
+	mu    sync.Mutex
+	row   store.Monitor
+	cfg   check.Config
+	state monitor.State
+	gen   uint64
+	// lastPush is the last signal of a push monitor. It starts at load, resume or reset time,
+	// so a server that was down does not mark every push monitor down on start.
+	lastPush time.Time
+}
+
+const workers = 50 // concurrent checks
+
+// New makes a runner that lives until ctx ends. Call Start before any other method.
+func New(ctx context.Context, st *store.Store, w *stats.Writer, probe Probe, log *slog.Logger) *Runner {
+	r := &Runner{ctx: ctx, st: st, w: w, probe: probe, log: log, live: map[int64]*live{}, done: make(chan struct{})}
+	r.sched = scheduler.New(r.job, workers, r.fallback, log)
+	return r
+}
+
+// Start loads every monitor and schedules the active ones with jitter.
+func (r *Runner) Start() error {
+	ctx := r.ctx
+	rows, err := store.New(r.st.R).ListMonitors(ctx)
+	if err != nil {
+		return err
+	}
+	go func() { r.sched.Run(ctx); close(r.done) }()
+	for _, row := range rows {
+		state, err := stats.LoadState(ctx, store.New(r.st.R), row)
+		if err != nil {
+			return err
+		}
+		l, err := newLive(row, state)
+		if err != nil {
+			r.log.Error("monitor config", "monitor", row.ID, "err", err)
+			continue
+		}
+		r.mu.Lock()
+		r.live[row.ID] = l
+		r.mu.Unlock()
+		if state.Status != monitor.Paused {
+			delay := scheduler.Jitter(interval(row))
+			if row.Type == "push" {
+				delay = interval(row) // a full window from now, see live.lastPush
+			}
+			r.sched.Set(ctx, row.ID, delay)
+		}
+	}
+	return nil
+}
+
+// Wait returns after ctx ends and in-flight checks finish. Close the writer after it.
+func (r *Runner) Wait() { <-r.done }
+
+func newLive(row store.Monitor, state monitor.State) (*live, error) {
+	cfg, err := check.Decode(row.Type, row.Config)
+	if err != nil {
+		return nil, err
+	}
+	return &live{row: row, cfg: cfg, state: state, lastPush: time.Now()}, nil
+}
+
+// firstDelay is when a new, resumed or reset monitor is first checked: at once, except push,
+// which waits one window for its first signal.
+func firstDelay(row store.Monitor) time.Duration {
+	if row.Type == "push" {
+		return interval(row)
+	}
+	return 0
+}
+
+func interval(row store.Monitor) time.Duration { return time.Duration(row.IntervalS) * time.Second }
+
+func (r *Runner) get(id int64) *live {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.live[id]
+}
+
+func (r *Runner) fallback(id int64) time.Duration {
+	if l := r.get(id); l != nil {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return interval(l.row)
+	}
+	return time.Minute
+}
+
+func (r *Runner) job(ctx context.Context, id int64) time.Duration {
+	l := r.get(id)
+	if l == nil {
+		return time.Minute // deleted; the scheduler already dropped it
+	}
+	l.mu.Lock()
+	row, cfg, gen := l.row, l.cfg, l.gen
+	if row.Type == "push" {
+		defer l.mu.Unlock()
+		if time.Since(l.lastPush) <= interval(row)+pushGrace {
+			return l.retryAware() // a signal arrived in time; nothing to record
+		}
+		return r.record(l, time.Now(), check.Result{Message: "No heartbeat in the time window"}, false)
+	}
+	l.mu.Unlock()
+
+	start := time.Now()
+	res := r.probe(ctx, cfg, time.Duration(row.TimeoutS)*time.Second)
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	// Shutdown or a pause/reset/delete during the check: record nothing (no false down).
+	if ctx.Err() != nil || l.gen != gen {
+		return l.retryAware()
+	}
+	return r.record(l, start, res, false)
+}
+
+// retryAware is the next delay for l's current state. Call with l.mu held.
+func (l *live) retryAware() time.Duration {
+	every := interval(l.row)
+	retry := every
+	if l.row.RetryIntervalS != nil {
+		retry = time.Duration(*l.row.RetryIntervalS) * time.Second
+	}
+	return l.state.Interval(every, retry)
+}
+
+// record runs the engine on one result and queues the beat; it returns the next delay.
+// skipRetries makes a failure confirm at once (push with status=down). Call with l.mu held.
+func (r *Runner) record(l *live, at time.Time, res check.Result, skipRetries bool) time.Duration {
+	out := monitor.Next(l.state, monitor.Config{
+		Retries: int(l.row.Retries), ResendEveryChecks: int(l.row.ResendEvery), UpsideDown: l.row.UpsideDown != 0,
+	}, monitor.Result{OK: res.OK, SkipRetries: skipRetries})
+	l.state = out.State
+	r.w.Add(stats.Beat{
+		MonitorID: l.row.ID, Time: at, Status: out.State.Status, ResponseMs: res.ResponseMs, Message: res.Message,
+		Retries: out.State.Retries, DownCount: out.State.DownCount,
+		StatusChanged: out.StatusChanged, Change: out.Change,
+		Alert: out.Alert, Subject: notify.Monitor{ID: l.row.ID, Name: l.row.Name, Type: l.row.Type, Target: l.cfg.Target()},
+		Cert: res.Cert, CertAlert: l.cfg.HTTP != nil && l.cfg.HTTP.CertExpiryAlert,
+	})
+	return l.retryAware()
+}
+
+// Push records a signal for a push monitor. ErrNotFound covers an unknown,
+// deleted, paused or non-push id alike, so callers answer the same 404 for all of them.
+func (r *Runner) Push(id int64, up bool, msg string, responseMs *int) error {
+	l := r.get(id)
+	if l == nil {
+		return ErrNotFound
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if r.get(id) != l || l.row.Type != "push" || l.state.Status == monitor.Paused {
+		return ErrNotFound
+	}
+	now := time.Now()
+	l.lastPush = now
+	r.record(l, now, check.Result{OK: up, Message: msg, ResponseMs: responseMs}, !up)
+	return nil
+}
+
+// Added schedules a new monitor for an immediate first check.
+func (r *Runner) Added(row store.Monitor) error {
+	l, err := newLive(row, monitor.State{Status: monitor.Status(row.Status)})
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	r.live[row.ID] = l
+	r.mu.Unlock()
+	r.sched.Set(r.ctx, row.ID, firstDelay(row))
+	return nil
+}
+
+// stop takes l out of the scheduler and waits until its queued beats are committed.
+// Call with l.mu held.
+func (r *Runner) stop(id int64, l *live) {
+	l.gen++
+	r.sched.Remove(r.ctx, id)
+	r.w.Sync()
+}
+
+// Pause stops checks and records paused. No-op if already paused.
+func (r *Runner) Pause(ctx context.Context, id int64) error {
+	return r.transition(ctx, id, func(l *live) (monitor.Outcome, bool) {
+		return monitor.Pause(l.state), l.state.Status != monitor.Paused
+	}, false)
+}
+
+// Resume resets to pending and checks at once. No-op unless paused.
+func (r *Runner) Resume(ctx context.Context, id int64) error {
+	return r.transition(ctx, id, func(l *live) (monitor.Outcome, bool) {
+		return monitor.Reset(l.state), l.state.Status == monitor.Paused
+	}, true)
+}
+
+// Updated takes new settings. reset (check settings changed) puts an active monitor back to
+// pending with fresh counters; a paused monitor only keeps the new settings.
+func (r *Runner) Updated(ctx context.Context, row store.Monitor, reset bool) error {
+	l := r.get(row.ID)
+	if l == nil {
+		return fmt.Errorf("monitor %d not loaded", row.ID)
+	}
+	fresh, err := newLive(row, monitor.State{})
+	if err != nil {
+		return err
+	}
+	l.mu.Lock()
+	l.row, l.cfg = row, fresh.cfg
+	l.mu.Unlock()
+	if !reset {
+		return nil
+	}
+	// Decided under the lock in transition: a pause that lands first must stay paused.
+	return r.transition(ctx, row.ID, func(l *live) (monitor.Outcome, bool) {
+		return monitor.Reset(l.state), l.state.Status != monitor.Paused
+	}, true)
+}
+
+// transition applies a pause or reset: stop, write status and status_changes, reschedule.
+func (r *Runner) transition(ctx context.Context, id int64, apply func(*live) (monitor.Outcome, bool), schedule bool) error {
+	l := r.get(id)
+	if l == nil {
+		return fmt.Errorf("monitor %d not loaded", id)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if r.get(id) != l { // deleted while we waited for the lock
+		return nil
+	}
+	out, ok := apply(l)
+	if !ok {
+		return nil
+	}
+	r.stop(id, l)
+	ctx = context.WithoutCancel(ctx) // the row is already saved; a client hang-up must not skip this
+	now := time.Now()
+	err := r.st.Tx(ctx, func(q *store.Queries) error {
+		if err := q.SetMonitorStatus(ctx, store.SetMonitorStatusParams{Status: string(out.State.Status), ID: id}); err != nil {
+			return err
+		}
+		return stats.InsertChange(ctx, q, id, now, *out.Change, nil)
+	})
+	if err != nil {
+		if l.state.Status != monitor.Paused {
+			r.sched.Set(r.ctx, id, 0) // keep checking; the transition did not happen
+		}
+		return err
+	}
+	l.state = out.State
+	l.row.Status = string(out.State.Status)
+	if schedule {
+		l.lastPush = now // a resumed or reset push monitor gets a fresh window
+		r.sched.Set(r.ctx, id, firstDelay(l.row))
+	}
+	return nil
+}
+
+// Remove stops a monitor before its row is deleted. Its queued beats are committed first.
+func (r *Runner) Remove(id int64) {
+	r.mu.Lock()
+	l := r.live[id]
+	delete(r.live, id)
+	r.mu.Unlock()
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r.stop(id, l)
+}

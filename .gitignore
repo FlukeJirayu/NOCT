@@ -1,0 +1,11 @@
+/bin/
+/dist/
+/data/
+*.db
+*.db-*
+.DS_Store
+/.serena/
+
+# Internal design notes, kept out of the public repository
+/docs/
+/TECH_STACK.md

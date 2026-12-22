@@ -1,0 +1,1177 @@
+openapi: 3.1.0
+info:
+  title: Uptime Monitor API
+  version: 0.3.0
+  description: |
+    Noct HTTP API. The Go server interface and the TypeScript client are generated from
+    this file: edit it, then run `make gen`.
+
+    Auth: browser uses the `session` cookie; scripts use `Authorization: Bearer <api key>`.
+    CSRF: every POST/PUT/DELETE without an `Authorization: Bearer` header must send
+    `X-Requested-With: fetch`, else 403 (push endpoints are exempt).
+    Errors use RFC 9457 problem details (`application/problem+json`).
+    Every response carries `X-Request-Id`.
+
+    Responses always include every field (null = no value yet), except secret fields
+    and the config objects of other monitor/notification types.
+
+    Not described here: `GET /metrics` (Prometheus, API key only) lives outside `/api/v1`.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: /api/v1
+security:
+  - cookieAuth: []
+  - bearerAuth: []
+tags:
+  - name: auth
+  - name: monitors
+  - name: heartbeats
+  - name: notifications
+  - name: api-keys
+  - name: events
+  - name: push
+  - name: containers
+  - name: system
+
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Liveness check
+      security: []
+      responses:
+        "200":
+          description: Server is up
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version, setupRequired]
+                properties:
+                  status: { type: string, enum: [ok] }
+                  version: { type: string, examples: ["0.3.0"] }
+                  setupRequired:
+                    type: boolean
+                    description: true until the first admin is created via POST /auth/setup
+
+  # ---------- auth ----------
+  /auth/setup:
+    post:
+      tags: [auth]
+      operationId: setup
+      summary: Create the first admin (only allowed while no user exists)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "201":
+          description: Admin created and logged in
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "409":
+          description: Setup already done
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "200":
+          description: Logged in
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      responses:
+        "204":
+          description: Logged out, session cookie cleared
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/password:
+    put:
+      tags: [auth]
+      operationId: changePassword
+      summary: Change password; all other sessions are deleted
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, format: password }
+                newPassword: { type: string, minLength: 8, maxLength: 128, format: password }
+      responses:
+        "204": { description: Changed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  # ---------- monitors ----------
+  /monitors:
+    get:
+      tags: [monitors]
+      operationId: listMonitors
+      summary: List monitors with current status (dashboard payload)
+      responses:
+        "200":
+          description: All monitors
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/MonitorSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [monitors]
+      operationId: createMonitor
+      description: Omitting `notificationIds` attaches every notification with `isDefault = true`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MonitorInput" }
+      responses:
+        "201":
+          description: Created (status = pending)
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Monitor" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /monitors/{monitorId}:
+    parameters:
+      - $ref: "#/components/parameters/MonitorId"
+    get:
+      tags: [monitors]
+      operationId: getMonitor
+      responses:
+        "200":
+          description: Monitor
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Monitor" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [monitors]
+      operationId: updateMonitor
+      summary: Replace monitor config (full object, simpler than PATCH for codegen)
+      description: |
+        `type` cannot change. Omitting `notificationIds` keeps the current links; `[]` unlinks all.
+        Changing check-related fields resets the monitor to `pending`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MonitorInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Monitor" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [monitors]
+      operationId: deleteMonitor
+      summary: Delete monitor; its history is purged in the background
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /monitors/{monitorId}/pause:
+    parameters:
+      - $ref: "#/components/parameters/MonitorId"
+    post:
+      tags: [monitors]
+      operationId: pauseMonitor
+      responses:
+        "200":
+          description: Paused
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Monitor" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /monitors/{monitorId}/resume:
+    parameters:
+      - $ref: "#/components/parameters/MonitorId"
+    post:
+      tags: [monitors]
+      operationId: resumeMonitor
+      responses:
+        "200":
+          description: Resumed (status = pending, checked immediately)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Monitor" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /monitors/{monitorId}/stats:
+    parameters:
+      - $ref: "#/components/parameters/MonitorId"
+    get:
+      tags: [monitors]
+      operationId: getMonitorStats
+      summary: Uptime % and response time over fixed windows (read from rollup tables)
+      responses:
+        "200":
+          description: Stats
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonitorStats" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /monitors/{monitorId}/changes:
+    parameters:
+      - $ref: "#/components/parameters/MonitorId"
+    get:
+      tags: [monitors]
+      operationId: listStatusChanges
+      summary: Status change history, newest first
+      parameters:
+        - name: before
+          in: query
+          schema: { type: string, format: date-time }
+          description: Cursor; pass the previous page's `nextBefore`
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: One page of changes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextBefore]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/StatusChange" }
+                  nextBefore:
+                    type: [string, "null"]
+                    format: date-time
+                    description: null = no more pages
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ---------- heartbeats ----------
+  /monitors/{monitorId}/heartbeats:
+    parameters:
+      - $ref: "#/components/parameters/MonitorId"
+    get:
+      tags: [heartbeats]
+      operationId: listHeartbeats
+      summary: Heartbeats for charts
+      description: |
+        `raw` is kept 7 days, `10m` 30 days, `1h` 1 year.
+        Server rejects ranges beyond retention or above `limit` points with 422.
+        The frontend picks the resolution: raw for <= 6h, 10m for <= 7d, 1h above.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+          description: Defaults to now
+        - name: resolution
+          in: query
+          schema: { type: string, enum: [raw, 10m, 1h], default: 10m }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10000, default: 1440 }
+      responses:
+        "200":
+          description: Points ordered by time ascending
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [resolution, items]
+                properties:
+                  resolution: { type: string, enum: [raw, 10m, 1h] }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/HeartbeatPoint" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  # ---------- notifications ----------
+  /notifications:
+    get:
+      tags: [notifications]
+      operationId: listNotifications
+      responses:
+        "200":
+          description: All notification channels (no secrets)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Notification" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [notifications]
+      operationId: createNotification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Notification" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /notifications/{notificationId}:
+    parameters:
+      - $ref: "#/components/parameters/NotificationId"
+    put:
+      tags: [notifications]
+      operationId: updateNotification
+      description: Secret fields sent as empty string keep their stored value.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Notification" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [notifications]
+      operationId: deleteNotification
+      responses:
+        "204": { description: Deleted (also unlinked from monitors) }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /notifications/{notificationId}/test:
+    parameters:
+      - $ref: "#/components/parameters/NotificationId"
+    post:
+      tags: [notifications]
+      operationId: testNotification
+      summary: Send a test message through this channel (synchronous, 15s timeout)
+      responses:
+        "204": { description: Sent }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502":
+          description: Provider rejected the message or timed out
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  # ---------- api keys ----------
+  /api-keys:
+    get:
+      tags: [api-keys]
+      operationId: listApiKeys
+      # Cookie only: a leaked key must not be able to mint a replacement for itself.
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Keys (token never returned again)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ApiKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [api-keys]
+      operationId: createApiKey
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                expiresAt: { type: [string, "null"], format: date-time }
+      responses:
+        "201":
+          description: Created. `token` is shown only in this response.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiKey"
+                  - type: object
+                    required: [token]
+                    properties:
+                      token: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /api-keys/{apiKeyId}:
+    parameters:
+      - name: apiKeyId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    delete:
+      tags: [api-keys]
+      operationId: deleteApiKey
+      security:
+        - cookieAuth: []
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ---------- realtime ----------
+  /events:
+    get:
+      tags: [events]
+      operationId: streamEvents
+      summary: Server-Sent Events stream for the dashboard
+      description: |
+        `text/event-stream`. Each message has `event:` = one of
+        `heartbeat`, `monitor.updated`, `monitor.deleted`, and `data:` = JSON matching
+        the schema below (the variant is chosen by `event:`; `data` has no type field).
+        Server sends `: ping` every 25s and does not replay missed events, so the
+        client should refetch `/monitors` after reconnect.
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { $ref: "#/components/schemas/Event" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ---------- push ----------
+  /push/{token}:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        schema: { type: string }
+      - name: status
+        in: query
+        schema: { type: string, enum: [up, down], default: up }
+        description: "`down` marks the monitor down immediately, skipping retries"
+      - name: msg
+        in: query
+        schema: { type: string, default: OK }
+      - name: ping
+        in: query
+        schema: { type: integer, minimum: 0 }
+        description: Response time in ms reported by the job
+    get:
+      tags: [push]
+      operationId: pushHeartbeat
+      summary: Signal from a cron job or script
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/PushOk" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [push]
+      operationId: pushHeartbeatPost
+      summary: Same as GET (no body)
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/PushOk" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ---------- containers ----------
+  # Cookie only: logs often hold secrets, and API keys are meant for scripts and metrics.
+  /containers:
+    get:
+      tags: [containers]
+      operationId: listContainers
+      summary: Containers on the Docker host (needs DOCKER_HOST)
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Every container, running or not, sorted by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Container" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "502": { $ref: "#/components/responses/DockerUnavailable" }
+        "503": { $ref: "#/components/responses/DockerUnavailable" }
+
+  /containers/{name}/logs:
+    get:
+      tags: [containers]
+      operationId: streamContainerLogs
+      summary: Server-Sent Events stream of one container's log
+      description: |
+        `text/event-stream`. Sends the last `tail` lines, then new lines as they come.
+        Each message is `event: line` with `data:` = a ContainerLogLine. ANSI colour codes
+        are removed and lines over 16 KiB are cut. When the log ends (the container
+        stopped) the server sends `event: end` and closes. At most 10 streams are open at
+        a time; more get 429. Streams end on logout and on password change.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$" }
+        - name: tail
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000, default: 200 }
+      responses:
+        "200":
+          description: Log stream
+          content:
+            text/event-stream:
+              schema: { $ref: "#/components/schemas/ContainerLogLine" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "502": { $ref: "#/components/responses/DockerUnavailable" }
+        "503": { $ref: "#/components/responses/DockerUnavailable" }
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: session
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: API key from POST /api-keys
+
+  headers:
+    SessionCookie:
+      description: "`session=...; HttpOnly; SameSite=Lax; Path=/` plus `Secure` when PUBLIC_URL is https"
+      schema: { type: string }
+
+  parameters:
+    MonitorId:
+      name: monitorId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    NotificationId:
+      name: notificationId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+
+  responses:
+    DockerUnavailable:
+      description: "503: DOCKER_HOST is not set. 502: the Docker API did not answer"
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthorized:
+      description: Not logged in or bad API key
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotFound:
+      description: Not found (also wrong push token or paused push monitor)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ValidationError:
+      description: Invalid input
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    TooManyRequests:
+      description: Rate limited
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    PushOk:
+      description: Heartbeat recorded
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok]
+            properties:
+              ok: { type: boolean }
+
+  schemas:
+    Problem:
+      type: object
+      description: RFC 9457
+      required: [title, status]
+      properties:
+        type: { type: string, default: "about:blank" }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        errors:
+          type: array
+          description: Field errors for 422
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string, examples: ["http.url"] }
+              message: { type: string }
+
+    Credentials:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, minLength: 3, maxLength: 64 }
+        password: { type: string, minLength: 8, maxLength: 128, format: password }
+
+    User:
+      type: object
+      required: [id, username, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    MonitorStatus:
+      type: string
+      enum: [up, down, pending, maintenance, paused]
+      description: |
+        `pending` = no confirmed result yet (never checked, or failing within retries).
+        `maintenance` is reserved; the feature ships after the MVP.
+
+    MonitorType:
+      type: string
+      enum: [http, tcp, ping, dns, push, docker]
+
+    MonitorInput:
+      type: object
+      description: |
+        Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` must be set, matching `type`.
+        Flat shape (instead of oneOf) keeps oapi-codegen and openapi-typescript output simple.
+        `timeoutSeconds` must be below `intervalSeconds` and `retryIntervalSeconds`.
+      required: [name, type]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        type: { $ref: "#/components/schemas/MonitorType" }
+        intervalSeconds:
+          type: integer
+          minimum: 20
+          maximum: 86400
+          default: 60
+          description: For push, the longest allowed gap between signals
+        retryIntervalSeconds:
+          type: [integer, "null"]
+          minimum: 20
+          maximum: 86400
+          default: null
+          description: Check interval while pending. null = same as intervalSeconds
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          maximum: 60
+          default: 10
+          description: Unused for push
+        retries:
+          type: integer
+          minimum: 0
+          maximum: 10
+          default: 1
+          description: Consecutive failures tolerated before status goes down and alerts fire
+        resendEveryChecks:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          default: 0
+          description: Re-alert every N checks while down. 0 = off
+        upsideDown:
+          type: boolean
+          default: false
+          description: Invert the check result
+        tags:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 32 }
+        notificationIds:
+          type: array
+          items: { type: integer, format: int64 }
+          description: "Omitted: POST attaches the defaults, PUT keeps the current links"
+        http: { $ref: "#/components/schemas/HttpConfig" }
+        tcp: { $ref: "#/components/schemas/TcpConfig" }
+        ping: { $ref: "#/components/schemas/PingConfig" }
+        dns: { $ref: "#/components/schemas/DnsConfig" }
+        push: { $ref: "#/components/schemas/PushConfig" }
+        docker: { $ref: "#/components/schemas/DockerConfig" }
+
+    HttpConfig:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, format: uri, examples: ["https://example.com/health"] }
+        method: { type: string, enum: [GET, HEAD, POST], default: GET }
+        body:
+          type: [string, "null"]
+          default: null
+          description: POST only
+        headers:
+          type: object
+          additionalProperties: { type: string }
+          default: {}
+          description: Returned in responses as-is; do not put important tokens here
+        acceptedStatusCodes:
+          type: array
+          minItems: 1
+          items: { type: string, pattern: "^[1-5][0-9]{2}(-[1-5][0-9]{2})?$" }
+          default: ["200-299"]
+          description: Single codes or ranges, e.g. ["200-299", "401"]
+        maxRedirects:
+          type: integer
+          minimum: 0
+          maximum: 20
+          default: 10
+          description: 0 = do not follow redirects
+        keyword:
+          type: [string, "null"]
+          maxLength: 500
+          default: null
+          description: Body must contain this text (case-sensitive)
+        invertKeyword: { type: boolean, default: false }
+        ignoreTls: { type: boolean, default: false }
+        certExpiryAlert:
+          type: boolean
+          default: true
+          description: Alert when the TLS cert has 21 / 14 / 7 days left
+
+    TcpConfig:
+      type: object
+      required: [host, port]
+      properties:
+        host: { type: string }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+
+    PingConfig:
+      type: object
+      required: [host]
+      properties:
+        host: { type: string }
+        packets: { type: integer, minimum: 1, maximum: 10, default: 3 }
+
+    DnsConfig:
+      type: object
+      required: [host, recordType]
+      properties:
+        host: { type: string }
+        recordType: { type: string, enum: [A, AAAA, CNAME, MX, TXT, NS] }
+        resolver:
+          type: [string, "null"]
+          default: null
+          description: "ip:port, null = system resolver"
+          examples: ["1.1.1.1:53"]
+        expectedValue:
+          type: [string, "null"]
+          default: null
+          description: null = any successful resolution passes
+
+    DockerConfig:
+      type: object
+      required: [container]
+      description: |
+        Up while the container runs and its healthcheck (if any) is healthy. Down when it
+        is stopped, missing, unhealthy, or has restarted since the previous check.
+        Needs DOCKER_HOST.
+      properties:
+        container:
+          type: string
+          pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"
+          description: Container name (not id, which changes when the container is recreated)
+          examples: ["web"]
+
+    Container:
+      type: object
+      required: [name, image, state, status, health]
+      properties:
+        name: { type: string }
+        image: { type: string }
+        state:
+          type: string
+          description: running, exited, restarting, paused, created or dead
+        status: { type: string, examples: ["Up 3 hours (healthy)"] }
+        health:
+          type: string
+          enum: [healthy, unhealthy, starting, ""]
+          description: Empty when the container has no healthcheck
+
+    ContainerLogLine:
+      type: object
+      required: [time, stream, text]
+      properties:
+        time: { type: string, description: "RFC 3339 time Docker recorded; empty if missing" }
+        stream:
+          type: string
+          enum: [stdout, stderr, ""]
+          description: Empty for containers with a TTY, which merge both
+        text: { type: string }
+
+    PushConfig:
+      type: object
+      description: "Input is `{}`; `token` and `url` are set by the server and appear in responses only"
+      properties:
+        token: { type: string, readOnly: true }
+        url:
+          type: string
+          format: uri
+          readOnly: true
+          description: Built from PUBLIC_URL
+
+    Monitor:
+      allOf:
+        - $ref: "#/components/schemas/MonitorInput"
+        - type: object
+          description: Every MonitorInput field is present, plus the config object for `type`.
+          required:
+            - id
+            - status
+            - createdAt
+            - updatedAt
+            - intervalSeconds
+            - retryIntervalSeconds
+            - timeoutSeconds
+            - retries
+            - resendEveryChecks
+            - upsideDown
+            - tags
+            - notificationIds
+          properties:
+            id: { type: integer, format: int64 }
+            status: { $ref: "#/components/schemas/MonitorStatus" }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+            # Restated from MonitorInput: openapi-typescript ignores `required`
+            # for properties declared only in another allOf branch.
+            intervalSeconds: { type: integer }
+            retryIntervalSeconds: { type: [integer, "null"] }
+            timeoutSeconds: { type: integer }
+            retries: { type: integer }
+            resendEveryChecks: { type: integer }
+            upsideDown: { type: boolean }
+            tags:
+              type: array
+              items: { type: string }
+            notificationIds:
+              type: array
+              items: { type: integer, format: int64 }
+
+    MonitorSummary:
+      type: object
+      description: Lightweight row for the dashboard list
+      required: [id, name, type, status, tags, target, uptime24h, lastResponseMs, lastCheckedAt, recent]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        type: { $ref: "#/components/schemas/MonitorType" }
+        status: { $ref: "#/components/schemas/MonitorStatus" }
+        tags:
+          type: array
+          items: { type: string }
+        target:
+          type: string
+          description: Short text shown under the name (URL, host:port, ...)
+        uptime24h:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 100
+          description: Percent. null = no data yet
+        lastResponseMs: { type: [integer, "null"] }
+        lastCheckedAt: { type: [string, "null"], format: date-time }
+        recent:
+          type: array
+          maxItems: 90
+          description: Last 90 checks, oldest first, for the bar strip
+          items:
+            type: object
+            required: [status, time]
+            properties:
+              status: { $ref: "#/components/schemas/MonitorStatus" }
+              time: { type: string, format: date-time }
+
+    MonitorStats:
+      type: object
+      description: |
+        uptime = up / (up + down) * 100, 2 decimals; pending counts as down,
+        maintenance and paused are excluded. null = no data yet.
+      required: [uptime24h, uptime7d, uptime30d, uptime1y, avgResponseMs24h, certExpiresAt, certIssuer]
+      properties:
+        uptime24h: { type: [number, "null"] }
+        uptime7d: { type: [number, "null"] }
+        uptime30d: { type: [number, "null"] }
+        uptime1y: { type: [number, "null"] }
+        avgResponseMs24h: { type: [integer, "null"] }
+        certExpiresAt: { type: [string, "null"], format: date-time }
+        certIssuer: { type: [string, "null"] }
+
+    StatusChange:
+      type: object
+      required: [time, status, previousStatus, message]
+      properties:
+        time: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/MonitorStatus" }
+        previousStatus:
+          oneOf:
+            - $ref: "#/components/schemas/MonitorStatus"
+            - type: "null"
+        message: { type: [string, "null"] }
+
+    HeartbeatPoint:
+      type: object
+      description: |
+        For `raw`: one check. For `10m`/`1h`: aggregate of the bucket
+        (`status` = worst in bucket: down > maintenance > up, pending counted as down;
+        `responseMs` = average of up checks). Count and min/max fields are aggregates only.
+      required: [time, status, responseMs]
+      properties:
+        time: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/MonitorStatus" }
+        responseMs: { type: [integer, "null"] }
+        message:
+          type: [string, "null"]
+          description: Raw resolution only
+        minResponseMs: { type: [integer, "null"] }
+        maxResponseMs: { type: [integer, "null"] }
+        upCount: { type: integer }
+        downCount: { type: integer }
+        maintenanceCount: { type: integer }
+
+    NotificationType:
+      type: string
+      enum: [line, discord, telegram, email, webhook]
+
+    NotificationInput:
+      type: object
+      description: |
+        Exactly one config object matching `type` must be set.
+        On PUT, a secret field sent as "" keeps its stored value.
+      required: [name, type]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        type: { $ref: "#/components/schemas/NotificationType" }
+        isDefault:
+          type: boolean
+          default: false
+          description: Auto-attach to newly created monitors
+        line:
+          type: object
+          required: [channelAccessToken, to]
+          properties:
+            channelAccessToken: { type: string, description: "Secret. LINE Messaging API token" }
+            to: { type: string, description: userId / groupId / roomId }
+        discord:
+          type: object
+          required: [webhookUrl]
+          properties:
+            webhookUrl: { type: string, description: Secret }
+        telegram:
+          type: object
+          required: [botToken, chatId]
+          properties:
+            botToken: { type: string, description: Secret }
+            chatId: { type: string }
+        email:
+          type: object
+          required: [smtpHost, smtpPort, security, from, to]
+          properties:
+            smtpHost: { type: string }
+            smtpPort: { type: integer, minimum: 1, maximum: 65535 }
+            security: { type: string, enum: [none, starttls, tls] }
+            username: { type: string }
+            password: { type: string, description: Secret }
+            from: { type: string, description: "Email address; checked by the server so errors name the field" }
+            to:
+              type: array
+              minItems: 1
+              maxItems: 20
+              items: { type: string }
+        webhook:
+          type: object
+          required: [url]
+          properties:
+            url: { type: string, format: uri }
+            secret:
+              type: string
+              description: Secret. Signs the body (HMAC-SHA256 in X-Signature header)
+
+    Notification:
+      type: object
+      description: Response shape. Same as the input minus secret fields.
+      required: [id, name, type, isDefault, createdAt, lastError, lastErrorAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        type: { $ref: "#/components/schemas/NotificationType" }
+        isDefault: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        lastError:
+          type: [string, "null"]
+          description: Set when delivery failed after all retries; cleared on the next success
+        lastErrorAt: { type: [string, "null"], format: date-time }
+        line:
+          type: object
+          required: [to]
+          properties:
+            to: { type: string }
+        discord:
+          type: object
+        telegram:
+          type: object
+          required: [chatId]
+          properties:
+            chatId: { type: string }
+        email:
+          type: object
+          required: [smtpHost, smtpPort, security, username, from, to]
+          properties:
+            smtpHost: { type: string }
+            smtpPort: { type: integer }
+            security: { type: string, enum: [none, starttls, tls] }
+            username: { type: [string, "null"] }
+            from: { type: string }
+            to:
+              type: array
+              items: { type: string }
+        webhook:
+          type: object
+          required: [url]
+          properties:
+            url: { type: string }
+
+    ApiKey:
+      type: object
+      required: [id, name, prefix, createdAt, expiresAt, lastUsedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        prefix:
+          type: string
+          description: First 12 chars of the token, to recognise it in the list
+          examples: ["noct_3fa9c1d"]
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: [string, "null"], format: date-time }
+        lastUsedAt: { type: [string, "null"], format: date-time }
+
+    Event:
+      description: Payload of one SSE message; the `event:` line selects the variant.
+      oneOf:
+        - $ref: "#/components/schemas/HeartbeatEvent"
+        - $ref: "#/components/schemas/MonitorUpdatedEvent"
+        - $ref: "#/components/schemas/MonitorDeletedEvent"
+
+    HeartbeatEvent:
+      type: object
+      required: [monitorId, time, status, responseMs, message]
+      properties:
+        monitorId: { type: integer, format: int64 }
+        time: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/MonitorStatus" }
+        responseMs: { type: [integer, "null"] }
+        message: { type: [string, "null"] }
+
+    MonitorUpdatedEvent:
+      type: object
+      required: [monitor]
+      properties:
+        monitor: { $ref: "#/components/schemas/MonitorSummary" }
+
+    MonitorDeletedEvent:
+      type: object
+      required: [monitorId]
+      properties:
+        monitorId: { type: integer, format: int64 }

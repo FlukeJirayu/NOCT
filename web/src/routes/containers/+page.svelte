@@ -1,0 +1,119 @@
+<script lang="ts">
+	import { invalidate } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import CircleX from '@lucide/svelte/icons/circle-x';
+	import Clock from '@lucide/svelte/icons/clock';
+	import ScrollText from '@lucide/svelte/icons/scroll-text';
+	import Plus from '@lucide/svelte/icons/plus';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import type { components } from '#lib/api/schema.js';
+	import { t } from '#lib/strings.js';
+	import type { PageProps } from './$types';
+
+	type Container = components['schemas']['Container'];
+	let { data }: PageProps = $props();
+	const L = t.containers;
+	let q = $state('');
+	const shown = $derived(
+		data.containers.filter((c) =>
+			(c.name + ' ' + c.image).toLowerCase().includes(q.trim().toLowerCase())
+		)
+	);
+
+	// Colour always comes with an icon and text.
+	function kind(c: Container): 'up' | 'pending' | 'down' {
+		if (c.state === 'running' && c.health !== 'unhealthy' && c.health !== 'starting') return 'up';
+		if (c.state === 'running' || c.state === 'restarting' || c.state === 'created')
+			return 'pending';
+		return 'down';
+	}
+	const dockerHostExample = `services:
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy
+    environment: { CONTAINERS: 1 }
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+  noct:
+    environment: { DOCKER_HOST: "tcp://docker-proxy:2375" }`;
+</script>
+
+<svelte:head><title>{L.title} · {t.appName}</title></svelte:head>
+
+<main class="mx-auto max-w-3xl p-4 sm:p-6">
+	<h1 class="mb-4 text-2xl font-bold">{L.title}</h1>
+
+	{#if data.off}
+		<div class="grid gap-3 rounded-lg border p-4">
+			<h2 class="font-semibold">{L.offTitle}</h2>
+			<p class="text-sm text-muted-foreground">{L.offBody}</p>
+			<pre class="overflow-x-auto rounded-md bg-muted p-3 text-xs">{dockerHostExample}</pre>
+		</div>
+	{:else if data.error}
+		<div class="flex flex-wrap items-center gap-3 rounded-lg border p-4">
+			<TriangleAlert class="size-5 shrink-0 text-destructive" aria-hidden="true" />
+			<div class="grid gap-0.5">
+				<p class="font-medium">{L.error}</p>
+				<p class="text-sm break-all text-muted-foreground">{data.error}</p>
+			</div>
+			<Button variant="outline" class="ml-auto" onclick={() => invalidate('app:containers')}>
+				{L.retry}
+			</Button>
+		</div>
+	{:else}
+		<div class="mb-3 flex flex-wrap items-center gap-3">
+			<Input
+				type="search"
+				bind:value={q}
+				placeholder={L.search}
+				aria-label={L.search}
+				class="max-w-xs"
+			/>
+			<p class="ml-auto text-sm text-muted-foreground" aria-live="polite">
+				{L.count(shown.length, data.containers.length)}
+			</p>
+		</div>
+		{#if shown.length === 0}
+			<p class="rounded-lg border border-dashed p-8 text-center text-muted-foreground">
+				{L.empty}
+			</p>
+		{:else}
+			<ul class="divide-y rounded-lg border">
+				{#each shown as c (c.name)}
+					<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
+						<div class="grid min-w-48 flex-1 gap-0.5">
+							<p class="truncate font-mono text-sm font-medium">{c.name}</p>
+							<p class="truncate text-xs text-muted-foreground" title={c.image}>{c.image}</p>
+						</div>
+						<span
+							class="inline-flex items-center gap-1 text-sm font-medium text-status-{kind(c)}"
+							title={c.status}
+						>
+							{#if kind(c) === 'up'}<CircleCheck class="size-4" aria-hidden="true" />
+							{:else if kind(c) === 'pending'}<Clock class="size-4" aria-hidden="true" />
+							{:else}<CircleX class="size-4" aria-hidden="true" />{/if}
+							{L.states[c.state] ?? c.state}{c.health ? ` · ${L.health[c.health]}` : ''}
+						</span>
+						<div class="flex gap-1" role="group" aria-label={L.actionsFor(c.name)}>
+							<Button
+								variant="outline"
+								size="sm"
+								href={resolve('/containers/[name]', { name: c.name })}
+							>
+								<ScrollText aria-hidden="true" />{L.logs}
+							</Button>
+							<Button
+								variant="ghost"
+								size="sm"
+								href="{resolve('/monitors/new')}?container={encodeURIComponent(c.name)}"
+							>
+								<Plus aria-hidden="true" />{L.addMonitor}
+							</Button>
+						</div>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	{/if}
+</main>

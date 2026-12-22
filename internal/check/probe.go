@@ -1,0 +1,106 @@
+package check
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"strconv"
+	"time"
+
+	"monitor/internal/docker"
+)
+
+// Config is one monitor's check settings, decoded by type. Push has none: its signal
+// comes in over the API instead.
+type Config struct {
+	Type   string
+	HTTP   *HTTPConfig
+	TCP    *TCPConfig
+	Ping   *PingConfig
+	DNS    *DNSConfig
+	Docker *DockerConfig
+}
+
+// Decode reads a stored monitors.config for typ.
+func Decode(typ, raw string) (Config, error) {
+	c := Config{Type: typ}
+	var dst any
+	switch typ {
+	case "http":
+		c.HTTP = &HTTPConfig{}
+		dst = c.HTTP
+	case "tcp":
+		c.TCP = &TCPConfig{}
+		dst = c.TCP
+	case "ping":
+		c.Ping = &PingConfig{}
+		dst = c.Ping
+	case "dns":
+		c.DNS = &DNSConfig{}
+		dst = c.DNS
+	case "docker":
+		c.Docker = &DockerConfig{}
+		dst = c.Docker
+	case "push":
+		return c, nil
+	default:
+		return c, fmt.Errorf("unknown monitor type %q", typ)
+	}
+	if err := json.Unmarshal([]byte(raw), dst); err != nil {
+		return c, fmt.Errorf("decode %s config: %w", typ, err)
+	}
+	return c, nil
+}
+
+// Target is the short text shown under a monitor's name and in alerts.
+func (c Config) Target() string {
+	switch {
+	case c.HTTP != nil:
+		return c.HTTP.URL
+	case c.TCP != nil:
+		return net.JoinHostPort(c.TCP.Host, strconv.Itoa(c.TCP.Port))
+	case c.Ping != nil:
+		return c.Ping.Host
+	case c.DNS != nil:
+		return c.DNS.RecordType + " " + c.DNS.Host
+	case c.Docker != nil:
+		return "container " + c.Docker.Container
+	default:
+		return "push"
+	}
+}
+
+// Checker runs the probe for each type. Its zero HTTP field is not usable: use NewChecker.
+type Checker struct {
+	HTTP   *HTTP
+	Docker *Docker
+}
+
+// NewChecker builds the probes; dc is nil when Docker is not configured.
+func NewChecker(dc *docker.Client) *Checker {
+	return &Checker{HTTP: NewHTTP(), Docker: &Docker{Client: dc}}
+}
+
+// Probe checks once. Push is never probed; the runner handles its time window.
+func (k *Checker) Probe(ctx context.Context, c Config, timeout time.Duration) Result {
+	switch {
+	case c.HTTP != nil:
+		return k.HTTP.Check(ctx, *c.HTTP, timeout)
+	case c.TCP != nil:
+		return TCP(ctx, *c.TCP, timeout)
+	case c.Ping != nil:
+		return Ping(ctx, *c.Ping, timeout)
+	case c.DNS != nil:
+		return DNS(ctx, *c.DNS, timeout)
+	case c.Docker != nil:
+		return k.Docker.Check(ctx, *c.Docker, timeout)
+	default:
+		return Result{Message: "no probe for type " + c.Type}
+	}
+}
+
+func elapsedMs(start time.Time) *int {
+	ms := int(time.Since(start).Milliseconds())
+	return &ms
+}
