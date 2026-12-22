@@ -66,7 +66,7 @@ func newTestServerDocker(t *testing.T, publicURL string, tls bool, dc *docker.Cl
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := http.NewServeMux() // as cmd/server mounts them
+	h := http.NewServeMux() // as cmd/noct mounts them
 	h.Handle("/api/v1/", apiHandler)
 	h.Handle("/metrics", s.Metrics())
 	var srv *httptest.Server

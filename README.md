@@ -52,6 +52,10 @@ a host directory (`-v /srv/noct:/data`) instead, give it to the image's user fir
 To run without Docker, `make build` produces `bin/noct`. It keeps its data in `./data`
 unless `DATA_DIR` is set.
 
+`go install github.com/FlukeJirayu/NOCT/cmd/noct@latest` also works, but it builds
+without the web UI and serves only the API. The UI is compiled from `web/` and embedded
+by `make build`.
+
 ## Configuration
 
 All configuration is through environment variables. There is no config file.
@@ -254,7 +258,7 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
 
 | Path | Contents |
 |---|---|
-| `cmd/server` | Entry point and the `reset-password` command |
+| `cmd/noct` | Entry point and the `reset-password` command |
 | `internal/api` | HTTP handlers, auth and CSRF middleware, SSE, container endpoints |
 | `internal/check` | One checker per monitor type |
 | `internal/monitor` | Status state machine |

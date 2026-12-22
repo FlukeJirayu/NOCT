@@ -12,14 +12,14 @@ gen:
 # Single binary with the web UI embedded.
 build:
 	cd web && pnpm build
-	go build -tags embed -trimpath -ldflags "$(LDFLAGS)" -o bin/noct ./cmd/server
+	go build -tags embed -trimpath -ldflags "$(LDFLAGS)" -o bin/noct ./cmd/noct
 
 # Linux image for this machine's architecture (ARCH=amd64 for another), tagged noct:dev.
 ARCH ?= $(shell go env GOARCH)
 docker:
 	cd web && pnpm build
 	rm -rf dist/docker && mkdir -p dist/docker
-	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -tags embed -trimpath -ldflags "$(LDFLAGS)" -o dist/docker/linux/$(ARCH)/noct ./cmd/server
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -tags embed -trimpath -ldflags "$(LDFLAGS)" -o dist/docker/linux/$(ARCH)/noct ./cmd/noct
 	mkdir -p dist/docker/deploy && cp -R deploy/docker-data dist/docker/deploy/
 	docker build --platform linux/$(ARCH) -t noct:$(VERSION) -t noct:dev -f Dockerfile dist/docker
 
@@ -34,4 +34,4 @@ lint:
 
 # Go API on :8080, Vite on :5173 proxying /api to it. Ctrl-C stops both.
 dev:
-	trap 'kill 0' EXIT; go run ./cmd/server & cd web && pnpm dev
+	trap 'kill 0' EXIT; go run ./cmd/noct & cd web && pnpm dev

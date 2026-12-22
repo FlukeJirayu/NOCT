@@ -8,7 +8,7 @@ before:
 
 builds:
   - id: noct
-    main: ./cmd/server
+    main: ./cmd/noct
     binary: noct
     env: [CGO_ENABLED=0]
     flags: [-trimpath]
