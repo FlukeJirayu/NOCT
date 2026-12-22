@@ -25,7 +25,9 @@ func fakeDocker(t *testing.T) *docker.Client {
 		case "/containers/json":
 			_, _ = fmt.Fprint(w, `[{"Names":["/web"],"Image":"nginx","State":"running","Status":"Up 1 hour (healthy)"},{"Names":["/api"],"Image":"api","State":"exited","Status":"Exited (1)"}]`)
 		case "/containers/web/json":
-			_, _ = fmt.Fprint(w, `{"Name":"/web","RestartCount":0,"State":{"Status":"running","Health":{"Status":"healthy"}},"Config":{"Tty":false}}`)
+			_, _ = fmt.Fprint(w, `{"Name":"/web","RestartCount":0,"State":{"Status":"running","Health":{"Status":"healthy"}},"Config":{"Tty":false},"HostConfig":{"Memory":536870912}}`)
+		case "/containers/web/stats":
+			_, _ = fmt.Fprint(w, `{"memory_stats":{"usage":335544320,"stats":{"inactive_file":20971520}}}`)
 		case "/containers/web/logs":
 			for _, s := range []string{"2026-12-22T10:00:00Z hello <b>\n", "2026-12-22T10:00:01Z second\n"} {
 				h := make([]byte, 8)

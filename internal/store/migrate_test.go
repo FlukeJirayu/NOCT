@@ -152,3 +152,37 @@ func TestDockerContainersMigration(t *testing.T) {
 		}
 	}
 }
+
+// 00005 only adds tables: monitors and their heartbeats stay.
+func TestMemoryMigrationKeepsData(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 4); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
+			VALUES ('a', 'http', 60, 10, 0, 0, 0, 'up', '[]', '{}', 1, 1)`,
+		`INSERT INTO heartbeats_raw VALUES (1, 1, 'up', 1, NULL, 0, 0)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	var monitors, beats, memory int
+	if err := st.R.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM monitors), (SELECT count(*) FROM heartbeats_raw), (SELECT count(*) FROM memory_raw)`).Scan(&monitors, &beats, &memory); err != nil || monitors != 1 || beats != 1 || memory != 0 {
+		t.Errorf("monitors %d, heartbeats %d, memory %d (%v); want 1, 1, 0", monitors, beats, memory, err)
+	}
+}

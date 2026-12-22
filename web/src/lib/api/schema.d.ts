@@ -427,6 +427,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Memory in use now, by the host and by each running container
+         * @description Read once a minute. Every value comes from the latest reading.
+         */
+        get: operations["getMemory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Memory use over time, for charts
+         * @description `raw` (one point a minute) is kept 7 days, `10m` and `1h` 30 days. Ranges beyond
+         *     that get 422, and so do `raw` ranges over 24 hours.
+         */
+        get: operations["getMemoryHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -602,6 +643,65 @@ export interface components {
              *     ]
              */
             containers: string[];
+        };
+        /** @description The machine Noct runs on. used + cache + free = total */
+        HostMemory: {
+            /** Format: int64 */
+            totalBytes: number;
+            /** Format: int64 */
+            usedBytes: number;
+            /**
+             * Format: int64
+             * @description Held for caches; given back when a program needs it
+             */
+            cacheBytes: number;
+            /** Format: int64 */
+            freeBytes: number;
+            /** Format: int64 */
+            swapTotalBytes: number;
+            /** Format: int64 */
+            swapUsedBytes: number;
+        };
+        ContainerMemory: {
+            name: string;
+            /** @description Docker Compose project; empty when Compose did not create the container */
+            project: string;
+            /**
+             * Format: int64
+             * @description Without reclaimable page cache, as `docker stats` shows it
+             */
+            usedBytes: number;
+            /**
+             * Format: int64
+             * @description The container's own memory limit; null when it has none
+             */
+            limitBytes: number | null;
+            /** Format: date-time */
+            startedAt: string;
+            /**
+             * @description Set when the container's lowest use kept rising for at least a day since it
+             *     started, by over 50 MiB and 20%. A hint to look for a leak, not proof of one.
+             */
+            growth: components["schemas"]["MemoryGrowth"] | null;
+        };
+        MemoryGrowth: {
+            /** Format: date-time */
+            since: string;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: int64 */
+            bytesPerDay: number;
+        };
+        MemoryPoint: {
+            /** Format: date-time */
+            time: string;
+            /**
+             * Format: int64
+             * @description The average of the bucket for 10m and 1h
+             */
+            usedBytes: number;
+            /** Format: int64 */
+            maxBytes: number;
         };
         Container: {
             name: string;
@@ -1655,6 +1755,80 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
             502: components["responses"]["DockerUnavailable"];
             503: components["responses"]["DockerUnavailable"];
+        };
+    };
+    getMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest reading */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Format: date-time
+                         * @description null until the first reading, right after a start
+                         */
+                        sampledAt: string | null;
+                        /** @description null when Noct does not run on Linux */
+                        host: components["schemas"]["HostMemory"] | null;
+                        /**
+                         * @description off: DOCKER_HOST is not set. error: Docker did not answer the latest reading
+                         * @enum {string}
+                         */
+                        docker: "ok" | "off" | "error";
+                        /** @description Highest use first */
+                        containers: components["schemas"]["ContainerMemory"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getMemoryHistory: {
+        parameters: {
+            query: {
+                /** @description Container names. Without any, the history of the host */
+                name?: string[];
+                from: string;
+                /** @description Defaults to now */
+                to?: string;
+                resolution?: "raw" | "10m" | "1h";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One series per name, in the order asked. Unknown names have no points */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        resolution: "raw" | "10m" | "1h";
+                        series: {
+                            /** @description Empty for the host */
+                            name: string;
+                            /** @description Oldest first */
+                            points: components["schemas"]["MemoryPoint"][];
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
         };
     };
 }

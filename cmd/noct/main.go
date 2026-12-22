@@ -19,6 +19,7 @@ import (
 	"github.com/FlukeJirayu/NOCT/internal/auth"
 	"github.com/FlukeJirayu/NOCT/internal/check"
 	"github.com/FlukeJirayu/NOCT/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/memory"
 	"github.com/FlukeJirayu/NOCT/internal/notify"
 	"github.com/FlukeJirayu/NOCT/internal/purge"
 	"github.com/FlukeJirayu/NOCT/internal/realtime"
@@ -96,7 +97,9 @@ func main() {
 	go sessions.Cleanup(ctx)
 	go purge.New(st, log).Run(ctx)
 	hub := realtime.NewHub()
-	server := &api.Server{Version: version, Store: st, Sessions: sessions, Limiter: &auth.Limiter{}, Hub: hub, Docker: dc, Log: log}
+	server := &api.Server{Version: version, Store: st, Sessions: sessions, Limiter: &auth.Limiter{}, Hub: hub, Docker: dc, Memory: memory.NewCollector(st, dc, log), Log: log}
+	memoryDone := make(chan struct{})
+	go func() { server.Memory.Run(ctx, time.Minute); close(memoryDone) }()
 
 	server.Notifier = notify.New(st, &http.Client{}, log) // Send sets the 15s timeout
 	notifyDone := make(chan struct{})
@@ -148,6 +151,7 @@ func main() {
 	// Order matters: checks stop first, then queued beats are written, then the store closes.
 	server.Runner.Wait()
 	writer.Close()
+	<-memoryDone
 	<-notifyDone // sends in progress finish or stay queued for the next start
 }
 

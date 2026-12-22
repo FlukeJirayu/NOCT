@@ -134,3 +134,32 @@ func TestDaemonDown(t *testing.T) {
 		t.Error("ssh:// accepted")
 	}
 }
+
+func TestMemory(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		want int64
+		err  error
+	}{
+		"cgroup v2":          {`{"usage":100,"stats":{"inactive_file":30}}`, 70, nil},
+		"cgroup v1":          {`{"usage":100,"stats":{"inactive_file":10,"total_inactive_file":40}}`, 60, nil},
+		"inactive above use": {`{"usage":100,"stats":{"inactive_file":300}}`, 100, nil},
+		"stopped":            {`{}`, 0, ErrNoMemoryStats},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if q := r.URL.Query(); r.URL.Path != "/containers/web/stats" || q.Get("stream") != "false" || q.Get("one-shot") != "true" {
+				t.Errorf("request %s", r.URL)
+			}
+			_, _ = fmt.Fprintf(w, `{"memory_stats":%s}`, tc.body)
+		}))
+		c, _ := New("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
+		if got, err := c.Memory(context.Background(), "web"); got != tc.want || !errors.Is(err, tc.err) {
+			t.Errorf("%s = %d %v, want %d %v", name, got, err, tc.want, tc.err)
+		}
+		srv.Close()
+	}
+	c, _ := New("tcp://127.0.0.1:1")
+	if _, err := c.Memory(context.Background(), "../x"); !errors.Is(err, ErrInvalidName) {
+		t.Errorf("bad name = %v", err)
+	}
+}

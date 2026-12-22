@@ -164,6 +164,7 @@ type State struct {
 	RestartCount int
 	StartedAt    time.Time
 	TTY          bool
+	MemoryLimit  int64 // bytes; 0 = no limit of its own
 }
 
 func (c *Client) Inspect(ctx context.Context, name string) (State, error) {
@@ -183,7 +184,8 @@ func (c *Client) Inspect(ctx context.Context, name string) (State, error) {
 			StartedAt time.Time
 			Health    *struct{ Status string }
 		}
-		Config struct{ Tty bool }
+		Config     struct{ Tty bool }
+		HostConfig struct{ Memory int64 }
 	}
 	if err := decode(res, &raw); err != nil {
 		return State{}, err
@@ -193,11 +195,52 @@ func (c *Client) Inspect(ctx context.Context, name string) (State, error) {
 	if raw.Name != "/"+name {
 		return State{}, ErrNotFound
 	}
-	s := State{Status: raw.State.Status, ExitCode: raw.State.ExitCode, RestartCount: raw.RestartCount, StartedAt: raw.State.StartedAt, TTY: raw.Config.Tty}
+	s := State{Status: raw.State.Status, ExitCode: raw.State.ExitCode, RestartCount: raw.RestartCount, StartedAt: raw.State.StartedAt, TTY: raw.Config.Tty, MemoryLimit: raw.HostConfig.Memory}
 	if raw.State.Health != nil {
 		s.Health = raw.State.Health.Status
 	}
 	return s, nil
+}
+
+// ErrNoMemoryStats means the container has stopped, or the kernel does not account memory
+// per container.
+var ErrNoMemoryStats = errors.New("no memory stats")
+
+// Memory returns the bytes a running container uses, without the page cache the kernel can
+// take back: the figure `docker stats` shows.
+func (c *Client) Memory(ctx context.Context, name string) (int64, error) {
+	if !ValidName(name) {
+		return 0, ErrInvalidName
+	}
+	// one-shot skips the second CPU sample, which takes the Engine a second or more.
+	res, err := c.get(ctx, "/containers/"+url.PathEscape(name)+"/stats", url.Values{"stream": {"false"}, "one-shot": {"true"}})
+	if err != nil {
+		return 0, err
+	}
+	var raw struct {
+		Memory struct {
+			Usage int64
+			Stats struct {
+				V1Inactive int64 `json:"total_inactive_file"` // cgroup v1
+				V2Inactive int64 `json:"inactive_file"`       // cgroup v2; v1 has it too, without children
+			}
+		} `json:"memory_stats"`
+	}
+	if err := decode(res, &raw); err != nil {
+		return 0, err
+	}
+	m := raw.Memory
+	if m.Usage == 0 {
+		return 0, ErrNoMemoryStats
+	}
+	inactive := m.Stats.V1Inactive
+	if inactive == 0 {
+		inactive = m.Stats.V2Inactive
+	}
+	if inactive < m.Usage {
+		return m.Usage - inactive, nil
+	}
+	return m.Usage, nil
 }
 
 // Line is one log line. Stream is "stdout" or "stderr" ("" for TTY containers, which
