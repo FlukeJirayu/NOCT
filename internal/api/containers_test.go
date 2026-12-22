@@ -23,9 +23,9 @@ func fakeDocker(t *testing.T) *docker.Client {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/containers/json":
-			fmt.Fprint(w, `[{"Names":["/web"],"Image":"nginx","State":"running","Status":"Up 1 hour (healthy)"},{"Names":["/api"],"Image":"api","State":"exited","Status":"Exited (1)"}]`)
+			_, _ = fmt.Fprint(w, `[{"Names":["/web"],"Image":"nginx","State":"running","Status":"Up 1 hour (healthy)"},{"Names":["/api"],"Image":"api","State":"exited","Status":"Exited (1)"}]`)
 		case "/containers/web/json":
-			fmt.Fprint(w, `{"Name":"/web","RestartCount":0,"State":{"Status":"running","Health":{"Status":"healthy"}},"Config":{"Tty":false}}`)
+			_, _ = fmt.Fprint(w, `{"Name":"/web","RestartCount":0,"State":{"Status":"running","Health":{"Status":"healthy"}},"Config":{"Tty":false}}`)
 		case "/containers/web/logs":
 			for _, s := range []string{"2026-12-22T10:00:00Z hello <b>\n", "2026-12-22T10:00:01Z second\n"} {
 				h := make([]byte, 8)
@@ -141,8 +141,8 @@ func TestContainerLogsStream(t *testing.T) {
 	}
 
 	c.do("POST", "/auth/logout", nil, nil)
-	done := make(chan error, 1)
-	go func() { _, err := io.Copy(io.Discard, r); done <- err }()
+	done := make(chan struct{})
+	go func() { _, _ = io.Copy(io.Discard, r); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):
@@ -176,16 +176,16 @@ func TestContainerLogsReopen(t *testing.T) {
 			if !running.Load() {
 				st = "exited"
 			}
-			fmt.Fprintf(w, `{"Name":"/web","State":{"Status":%q},"Config":{"Tty":true}}`, st)
+			_, _ = fmt.Fprintf(w, `{"Name":"/web","State":{"Status":%q},"Config":{"Tty":true}}`, st)
 		case "/containers/web/logs":
 			switch calls.Add(1) {
 			case 1:
-				fmt.Fprint(w, "2026-12-22T10:00:00.5Z first\n") // then the "proxy" closes it
+				_, _ = fmt.Fprint(w, "2026-12-22T10:00:00.5Z first\n") // then the "proxy" closes it
 			case 2:
 				if r.URL.Query().Get("since") != "1797933600.500000001" || r.URL.Query().Get("tail") != "0" {
 					t.Errorf("reopen query %s", r.URL.RawQuery)
 				}
-				fmt.Fprint(w, "2026-12-22T10:00:05Z second\n")
+				_, _ = fmt.Fprint(w, "2026-12-22T10:00:05Z second\n")
 				running.Store(false) // the container stops; this stream ends too
 			default:
 				t.Error("reopened after the container stopped")

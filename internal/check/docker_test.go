@@ -25,11 +25,11 @@ func TestDockerCheck(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/containers/"), "/json")
 		if name == "loop" {
-			fmt.Fprintf(w, `{"Name":"/loop","RestartCount":%d,"State":{"Status":"running"}}`, restarts)
+			_, _ = fmt.Fprintf(w, `{"Name":"/loop","RestartCount":%d,"State":{"Status":"running"}}`, restarts)
 			return
 		}
 		if s, ok := state[name]; ok {
-			fmt.Fprint(w, `{"Name":"/`+name+`",`+s[1:])
+			_, _ = fmt.Fprint(w, `{"Name":"/`+name+`",`+s[1:])
 			return
 		}
 		http.NotFound(w, r)

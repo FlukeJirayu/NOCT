@@ -2,6 +2,8 @@ module monitor
 
 go 1.26.0
 
+toolchain go1.27.5
+
 tool (
 	github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
 	github.com/sqlc-dev/sqlc/cmd/sqlc

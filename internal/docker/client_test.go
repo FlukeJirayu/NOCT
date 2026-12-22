@@ -28,11 +28,11 @@ func fake(t *testing.T, tty bool, logs []byte) *Client {
 		}
 		switch r.URL.Path {
 		case "/containers/json":
-			fmt.Fprint(w, `[{"Names":["/web"],"Image":"nginx","State":"running","Status":"Up 2 hours (healthy)"},{"Names":["/job"],"Image":"busybox","State":"exited","Status":"Exited (1) 3 minutes ago"}]`)
+			_, _ = fmt.Fprint(w, `[{"Names":["/web"],"Image":"nginx","State":"running","Status":"Up 2 hours (healthy)"},{"Names":["/job"],"Image":"busybox","State":"exited","Status":"Exited (1) 3 minutes ago"}]`)
 		case "/containers/web/json":
-			fmt.Fprintf(w, `{"Name":"/web","RestartCount":2,"State":{"Status":"running","ExitCode":0,"StartedAt":"2026-12-22T10:00:00Z","Health":{"Status":"healthy"}},"Config":{"Tty":%t}}`, tty)
+			_, _ = fmt.Fprintf(w, `{"Name":"/web","RestartCount":2,"State":{"Status":"running","ExitCode":0,"StartedAt":"2026-12-22T10:00:00Z","Health":{"Status":"healthy"}},"Config":{"Tty":%t}}`, tty)
 		case "/containers/be/json": // id prefix of another container, as the Engine resolves it
-			fmt.Fprint(w, `{"Name":"/web","State":{"Status":"running"}}`)
+			_, _ = fmt.Fprint(w, `{"Name":"/web","State":{"Status":"running"}}`)
 		case "/containers/web/logs":
 			if r.URL.Query().Get("tail") != "50" || r.URL.Query().Get("timestamps") != "1" {
 				t.Errorf("logs query %s", r.URL.RawQuery)
