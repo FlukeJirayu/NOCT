@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // provider fakes Discord at the transport: fail(n) answers the n-th call (from 1).

@@ -7,8 +7,8 @@ import (
 	"math"
 	"time"
 
-	"monitor/internal/purge"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/purge"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // Retention per resolution. A request reaching further back gets 422.

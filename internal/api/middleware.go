@@ -11,8 +11,8 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 
-	"monitor/internal/auth"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/auth"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // requireJSON answers 415 for a request body that is not application/json.

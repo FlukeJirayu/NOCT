@@ -7,10 +7,10 @@ import (
 	"log/slog"
 	"time"
 
-	"monitor/internal/check"
-	"monitor/internal/monitor"
-	"monitor/internal/notify"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/check"
+	"github.com/FlukeJirayu/NOCT/internal/monitor"
+	"github.com/FlukeJirayu/NOCT/internal/notify"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 const (

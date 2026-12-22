@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"errors"
 
-	"monitor/internal/monitor"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/monitor"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // LoadState rebuilds a monitor's engine state after a restart:

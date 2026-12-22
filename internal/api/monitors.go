@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"monitor/internal/check"
-	"monitor/internal/docker"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/check"
+	"github.com/FlukeJirayu/NOCT/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // fieldError is the element type of Problem.Errors.

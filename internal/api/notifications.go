@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"monitor/internal/notify"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/notify"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 func notificationNotFound() Problem {

@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"monitor/internal/stats"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/stats"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 var publishMu sync.Mutex

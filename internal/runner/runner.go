@@ -10,12 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"monitor/internal/check"
-	"monitor/internal/monitor"
-	"monitor/internal/notify"
-	"monitor/internal/scheduler"
-	"monitor/internal/stats"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/check"
+	"github.com/FlukeJirayu/NOCT/internal/monitor"
+	"github.com/FlukeJirayu/NOCT/internal/notify"
+	"github.com/FlukeJirayu/NOCT/internal/scheduler"
+	"github.com/FlukeJirayu/NOCT/internal/stats"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // Probe checks one monitor once. Tests swap it to avoid the network.

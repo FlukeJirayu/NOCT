@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"monitor/internal/auth"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/auth"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 func (s *Server) ListApiKeys(ctx context.Context, _ ListApiKeysRequestObject) (ListApiKeysResponseObject, error) {

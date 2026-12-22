@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"monitor/internal/check"
-	"monitor/internal/stats"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/check"
+	"github.com/FlukeJirayu/NOCT/internal/stats"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // The push window is checked by calling job directly with a backdated last signal,

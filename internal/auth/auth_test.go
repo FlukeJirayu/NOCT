@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 func TestClientIP(t *testing.T) {

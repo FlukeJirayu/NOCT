@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"monitor/internal/check"
-	"monitor/internal/stats"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/check"
+	"github.com/FlukeJirayu/NOCT/internal/stats"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // The certExpiryAlert flag in the stored config reaches the writer: on, a cert 5 days

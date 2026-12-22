@@ -1,4 +1,4 @@
-module monitor
+module github.com/FlukeJirayu/NOCT
 
 go 1.26.0
 

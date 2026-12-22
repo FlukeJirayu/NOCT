@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"monitor/internal/auth"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/auth"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 var errSetupDone = errors.New("setup already done")

@@ -14,14 +14,14 @@ import (
 	"sync"
 	"testing"
 
-	"monitor/internal/auth"
-	"monitor/internal/check"
-	"monitor/internal/docker"
-	"monitor/internal/notify"
-	"monitor/internal/realtime"
-	"monitor/internal/runner"
-	"monitor/internal/stats"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/auth"
+	"github.com/FlukeJirayu/NOCT/internal/check"
+	"github.com/FlukeJirayu/NOCT/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/notify"
+	"github.com/FlukeJirayu/NOCT/internal/realtime"
+	"github.com/FlukeJirayu/NOCT/internal/runner"
+	"github.com/FlukeJirayu/NOCT/internal/stats"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // newTestServer starts the API on a fresh database. tls picks an HTTPS listener.

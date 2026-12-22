@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"testing"
 
-	"monitor/internal/auth"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/auth"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 func TestResetPassword(t *testing.T) {

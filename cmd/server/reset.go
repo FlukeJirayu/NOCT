@@ -11,8 +11,8 @@ import (
 	"io"
 	"path/filepath"
 
-	"monitor/internal/auth"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/auth"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // resetPassword implements `noct reset-password [-data DIR] <username>`: it sets

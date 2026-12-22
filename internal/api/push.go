@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"unicode/utf8"
 
-	"monitor/internal/runner"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/runner"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 const maxPushMsg = 255 // the message reaches the DB and every alert

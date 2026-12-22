@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"monitor/internal/check"
-	"monitor/internal/stats"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/check"
+	"github.com/FlukeJirayu/NOCT/internal/stats"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // A check that is still running when the monitor is paused must leave no trace.

@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"time"
 
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // CertThresholds are the days-left marks that alert once each.

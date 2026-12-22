@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"monitor/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/docker"
 )
 
 // fakeDocker serves "web" (running, healthy) whose log is two lines and then stays open

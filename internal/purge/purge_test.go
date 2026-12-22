@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"monitor/internal/monitor"
-	"monitor/internal/stats"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/monitor"
+	"github.com/FlukeJirayu/NOCT/internal/stats"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))

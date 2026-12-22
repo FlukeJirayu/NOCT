@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"monitor/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/docker"
 )
 
 func TestDockerCheck(t *testing.T) {

@@ -18,7 +18,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 const (

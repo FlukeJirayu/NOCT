@@ -7,20 +7,21 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
-	"monitor/internal/docker"
 	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
 	"sync/atomic"
 
+	"github.com/FlukeJirayu/NOCT/internal/docker"
+
 	"github.com/getkin/kin-openapi/routers/legacy"
 
-	"monitor/internal/auth"
-	"monitor/internal/notify"
-	"monitor/internal/realtime"
-	"monitor/internal/runner"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/auth"
+	"github.com/FlukeJirayu/NOCT/internal/notify"
+	"github.com/FlukeJirayu/NOCT/internal/realtime"
+	"github.com/FlukeJirayu/NOCT/internal/runner"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 const basePath = "/api/v1"

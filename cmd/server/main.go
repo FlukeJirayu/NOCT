@@ -15,18 +15,18 @@ import (
 	"time"
 	_ "time/tzdata" // TZ works without system zoneinfo (distroless image)
 
-	"monitor/internal/api"
-	"monitor/internal/auth"
-	"monitor/internal/check"
-	"monitor/internal/docker"
-	"monitor/internal/notify"
-	"monitor/internal/purge"
-	"monitor/internal/realtime"
-	"monitor/internal/runner"
-	"monitor/internal/stats"
-	"monitor/internal/store"
-	"monitor/internal/webui"
-	"monitor/web"
+	"github.com/FlukeJirayu/NOCT/internal/api"
+	"github.com/FlukeJirayu/NOCT/internal/auth"
+	"github.com/FlukeJirayu/NOCT/internal/check"
+	"github.com/FlukeJirayu/NOCT/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/notify"
+	"github.com/FlukeJirayu/NOCT/internal/purge"
+	"github.com/FlukeJirayu/NOCT/internal/realtime"
+	"github.com/FlukeJirayu/NOCT/internal/runner"
+	"github.com/FlukeJirayu/NOCT/internal/stats"
+	"github.com/FlukeJirayu/NOCT/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/webui"
+	"github.com/FlukeJirayu/NOCT/web"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".

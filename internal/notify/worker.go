@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // Backoff before each retry: 1 try plus 3 retries, then give up.

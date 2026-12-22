@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	"monitor/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/docker"
 )
 
 const (

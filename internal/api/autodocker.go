@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"monitor/internal/check"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/check"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // OptOutLabel on a container keeps the auto-monitor away from it.

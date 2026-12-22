@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"monitor/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/docker"
 )
 
 type DockerConfig struct {

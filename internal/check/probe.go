@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"monitor/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/docker"
 )
 
 // Config is one monitor's check settings, decoded by type. Push has none: its signal

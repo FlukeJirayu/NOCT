@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"monitor/internal/auth"
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/auth"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // Metrics serves Prometheus text format at /metrics (outside /api/v1). Only an API key

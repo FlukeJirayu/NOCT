@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 const (

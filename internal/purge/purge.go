@@ -10,7 +10,7 @@ import (
 	"math"
 	"time"
 
-	"monitor/internal/store"
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // Retention per table; the heartbeats API rejects ranges past it. 1h keeps
