@@ -398,7 +398,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/containers/{name}/logs": {
+    "/containers/logs": {
         parameters: {
             query?: never;
             header?: never;
@@ -406,12 +406,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Server-Sent Events stream of one container's log
-         * @description `text/event-stream`. Sends the last `tail` lines, then new lines as they come.
-         *     Each message is `event: line` with `data:` = a ContainerLogLine. ANSI colour codes
-         *     are removed and lines over 16 KiB are cut. When the log ends (the container
-         *     stopped) the server sends `event: end` and closes. At most 10 streams are open at
-         *     a time; more get 429. Streams end on logout and on password change.
+         * Server-Sent Events stream of the logs of one or more containers
+         * @description `text/event-stream`. Sends the last `tail` lines of each container, then new lines
+         *     as they come. Each message is `event: line` with `data:` = a ContainerLogLine.
+         *     Lines of different containers are not in time order in the first part: sort by
+         *     `time`. ANSI colour codes are removed and lines over 16 KiB are cut.
+         *
+         *     When one container's log ends (it stopped, or was missing from the start) the
+         *     server sends `event: ended` with `data: {"container": "web"}`. After the last one
+         *     it sends `event: end` and closes. 404 means none of the containers exist. At most
+         *     100 container logs are open at a time over all streams; more get 429. Streams end
+         *     on logout and on password change.
          */
         get: operations["streamContainerLogs"];
         put?: never;
@@ -614,6 +619,7 @@ export interface components {
             project: string;
         };
         ContainerLogLine: {
+            container: string;
             /** @description RFC 3339 time Docker recorded; empty if missing */
             time: string;
             /**
@@ -1623,13 +1629,13 @@ export interface operations {
     };
     streamContainerLogs: {
         parameters: {
-            query?: {
+            query: {
+                /** @description Container name; repeat it for more containers */
+                name: string[];
                 tail?: number;
             };
             header?: never;
-            path: {
-                name: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;

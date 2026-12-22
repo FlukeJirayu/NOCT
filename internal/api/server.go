@@ -78,7 +78,7 @@ func NewHandler(s *Server) (http.Handler, error) {
 	mux.HandleFunc("GET "+basePath+"/events", func(w http.ResponseWriter, r *http.Request) {
 		s.Hub.Serve(w, r, ownerFrom(r.Context()))
 	})
-	mux.HandleFunc("GET "+basePath+"/containers/{name}/logs", s.serveContainerLogs)
+	mux.HandleFunc("GET "+basePath+"/containers/logs", s.serveContainerLogs)
 	mux.Handle("/", h)
 	return requestID(recoverer(requireJSON(csrf(s.contract(router, mux))), s.Log)), nil
 }

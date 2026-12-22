@@ -6,6 +6,7 @@
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import { api } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
+	import LogViewer from '#lib/components/log-viewer.svelte';
 	import ResponseChart from '#lib/components/response-chart.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -216,4 +217,13 @@
 			{/if}
 		</Card.Content>
 	</Card.Root>
+
+	{#if data.monitor.docker}
+		<Card.Root>
+			<Card.Header><Card.Title><h2>{t.containers.logTitle}</h2></Card.Title></Card.Header>
+			<Card.Content class="h-[36rem]">
+				<LogViewer names={data.monitor.docker.containers} />
+			</Card.Content>
+		</Card.Root>
+	{/if}
 </div>

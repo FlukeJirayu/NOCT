@@ -587,24 +587,35 @@ paths:
         "502": { $ref: "#/components/responses/DockerUnavailable" }
         "503": { $ref: "#/components/responses/DockerUnavailable" }
 
-  /containers/{name}/logs:
+  /containers/logs:
     get:
       tags: [containers]
       operationId: streamContainerLogs
-      summary: Server-Sent Events stream of one container's log
+      summary: Server-Sent Events stream of the logs of one or more containers
       description: |
-        `text/event-stream`. Sends the last `tail` lines, then new lines as they come.
-        Each message is `event: line` with `data:` = a ContainerLogLine. ANSI colour codes
-        are removed and lines over 16 KiB are cut. When the log ends (the container
-        stopped) the server sends `event: end` and closes. At most 10 streams are open at
-        a time; more get 429. Streams end on logout and on password change.
+        `text/event-stream`. Sends the last `tail` lines of each container, then new lines
+        as they come. Each message is `event: line` with `data:` = a ContainerLogLine.
+        Lines of different containers are not in time order in the first part: sort by
+        `time`. ANSI colour codes are removed and lines over 16 KiB are cut.
+
+        When one container's log ends (it stopped, or was missing from the start) the
+        server sends `event: ended` with `data: {"container": "web"}`. After the last one
+        it sends `event: end` and closes. 404 means none of the containers exist. At most
+        100 container logs are open at a time over all streams; more get 429. Streams end
+        on logout and on password change.
       security:
         - cookieAuth: []
       parameters:
         - name: name
-          in: path
+          in: query
           required: true
-          schema: { type: string, pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$" }
+          description: Container name; repeat it for more containers
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 50
+            uniqueItems: true
+            items: { type: string, pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$" }
         - name: tail
           in: query
           schema: { type: integer, minimum: 0, maximum: 1000, default: 200 }
@@ -901,8 +912,9 @@ components:
 
     ContainerLogLine:
       type: object
-      required: [time, stream, text]
+      required: [container, time, stream, text]
       properties:
+        container: { type: string }
         time: { type: string, description: "RFC 3339 time Docker recorded; empty if missing" }
         stream:
           type: string

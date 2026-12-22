@@ -9,13 +9,14 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/docker"
 )
 
 const (
-	maxLogStreams = 10
+	maxLogStreams = 100 // container logs, over all requests
 	defaultTail   = 200
 )
 
@@ -48,29 +49,37 @@ func (s *Server) StreamContainerLogs(context.Context, StreamContainerLogsRequest
 	return nil, errors.New("container logs are served by serveContainerLogs")
 }
 
-// serveContainerLogs streams one container's log as SSE. contract has already
-// authenticated the request and checked name and tail against the spec.
+// logEvent is one line of a container's log or, when end is set, the end of that log.
+type logEvent struct {
+	container string
+	line      docker.Line
+	end       bool
+}
+
+// serveContainerLogs streams the logs of one or more containers, merged, as SSE. One
+// request carries them all because a browser opens only about six per server. contract
+// has already authenticated the request and checked name and tail against the spec.
 func (s *Server) serveContainerLogs(w http.ResponseWriter, r *http.Request) {
 	if s.Docker == nil {
 		writeProblemValue(w, errDockerOff)
 		return
 	}
-	name := r.PathValue("name")
+	names := r.URL.Query()["name"]
 	tail := defaultTail
 	if v := r.URL.Query().Get("tail"); v != "" {
 		tail, _ = strconv.Atoi(v)
 	}
-	if s.logStreams.Add(1) > maxLogStreams {
-		s.logStreams.Add(-1)
-		writeProblem(w, http.StatusTooManyRequests, "Too many log streams", fmt.Sprintf("At most %d are open at a time", maxLogStreams))
+	n := int32(len(names))
+	defer s.logStreams.Add(-n)
+	if s.logStreams.Add(n) > maxLogStreams {
+		writeProblem(w, http.StatusTooManyRequests, "Too many log streams", fmt.Sprintf("At most %d container logs are open at a time", maxLogStreams))
 		return
 	}
-	defer s.logStreams.Add(-1)
 	// Logout, password change and shutdown end the stream through the hub.
 	ctx, release := s.Hub.Hold(r.Context(), ownerFrom(r.Context()))
 	defer release()
 
-	logs, err := s.Docker.Logs(ctx, name, tail, time.Time{}, true)
+	logs, err := s.openLogs(ctx, names, tail)
 	switch {
 	case errors.Is(err, docker.ErrNotFound), errors.Is(err, docker.ErrInvalidName):
 		writeProblem(w, http.StatusNotFound, "Container not found", "")
@@ -80,11 +89,20 @@ func (s *Server) serveContainerLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lines := make(chan docker.Line, 256)
-	go func() {
-		defer close(lines)
-		s.followLogs(ctx, name, logs, lines)
-	}()
+	events := make(chan logEvent, 256)
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Go(func() {
+			if logs[i] != nil {
+				s.followLogs(ctx, name, logs[i], events)
+			}
+			select {
+			case events <- logEvent{container: name, end: true}:
+			case <-ctx.Done():
+			}
+		})
+	}
+	go func() { wg.Wait(); close(events) }()
 
 	rc := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -104,17 +122,23 @@ func (s *Server) serveContainerLogs(w http.ResponseWriter, r *http.Request) {
 			if _, err := w.Write([]byte(": ping\n\n")); err != nil || rc.Flush() != nil {
 				return
 			}
-		case l, ok := <-lines:
+		case e, ok := <-events:
 			if !ok {
 				_, _ = w.Write([]byte("event: end\ndata: {}\n\n"))
 				_ = rc.Flush()
 				return
 			}
-			b, _ := json.Marshal(ContainerLogLine{Time: l.Time, Stream: ContainerLogLineStream(l.Stream), Text: l.Text})
-			if _, err := fmt.Fprintf(w, "event: line\ndata: %s\n\n", b); err != nil {
+			kind, b := "line", []byte(nil)
+			if e.end {
+				kind = "ended"
+				b, _ = json.Marshal(map[string]string{"container": e.container})
+			} else {
+				b, _ = json.Marshal(ContainerLogLine{Container: e.container, Time: e.line.Time, Stream: ContainerLogLineStream(e.line.Stream), Text: e.line.Text})
+			}
+			if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind, b); err != nil {
 				return
 			}
-			if len(lines) == 0 { // flush once the backlog is written, not per line
+			if len(events) == 0 { // flush once the backlog is written, not per line
 				if rc.Flush() != nil {
 					return
 				}
@@ -123,11 +147,33 @@ func (s *Server) serveContainerLogs(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// openLogs opens every container's log at once. A log that cannot be opened is nil; the
+// error is set only when none could be.
+func (s *Server) openLogs(ctx context.Context, names []string, tail int) ([]*docker.LogStream, error) {
+	logs := make([]*docker.LogStream, len(names))
+	errs := make([]error, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Go(func() { logs[i], errs[i] = s.Docker.Logs(ctx, name, tail, time.Time{}, true) })
+	}
+	wg.Wait()
+	var last error
+	for _, err := range errs {
+		if err == nil {
+			return logs, nil
+		}
+		if last == nil || !errors.Is(err, docker.ErrNotFound) { // an outage says more than a 404
+			last = err
+		}
+	}
+	return nil, last
+}
+
 // followLogs sends the lines of logs, and of the streams that replace it, until ctx ends
 // or the container stops. A Docker log stream can end while the container still runs: a
 // socket proxy drops requests that are idle too long (haproxy's default is 10 minutes).
 // It is then reopened from just after the last line seen.
-func (s *Server) followLogs(ctx context.Context, name string, logs *docker.LogStream, out chan<- docker.Line) {
+func (s *Server) followLogs(ctx context.Context, name string, logs *docker.LogStream, out chan<- logEvent) {
 	since := time.Now()
 	for {
 		_ = logs.Each(func(l docker.Line) error {
@@ -135,7 +181,7 @@ func (s *Server) followLogs(ctx context.Context, name string, logs *docker.LogSt
 				since = t.Add(time.Nanosecond)
 			}
 			select {
-			case out <- l:
+			case out <- logEvent{container: name, line: l}:
 				return nil
 			case <-ctx.Done():
 				return ctx.Err()

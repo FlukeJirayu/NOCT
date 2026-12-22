@@ -53,7 +53,7 @@ func TestContainersOff(t *testing.T) {
 	if res := c.do("GET", "/containers", nil, nil); res.StatusCode != 503 {
 		t.Errorf("list without DOCKER_HOST = %d, want 503", res.StatusCode)
 	}
-	if res := c.do("GET", "/containers/web/logs", nil, nil); res.StatusCode != 503 {
+	if res := c.do("GET", "/containers/logs?name=web", nil, nil); res.StatusCode != 503 {
 		t.Errorf("logs without DOCKER_HOST = %d, want 503", res.StatusCode)
 	}
 	var p Problem
@@ -116,13 +116,13 @@ func TestContainerLogsStream(t *testing.T) {
 	c := newClient(t, newTestServerDocker(t, "", false, fakeDocker(t)))
 	c.do("POST", "/auth/setup", admin, nil)
 
-	if res, _ := openLogs(t, c, "/containers/nope/logs"); res.StatusCode != 404 {
+	if res, _ := openLogs(t, c, "/containers/logs?name=nope"); res.StatusCode != 404 {
 		t.Errorf("missing container = %d, want 404", res.StatusCode)
 	}
-	if res, _ := openLogs(t, c, "/containers/web/logs?tail=5000"); res.StatusCode != 422 {
+	if res, _ := openLogs(t, c, "/containers/logs?name=web&tail=5000"); res.StatusCode != 422 {
 		t.Errorf("tail over max = %d, want 422", res.StatusCode)
 	}
-	res, r := openLogs(t, c, "/containers/web/logs?tail=10")
+	res, r := openLogs(t, c, "/containers/logs?name=web&tail=10")
 	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("open = %d %s", res.StatusCode, res.Header.Get("Content-Type"))
 	}
@@ -136,7 +136,7 @@ func TestContainerLogsStream(t *testing.T) {
 			got = append(got, strings.TrimSpace(line))
 		}
 	}
-	if got[0] != `data: {"stream":"stdout","text":"hello \u003cb\u003e","time":"2026-12-22T10:00:00Z"}` || !strings.Contains(got[1], `"second"`) {
+	if got[0] != `data: {"container":"web","stream":"stdout","text":"hello \u003cb\u003e","time":"2026-12-22T10:00:00Z"}` || !strings.Contains(got[1], `"second"`) {
 		t.Errorf("lines %q", got)
 	}
 
@@ -153,13 +153,53 @@ func TestContainerLogsStream(t *testing.T) {
 func TestContainerLogsLimit(t *testing.T) {
 	c := newClient(t, newTestServerDocker(t, "", false, fakeDocker(t)))
 	c.do("POST", "/auth/setup", admin, nil)
-	for i := range maxLogStreams {
-		if res, _ := openLogs(t, c, "/containers/web/logs"); res.StatusCode != 200 {
-			t.Fatalf("stream %d = %d", i, res.StatusCode)
+	v, _ := testServers.Load(c.srv.URL)
+	s := v.(*Server)
+	s.logStreams.Store(maxLogStreams - 1)
+	if res, _ := openLogs(t, c, "/containers/logs?name=web&name=api"); res.StatusCode != 429 {
+		t.Errorf("two logs with one slot left = %d, want 429", res.StatusCode)
+	}
+	if res, _ := openLogs(t, c, "/containers/logs?name=web"); res.StatusCode != 200 {
+		t.Errorf("one log with one slot left = %d, want 200 (a refused request must give its slots back)", res.StatusCode)
+	}
+	if res, _ := openLogs(t, c, "/containers/logs?name=web"); res.StatusCode != 429 {
+		t.Errorf("log over the limit = %d, want 429", res.StatusCode)
+	}
+}
+
+// Several containers share one stream; one that is missing or stops does not end it.
+func TestContainerLogsMerged(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.Split(r.URL.Path, "/")[2]
+		switch {
+		case name == "gone":
+			http.NotFound(w, r)
+		case strings.HasSuffix(r.URL.Path, "/json"):
+			_, _ = fmt.Fprintf(w, `{"Name":"/%s","State":{"Status":"exited"},"Config":{"Tty":true}}`, name)
+		default:
+			_, _ = fmt.Fprintf(w, "2026-12-22T10:00:00Z from %s\n", name)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	dc, _ := docker.New("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
+	c := newClient(t, newTestServerDocker(t, "", false, dc))
+	c.do("POST", "/auth/setup", admin, nil)
+	res, r := openLogs(t, c, "/containers/logs?name=web&name=gone&name=db")
+	body, err := io.ReadAll(r)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatal(res.StatusCode, err)
+	}
+	s := string(body)
+	for _, want := range []string{
+		`{"container":"web","stream":"","text":"from web"`, `{"container":"db","stream":"","text":"from db"`,
+		"event: ended\ndata: {\"container\":\"web\"}", "event: ended\ndata: {\"container\":\"db\"}", "event: ended\ndata: {\"container\":\"gone\"}",
+	} {
+		if strings.Count(s, want) != 1 {
+			t.Errorf("want once: %s", want)
 		}
 	}
-	if res, _ := openLogs(t, c, "/containers/web/logs"); res.StatusCode != 429 {
-		t.Errorf("stream over the limit = %d, want 429", res.StatusCode)
+	if !strings.HasSuffix(s, "event: end\ndata: {}\n\n") {
+		t.Errorf("no final end:\n%s", s)
 	}
 }
 
@@ -198,7 +238,7 @@ func TestContainerLogsReopen(t *testing.T) {
 	dc, _ := docker.New("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
 	c := newClient(t, newTestServerDocker(t, "", false, dc))
 	c.do("POST", "/auth/setup", admin, nil)
-	_, r := openLogs(t, c, "/containers/web/logs")
+	_, r := openLogs(t, c, "/containers/logs?name=web")
 	body, err := io.ReadAll(r)
 	if err != nil {
 		t.Fatal(err)

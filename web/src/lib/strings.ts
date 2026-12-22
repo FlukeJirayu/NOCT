@@ -211,6 +211,7 @@ export const t = {
 		count: (shown: number, total: number) =>
 			shown === total ? `${total} container` : `${shown} จาก ${total} container`,
 		logs: 'ดู log',
+		logTitle: 'Log',
 		addMonitor: 'สร้าง monitor',
 		addGroupMonitor: 'สร้าง monitor รวม',
 		view: 'การแสดงผล',
@@ -254,6 +255,7 @@ export const t = {
 		live: 'กำลังรับ log',
 		connecting: 'กำลังเชื่อมต่อ',
 		ended: 'log จบแล้ว (container หยุด)',
+		someEnded: (names: string) => `log จบแล้ว: ${names}`,
 		lost: 'ขาดการเชื่อมต่อ',
 		noLines: 'ยังไม่มี log',
 		noMatch: 'ไม่มีบรรทัดที่ตรงกับคำค้น',

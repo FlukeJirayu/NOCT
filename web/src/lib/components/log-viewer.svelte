@@ -1,0 +1,275 @@
+<script lang="ts">
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
+	import type { components } from '#lib/api/schema.js';
+	import { t } from '#lib/strings.js';
+
+	type Line = components['schemas']['ContainerLogLine'] & { id: number; at: string };
+	// The logs of all names, merged by time. With several, each line shows its container
+	// in that container's colour.
+	let { names }: { names: string[] } = $props();
+	const L = t.containers;
+	const MAX_LINES = 5000; // kept in memory; older lines are dropped
+	// Compared by value: a parent that reloads its data passes an equal new array, which
+	// must not reopen the stream.
+	const key = $derived(names.join(','));
+	const list = $derived(key.split(','));
+	const merged = $derived(list.length > 1);
+
+	// "shop-web-1" and "shop-db-1" are shown as "web-1" and "db-1".
+	const labels = $derived.by(() => {
+		const first = list[0];
+		let cut = 0;
+		for (let i = first.indexOf('-'); i > 0; i = first.indexOf('-', i + 1)) {
+			const prefix = first.slice(0, i + 1);
+			if (!list.every((n) => n.length > prefix.length && n.startsWith(prefix))) break;
+			cut = i + 1;
+		}
+		// The golden angle keeps the hues of any number of containers apart.
+		return new Map(list.map((n, i) => [n, { text: n.slice(cut), hue: (200 + i * 137.5) % 360 }]));
+	});
+
+	let lines = $state.raw<Line[]>([]);
+	let trimmed = $state(false);
+	let tail = $state('200');
+	let filter = $state('');
+	let follow = $state(true);
+	let wrap = $state(true);
+	let ended = $state<string[]>([]); // containers whose log ended while others go on
+	let status = $state<'connecting' | 'live' | 'ended' | 'lost'>('connecting');
+	let box = $state<HTMLDivElement | null>(null);
+	let source: EventSource | null = null;
+	let nextId = 0;
+
+	const time = new Intl.DateTimeFormat('th-TH', {
+		hour: '2-digit',
+		minute: '2-digit',
+		second: '2-digit',
+		hour12: false
+	});
+	const dayTime = new Intl.DateTimeFormat('th-TH', {
+		day: 'numeric',
+		month: 'short',
+		hour: '2-digit',
+		minute: '2-digit',
+		second: '2-digit',
+		hour12: false
+	});
+	const today = new Date().toDateString();
+	// Time only for today's lines; older lines also show the day.
+	function fmt(s: string) {
+		if (!s) return '';
+		const d = new Date(s);
+		return (d.toDateString() === today ? time : dayTime).format(d);
+	}
+	// Colour by the level word in the line, as most log viewers do. stderr alone says
+	// little: many programs (Go's slog, Python logging) write every line there.
+	function level(text: string) {
+		if (/\b(error|fatal|panic|critical)\b/i.test(text)) return 'text-destructive';
+		if (/\bwarn(ing)?\b/i.test(text)) return 'text-status-pending';
+		return '';
+	}
+	const shown = $derived.by(() => {
+		const q = filter.trim().toLowerCase();
+		return q
+			? lines.filter((l) =>
+					(merged ? l.container + ' ' + l.text : l.text).toLowerCase().includes(q)
+				)
+			: lines;
+	});
+
+	// Lines arrive in bursts (the backlog is up to 1000 at once): queue them and render
+	// once per frame instead of once per line.
+	let queue: Line[] = [];
+	let frame = 0;
+	let lastAt: Record<string, string> = {};
+	function flush() {
+		frame = 0;
+		let next = lines.concat(queue);
+		queue = [];
+		// Docker's timestamps have a fixed width, so they sort as text.
+		if (merged) next.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id - b.id));
+		if (next.length > MAX_LINES) {
+			next = next.slice(next.length - MAX_LINES);
+			trimmed = true;
+		}
+		lines = next;
+	}
+
+	function connect() {
+		source?.close();
+		cancelAnimationFrame(frame);
+		frame = 0;
+		queue = [];
+		lines = [];
+		trimmed = false;
+		ended = [];
+		lastAt = {};
+		status = 'connecting';
+		const query = list.map((n) => `name=${encodeURIComponent(n)}&`).join('');
+		const es = new EventSource(`/api/v1/containers/logs?${query}tail=${tail}`);
+		source = es;
+		es.onopen = () => (status = 'live');
+		es.addEventListener('line', (e) => {
+			const l = JSON.parse(e.data as string) as components['schemas']['ContainerLogLine'];
+			// A line without a time stays right after the one before it.
+			const at = (lastAt[l.container] = l.time || (lastAt[l.container] ?? ''));
+			queue.push({ ...l, at, id: nextId++ });
+			frame ||= requestAnimationFrame(flush);
+		});
+		es.addEventListener('ended', (e) => {
+			ended = [...ended, (JSON.parse(e.data as string) as { container: string }).container];
+		});
+		es.addEventListener('end', () => {
+			es.close();
+			status = 'ended';
+		});
+		// EventSource would reconnect by itself and replay the backlog as duplicates, so
+		// stop and let the user reconnect.
+		es.onerror = () => {
+			es.close();
+			if (status !== 'ended') status = 'lost';
+		};
+	}
+
+	$effect(() => {
+		void key;
+		void tail;
+		connect();
+		return () => {
+			source?.close();
+			cancelAnimationFrame(frame);
+		};
+	});
+
+	// Keep the newest line in view while following.
+	$effect(() => {
+		void shown;
+		if (follow && box) requestAnimationFrame(() => box && (box.scrollTop = box.scrollHeight));
+	});
+
+	function onscroll() {
+		if (!box) return;
+		const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+		if (follow !== atBottom) follow = atBottom;
+	}
+
+	const statusText = $derived(
+		{ connecting: L.connecting, live: L.live, ended: L.ended, lost: L.lost }[status]
+	);
+</script>
+
+<div class="flex h-full min-h-0 flex-col gap-3">
+	<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+		<p class="flex items-center gap-1.5 text-sm text-muted-foreground" aria-live="polite">
+			<span
+				class="size-2 rounded-full {status === 'live'
+					? 'bg-status-up'
+					: status === 'lost'
+						? 'bg-status-down'
+						: 'bg-status-pending'}"
+				aria-hidden="true"
+			></span>
+			{statusText}
+		</p>
+		{#if merged && status === 'live' && ended.length}
+			<p class="text-sm text-muted-foreground">{L.someEnded(ended.join(', '))}</p>
+		{/if}
+		{#if status === 'lost' || status === 'ended' || ended.length}
+			<Button variant="outline" size="sm" onclick={connect}>{L.reconnect}</Button>
+		{/if}
+	</div>
+
+	<div class="flex flex-wrap items-end gap-3">
+		<div class="grid gap-1">
+			<Label for="filter" class="text-xs">{L.filter}</Label>
+			<Input id="filter" type="search" bind:value={filter} class="h-8 w-56" />
+		</div>
+		<div class="grid gap-1">
+			<Label for="tail" class="text-xs">{L.tail}</Label>
+			<NativeSelect.Root id="tail" bind:value={tail} class="h-8">
+				{#each ['100', '200', '500', '1000'] as n (n)}
+					<NativeSelect.Option value={n}>{L.lines(Number(n))}</NativeSelect.Option>
+				{/each}
+			</NativeSelect.Root>
+		</div>
+		<div class="flex items-center gap-2 pb-1.5">
+			<Checkbox id="wrap" bind:checked={wrap} />
+			<Label for="wrap" class="text-sm font-normal">{L.wrap}</Label>
+		</div>
+		<div class="ml-auto flex gap-1">
+			<Button
+				variant="outline"
+				size="sm"
+				onclick={() => {
+					lines = [];
+					trimmed = false;
+				}}
+			>
+				{L.clear}
+			</Button>
+		</div>
+	</div>
+
+	<div class="relative min-h-0 flex-1">
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard users must be able to scroll the log) -->
+		<div
+			bind:this={box}
+			{onscroll}
+			role="log"
+			aria-label={L.logLabel(list.join(', '))}
+			tabindex="0"
+			class="h-full overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-5"
+		>
+			{#if trimmed}<p class="mb-2 text-muted-foreground">{L.trimmed(MAX_LINES)}</p>{/if}
+			{#if shown.length === 0}
+				<p class="text-muted-foreground">{lines.length ? L.noMatch : L.noLines}</p>
+			{/if}
+			{#each shown as l (l.id)}
+				<div
+					class="flex gap-x-3 {merged ? 'flex-wrap sm:flex-nowrap' : ''} {level(l.text)}"
+					data-stream={l.stream || undefined}
+				>
+					<time
+						class="shrink-0 text-muted-foreground tabular-nums select-none"
+						datetime={l.time}
+						title={l.time}
+					>
+						{fmt(l.time)}
+					</time>
+					{#if merged}
+						<span
+							class="shrink-0 truncate font-semibold text-[oklch(0.48_0.13_var(--hue))] sm:w-32 dark:text-[oklch(0.8_0.12_var(--hue))]"
+							style="--hue: {labels.get(l.container)?.hue ?? 0}"
+							title={l.container}
+						>
+							{labels.get(l.container)?.text ?? l.container}
+						</span>
+					{/if}
+					<span
+						class="{wrap ? 'break-all whitespace-pre-wrap' : 'whitespace-pre'} {merged
+							? 'basis-full sm:basis-auto'
+							: ''}"
+					>
+						{l.text}
+					</span>
+				</div>
+			{/each}
+		</div>
+		{#if !follow}
+			<Button
+				size="sm"
+				class="absolute right-4 bottom-4 shadow"
+				onclick={() => {
+					follow = true;
+				}}
+			>
+				<ArrowDown aria-hidden="true" />{L.toBottom}
+			</Button>
+		{/if}
+	</div>
+</div>
