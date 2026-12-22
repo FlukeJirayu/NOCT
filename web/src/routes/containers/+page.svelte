@@ -11,6 +11,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import PageHeader from '#lib/components/page-header.svelte';
+	import { formatBytes } from '#lib/memory.js';
 	import { groupByProject } from '#lib/containers.js';
 	import type { components } from '#lib/api/schema.js';
 	import { t } from '#lib/strings.js';
@@ -55,7 +56,8 @@
 	const groups = $derived(
 		groupByProject(shown).map((g) => {
 			const up = g.items.filter((c) => kind(c) === 'up').length;
-			return { ...g, up, open: !!q.trim() || (toggled[g.project] ?? up < g.items.length) };
+			const used = g.items.reduce((n, c) => n + (data.memory[c.name] ?? 0), 0);
+			return { ...g, up, used, open: !!q.trim() || (toggled[g.project] ?? up < g.items.length) };
 		})
 	);
 	const dockerHostExample = `services:
@@ -67,12 +69,21 @@
     environment: { DOCKER_HOST: "tcp://docker-proxy:2375" }`;
 </script>
 
+{#snippet ram(bytes: number | undefined)}
+	{#if bytes}
+		<span class="text-sm text-muted-foreground tabular-nums" title={t.memory.title}>
+			{formatBytes(bytes)}
+		</span>
+	{/if}
+{/snippet}
+
 {#snippet row(c: Container)}
 	<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 sm:px-6">
 		<div class="grid min-w-48 flex-1 gap-0.5">
 			<p class="truncate font-mono text-sm font-medium">{c.name}</p>
 			<p class="truncate text-xs text-muted-foreground" title={c.image}>{c.image}</p>
 		</div>
+		{@render ram(data.memory[c.name])}
 		<span
 			class="inline-flex items-center gap-1 text-sm font-medium text-status-{kind(c)}"
 			title={c.status}
@@ -174,6 +185,7 @@
 										<span class="truncate">{g.project || L.noProject}</span>
 									</button>
 								</h2>
+								{@render ram(g.used)}
 								<span
 									class="inline-flex items-center gap-1 text-sm font-medium text-status-{g.up ===
 									g.items.length

@@ -30,10 +30,11 @@
 	--border: oklch(0.91 0.006 180);
 	--input: oklch(0.85 0.01 180);
 	--ring: #007e75;
-	--chart-1: oklch(0.87 0 0);
-	--chart-2: oklch(0.556 0 0);
-	--chart-3: oklch(0.439 0 0);
-	--chart-4: oklch(0.371 0 0);
+	/* Lines compared in one chart. Checked for colour blindness in this order; keep it. */
+	--chart-1: #257de0;
+	--chart-2: #f47230;
+	--chart-3: #00b894;
+	--chart-4: #f2a600;
 	--chart-5: oklch(0.269 0 0);
 	--radius: 0.5rem;
 	--sidebar: #f4f8f6;
@@ -73,10 +74,10 @@
 	--border: oklch(1 0.02 170 / 11%);
 	--input: oklch(1 0.02 170 / 20%);
 	--ring: #47ecc3;
-	--chart-1: oklch(0.87 0 0);
-	--chart-2: oklch(0.556 0 0);
-	--chart-3: oklch(0.439 0 0);
-	--chart-4: oklch(0.371 0 0);
+	--chart-1: #338ced;
+	--chart-2: #e76624;
+	--chart-3: #00a888;
+	--chart-4: #d28e05;
 	--chart-5: oklch(0.269 0 0);
 	--sidebar: #060908;
 	--sidebar-foreground: oklch(0.985 0 0);
