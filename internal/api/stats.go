@@ -196,15 +196,36 @@ func (s *Server) ListStatusChanges(ctx context.Context, req ListStatusChangesReq
 	}
 	out := ListStatusChanges200JSONResponse{Items: make([]StatusChange, len(rows))}
 	for i, c := range rows {
-		out.Items[i] = StatusChange{Time: time.UnixMilli(c.Time).UTC(), Status: MonitorStatus(c.Status), Message: c.Message}
-		if c.PreviousStatus != nil {
-			ps := MonitorStatus(*c.PreviousStatus)
-			out.Items[i].PreviousStatus = &ps
-		}
+		out.Items[i] = StatusChange{Time: time.UnixMilli(c.Time).UTC(), Status: MonitorStatus(c.Status), PreviousStatus: (*MonitorStatus)(c.PreviousStatus), Message: c.Message}
 	}
 	if len(rows) == limit {
 		t := out.Items[len(rows)-1].Time
 		out.NextBefore = &t
+	}
+	return out, nil
+}
+
+func (s *Server) ListRecentChanges(ctx context.Context, req ListRecentChangesRequestObject) (ListRecentChangesResponseObject, error) {
+	p := store.ListRecentChangesParams{Max: 50}
+	if req.Params.Since != nil {
+		p.Since = req.Params.Since.UnixMilli()
+	}
+	if req.Params.Status != nil {
+		p.Status = string(*req.Params.Status)
+	}
+	if req.Params.Limit != nil {
+		p.Max = int64(*req.Params.Limit)
+	}
+	rows, err := store.New(s.Store.R).ListRecentChanges(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out := ListRecentChanges200JSONResponse{Items: make([]RecentChange, len(rows))}
+	for i, c := range rows {
+		out.Items[i] = RecentChange{
+			MonitorId: c.MonitorID, MonitorName: c.MonitorName,
+			Time: time.UnixMilli(c.Time).UTC(), Status: MonitorStatus(c.Status), PreviousStatus: (*MonitorStatus)(c.PreviousStatus), Message: c.Message,
+		}
 	}
 	return out, nil
 }

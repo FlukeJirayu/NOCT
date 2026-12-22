@@ -68,6 +68,12 @@ SELECT * FROM status_changes WHERE monitor_id = ? ORDER BY time DESC LIMIT 1;
 SELECT * FROM status_changes WHERE monitor_id = ? AND time < ?
 ORDER BY time DESC LIMIT ?;
 
+-- name: ListRecentChanges :many
+-- Changes of every monitor. Rows of deleted monitors wait for the purge job, so join.
+SELECT c.*, m.name AS monitor_name FROM status_changes c JOIN monitors m ON m.id = c.monitor_id
+WHERE c.time >= @since AND (CAST(@status AS TEXT) = '' OR c.status = @status)
+ORDER BY c.time DESC LIMIT @max;
+
 -- name: MonitorTotals10mSince :one
 -- Uptime and up-beat response time for one monitor. ms_sum / ms_n is the
 -- average response weighted by up beats.

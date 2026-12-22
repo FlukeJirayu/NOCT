@@ -219,6 +219,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest status changes of all monitors, newest first */
+        get: operations["listRecentChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/monitors/{monitorId}/heartbeats": {
         parameters: {
             query?: never;
@@ -797,6 +814,11 @@ export interface components {
             status: components["schemas"]["MonitorStatus"];
             previousStatus: components["schemas"]["MonitorStatus"] | null;
             message: string | null;
+        };
+        RecentChange: components["schemas"]["StatusChange"] & {
+            /** Format: int64 */
+            monitorId: number;
+            monitorName: string;
         };
         /**
          * @description For `raw`: one check. For `10m`/`1h`: aggregate of the bucket
@@ -1394,6 +1416,35 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listRecentChanges: {
+        parameters: {
+            query?: {
+                /** @description Leave out changes before this time */
+                since?: string;
+                /** @description Only changes to this status */
+                status?: components["schemas"]["MonitorStatus"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["RecentChange"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
         };
     };
     listHeartbeats: {

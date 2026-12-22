@@ -108,6 +108,53 @@ func TestStatsAndHistory(t *testing.T) {
 	}
 }
 
+func TestRecentChanges(t *testing.T) {
+	c := loggedIn(t)
+	ids := map[string]int64{}
+	for _, n := range []string{"a", "b", "gone"} {
+		var m Monitor
+		c.do("POST", "/monitors", map[string]any{"name": n, "type": "push", "intervalSeconds": 86400, "push": map[string]any{}}, &m)
+		ids[n] = m.Id
+	}
+	now := time.Now()
+	for _, r := range []struct {
+		name, status string
+		ago          time.Duration
+	}{{"a", "down", 30 * time.Hour}, {"b", "down", 3 * time.Hour}, {"gone", "down", 2 * time.Hour}, {"b", "up", time.Hour}, {"a", "down", time.Minute}} {
+		if _, err := c.store().W.ExecContext(context.Background(), "INSERT INTO status_changes VALUES (?, ?, ?, NULL, 'x')", ids[r.name], now.Add(-r.ago).UnixMilli(), r.status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.do("DELETE", "/monitors/"+itoa(ids["gone"]), nil, nil)
+
+	since := "since=" + url.QueryEscape(now.Add(-24*time.Hour).UTC().Format(time.RFC3339))
+	for q, want := range map[string]string{
+		"":                        "a:down b:up b:down a:down ",
+		"?limit=2":                "a:down b:up ",
+		"?" + since:               "a:down b:up b:down ",
+		"?status=down&" + since:   "a:down b:down ",
+		"?status=paused&" + since: "",
+	} {
+		var p struct {
+			Items []RecentChange `json:"items"`
+		}
+		code := c.do("GET", "/changes"+q, nil, &p).StatusCode
+		got := ""
+		for _, i := range p.Items {
+			if i.MonitorId != ids[i.MonitorName] {
+				t.Errorf("%s has id %d, want %d", i.MonitorName, i.MonitorId, ids[i.MonitorName])
+			}
+			got += i.MonitorName + ":" + string(i.Status) + " "
+		}
+		if code != 200 || got != want {
+			t.Errorf("changes%s = %d %q, want %q", q, code, got, want)
+		}
+	}
+	if code := c.do("GET", "/changes?limit=0", nil, nil).StatusCode; code != 422 && code != 400 {
+		t.Errorf("limit=0 = %d", code)
+	}
+}
+
 // A real https check fills the cert fields shown on the detail page.
 func TestCertFromCheck(t *testing.T) {
 	c := loggedIn(t)

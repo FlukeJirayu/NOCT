@@ -316,6 +316,37 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /changes:
+    get:
+      tags: [monitors]
+      operationId: listRecentChanges
+      summary: Latest status changes of all monitors, newest first
+      parameters:
+        - name: since
+          in: query
+          schema: { type: string, format: date-time }
+          description: Leave out changes before this time
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/MonitorStatus" }
+          description: Only changes to this status
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 50 }
+      responses:
+        "200":
+          description: Changes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/RecentChange" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   # ---------- heartbeats ----------
   /monitors/{monitorId}/heartbeats:
     parameters:
@@ -1173,6 +1204,15 @@ components:
             - $ref: "#/components/schemas/MonitorStatus"
             - type: "null"
         message: { type: [string, "null"] }
+
+    RecentChange:
+      allOf:
+        - $ref: "#/components/schemas/StatusChange"
+        - type: object
+          required: [monitorId, monitorName]
+          properties:
+            monitorId: { type: integer, format: int64 }
+            monitorName: { type: string }
 
     HeartbeatPoint:
       type: object
