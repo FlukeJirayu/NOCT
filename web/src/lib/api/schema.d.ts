@@ -584,16 +584,19 @@ export interface components {
             expectedValue: string | null;
         };
         /**
-         * @description Up while the container runs and its healthcheck (if any) is healthy. Down when it
-         *     is stopped, missing, unhealthy, or has restarted since the previous check.
-         *     Needs DOCKER_HOST.
+         * @description Up while every listed container runs and its healthcheck (if any) is healthy. Down
+         *     when any of them is stopped, missing, unhealthy, or has restarted since the
+         *     previous check; the message names the ones that failed. Needs DOCKER_HOST.
          */
         DockerConfig: {
             /**
-             * @description Container name (not id, which changes when the container is recreated)
-             * @example web
+             * @description Container names (not ids, which change when a container is recreated)
+             * @example [
+             *       "shop-web-1",
+             *       "shop-db-1"
+             *     ]
              */
-            container: string;
+            containers: string[];
         };
         Container: {
             name: string;
@@ -607,6 +610,8 @@ export interface components {
              * @enum {string}
              */
             health: "healthy" | "unhealthy" | "starting" | "";
+            /** @description Docker Compose project; empty when Compose did not create the container */
+            project: string;
         };
         ContainerLogLine: {
             /** @description RFC 3339 time Docker recorded; empty if missing */

@@ -37,8 +37,8 @@ func TestDockerCheck(t *testing.T) {
 	defer srv.Close()
 	dc, _ := docker.New("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
 	d := &Docker{Client: dc}
-	check := func(name string) Result {
-		return d.Check(context.Background(), DockerConfig{Container: name}, time.Second)
+	check := func(names ...string) Result {
+		return d.Check(context.Background(), DockerConfig{Containers: names}, time.Second)
 	}
 
 	for name, want := range map[string]struct {
@@ -67,10 +67,27 @@ func TestDockerCheck(t *testing.T) {
 	if r := check("loop"); !r.OK {
 		t.Errorf("no restart since last check: %q", r.Message)
 	}
-	if r := (&Docker{}).Check(context.Background(), DockerConfig{Container: "x"}, time.Second); r.OK || !strings.Contains(r.Message, "DOCKER_HOST") {
+
+	// Groups: up only when every container is, and the message names each failure.
+	if r := check("ok", "healthy"); !r.OK || r.Message != "all 2 containers running" {
+		t.Errorf("healthy group: %v %q", r.OK, r.Message)
+	}
+	if r := check("exited", "ok", "gone"); r.OK || r.Message != "2 of 3 down: exited: exited with code 137; gone: container not found" {
+		t.Errorf("group with failures: %v %q", r.OK, r.Message)
+	}
+	if r := check("g1", "g2", "g3", "g4", "g5", "g6", "g7"); !strings.HasSuffix(r.Message, "; and 2 more") {
+		t.Errorf("long failure list: %q", r.Message)
+	}
+	// A container in a group and in its own monitor: both see the restart.
+	check("loop", "ok")
+	restarts = 3
+	if a, b := check("loop"), check("loop", "ok"); a.OK || b.OK {
+		t.Errorf("restart seen by single=%v group=%v, want both down", !a.OK, !b.OK)
+	}
+	if r := (&Docker{}).Check(context.Background(), DockerConfig{Containers: []string{"x"}}, time.Second); r.OK || !strings.Contains(r.Message, "DOCKER_HOST") {
 		t.Errorf("unconfigured: %q", r.Message)
 	}
-	if c, err := Decode("docker", `{"container":"web"}`); err != nil || c.Target() != "container web" {
+	if c, err := Decode("docker", `{"containers":["web","db"]}`); err != nil || c.Target() != "container web, db" {
 		t.Errorf("decode/target = %q %v", c.Target(), err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,21 +12,25 @@ import (
 )
 
 type DockerConfig struct {
-	Container string `json:"container"`
+	Containers []string `json:"containers"`
 }
 
-// Docker checks a container's state through the Engine API. Client is nil when
-// DOCKER_HOST is unset.
+// Docker checks container state through the Engine API. Client is nil when DOCKER_HOST
+// is unset.
 type Docker struct {
 	Client *docker.Client
 
 	mu       sync.Mutex
-	restarts map[string]int // last RestartCount seen per container name
+	restarts map[string]int // last RestartCount seen, by container list and name
 }
 
-// Check passes while the container runs and its healthcheck, if it has one, is healthy.
+// maxListed caps how many failing containers a group's message names.
+const maxListed = 5
+
+// Check passes while every container runs and its healthcheck, if it has one, is healthy.
 // A restart since the previous check fails once, so a crash loop that is quick enough to
-// look "running" at every check still shows.
+// look "running" at every check still shows. Every container is looked at even after one
+// fails, so the message names all that are down.
 func (d *Docker) Check(ctx context.Context, cfg DockerConfig, timeout time.Duration) Result {
 	if d.Client == nil {
 		return Result{Message: "Docker is not configured (set DOCKER_HOST)"}
@@ -33,41 +38,68 @@ func (d *Docker) Check(ctx context.Context, cfg DockerConfig, timeout time.Durat
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	start := time.Now()
-	st, err := d.Client.Inspect(ctx, cfg.Container)
-	ms := elapsedMs(start)
-	switch {
-	case errors.Is(err, docker.ErrNotFound):
-		return Result{ResponseMs: ms, Message: "container not found"}
-	case err != nil:
-		return Result{Message: describe(ctx, err, timeout)}
-	}
-	restarted := d.restarted(cfg.Container, st.RestartCount)
-	switch {
-	case st.Status != "running":
-		if st.Status == "exited" || st.Status == "dead" {
-			return Result{ResponseMs: ms, Message: fmt.Sprintf("%s with code %d", st.Status, st.ExitCode)}
+	group := strings.Join(cfg.Containers, ",")
+	var failed []string
+	var last string
+	for _, name := range cfg.Containers {
+		st, err := d.Client.Inspect(ctx, name)
+		ok := false
+		switch {
+		case errors.Is(err, docker.ErrNotFound):
+			last = "container not found"
+		case err != nil:
+			return Result{Message: describe(ctx, err, timeout)}
+		default:
+			// Keyed by group too: a container may also have a monitor of its own, and
+			// each must see the restart.
+			ok, last = judge(st, d.restarted(group+"/"+name, st.RestartCount))
 		}
-		return Result{ResponseMs: ms, Message: st.Status}
-	case st.Health == "unhealthy":
-		return Result{ResponseMs: ms, Message: "running but unhealthy"}
-	case st.Health == "starting":
-		return Result{ResponseMs: ms, Message: "running, health check starting"}
-	case restarted:
-		return Result{ResponseMs: ms, Message: fmt.Sprintf("restarted since last check (%d restarts)", st.RestartCount)}
-	case st.Health == "healthy":
-		return Result{OK: true, ResponseMs: ms, Message: "running (healthy)"}
+		if !ok {
+			failed = append(failed, name+": "+last)
+		}
+	}
+	res := Result{OK: len(failed) == 0, ResponseMs: elapsedMs(start)}
+	n := len(cfg.Containers)
+	switch {
+	case n == 1:
+		res.Message = last
+	case res.OK:
+		res.Message = fmt.Sprintf("all %d containers running", n)
 	default:
-		return Result{OK: true, ResponseMs: ms, Message: "running"}
+		res.Message = fmt.Sprintf("%d of %d down: %s", len(failed), n, strings.Join(failed[:min(len(failed), maxListed)], "; "))
+		if more := len(failed) - maxListed; more > 0 {
+			res.Message += fmt.Sprintf("; and %d more", more)
+		}
+	}
+	return res
+}
+
+func judge(st docker.State, restarted bool) (ok bool, msg string) {
+	switch {
+	case st.Status == "exited" || st.Status == "dead":
+		return false, fmt.Sprintf("%s with code %d", st.Status, st.ExitCode)
+	case st.Status != "running":
+		return false, st.Status
+	case st.Health == "unhealthy":
+		return false, "running but unhealthy"
+	case st.Health == "starting":
+		return false, "running, health check starting"
+	case restarted:
+		return false, fmt.Sprintf("restarted since last check (%d restarts)", st.RestartCount)
+	case st.Health == "healthy":
+		return true, "running (healthy)"
+	default:
+		return true, "running"
 	}
 }
 
-func (d *Docker) restarted(name string, count int) bool {
+func (d *Docker) restarted(key string, count int) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.restarts == nil {
 		d.restarts = map[string]int{}
 	}
-	prev, seen := d.restarts[name]
-	d.restarts[name] = count
+	prev, seen := d.restarts[key]
+	d.restarts[key] = count
 	return seen && count > prev
 }

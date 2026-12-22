@@ -121,3 +121,34 @@ func TestDockerTypeMigrationEmptyTable(t *testing.T) {
 		t.Errorf("new id = %d, want 2", id)
 	}
 }
+
+// 00004 turns the single container of each docker monitor into a one-item list.
+func TestDockerContainersMigration(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
+		VALUES ('d', 'docker', 60, 10, 0, 0, 0, 'up', '[]', '{"container":"web"}', 1, 1), ('t', 'tcp', 60, 10, 0, 0, 0, 'up', '[]', '{"host":"a","port":1}', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	for name, want := range map[string]string{"d": `{"containers":["web"]}`, "t": `{"host":"a","port":1}`} {
+		var got string
+		if err := st.R.QueryRowContext(ctx, "SELECT config FROM monitors WHERE name = ?", name).Scan(&got); err != nil || got != want {
+			t.Errorf("%s config = %s %v, want %s", name, got, err, want)
+		}
+	}
+}

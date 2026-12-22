@@ -17,7 +17,7 @@ export type FormState = {
 	recordType: RecordType;
 	resolver: string;
 	expectedValue: string;
-	container: string; // docker
+	containers: string[]; // docker
 	method: Method;
 	body: string;
 	headers: string; // "Name: value" per line
@@ -47,7 +47,7 @@ export const emptyForm = (): FormState => ({
 	recordType: 'A',
 	resolver: '',
 	expectedValue: '',
-	container: '',
+	containers: [],
 	method: 'GET',
 	body: '',
 	headers: '',
@@ -94,7 +94,7 @@ export function fromMonitor(m: Monitor): FormState {
 	}
 	if (m.tcp) Object.assign(f, { host: m.tcp.host, port: m.tcp.port });
 	if (m.ping) Object.assign(f, { host: m.ping.host, packets: m.ping.packets ?? 3 });
-	if (m.docker) f.container = m.docker.container;
+	if (m.docker) f.containers = m.docker.containers;
 	if (m.dns)
 		Object.assign(f, {
 			host: m.dns.host,
@@ -149,7 +149,7 @@ export function toInput(f: FormState): MonitorInput {
 		case 'push':
 			return { ...base, push: {} };
 		case 'docker':
-			return { ...base, docker: { container: f.container.trim() } };
+			return { ...base, docker: { containers: f.containers } };
 		case 'http': {
 			const headers: Record<string, string> = {};
 			for (const line of f.headers.split('\n')) {

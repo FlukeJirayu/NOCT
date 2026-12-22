@@ -864,21 +864,26 @@ components:
 
     DockerConfig:
       type: object
-      required: [container]
+      required: [containers]
       description: |
-        Up while the container runs and its healthcheck (if any) is healthy. Down when it
-        is stopped, missing, unhealthy, or has restarted since the previous check.
-        Needs DOCKER_HOST.
+        Up while every listed container runs and its healthcheck (if any) is healthy. Down
+        when any of them is stopped, missing, unhealthy, or has restarted since the
+        previous check; the message names the ones that failed. Needs DOCKER_HOST.
       properties:
-        container:
-          type: string
-          pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"
-          description: Container name (not id, which changes when the container is recreated)
-          examples: ["web"]
+        containers:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          description: Container names (not ids, which change when a container is recreated)
+          items:
+            type: string
+            pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$"
+          examples: [["shop-web-1", "shop-db-1"]]
 
     Container:
       type: object
-      required: [name, image, state, status, health]
+      required: [name, image, state, status, health, project]
       properties:
         name: { type: string }
         image: { type: string }
@@ -890,6 +895,9 @@ components:
           type: string
           enum: [healthy, unhealthy, starting, ""]
           description: Empty when the container has no healthcheck
+        project:
+          type: string
+          description: Docker Compose project; empty when Compose did not create the container
 
     ContainerLogLine:
       type: object

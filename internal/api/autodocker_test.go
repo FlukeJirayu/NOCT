@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,8 +24,9 @@ func ctr(name, state string, labels map[string]string) map[string]any {
 	return map[string]any{"Names": []string{"/" + name}, "Image": "img", "State": state, "Status": state, "Labels": labels}
 }
 
-func TestAutoMonitor(t *testing.T) {
-	f := &fakeList{}
+// newWatch is a server whose Docker answers with f's list, and its watcher.
+func newWatch(t *testing.T, f *fakeList, byProject bool) (*client, *containerWatch) {
+	t.Helper()
 	eng := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/containers/json" {
 			http.NotFound(w, r) // checks of created monitors just fail; not under test here
@@ -41,7 +43,13 @@ func TestAutoMonitor(t *testing.T) {
 	c.do("POST", "/auth/setup", admin, nil)
 	v, _ := testServers.Load(srv.URL)
 	s := v.(*Server)
-	w := &containerWatch{s: s, pending: map[string]bool{}}
+	w := &containerWatch{s: s, byProject: byProject, pending: map[string]bool{}}
+	return c, w
+}
+
+func TestAutoMonitor(t *testing.T) {
+	f := &fakeList{}
+	c, w := newWatch(t, f, false)
 	ctx := context.Background()
 	poll := func() {
 		t.Helper()
@@ -69,7 +77,7 @@ func TestAutoMonitor(t *testing.T) {
 	}
 
 	// A user's own monitor for "mine" must not be duplicated.
-	if res := c.do("POST", "/monitors", map[string]any{"name": "my web", "type": "docker", "docker": map[string]string{"container": "mine"}}, nil); res.StatusCode != 201 {
+	if res := c.do("POST", "/monitors", map[string]any{"name": "my web", "type": "docker", "docker": map[string][]string{"containers": {"mine"}}}, nil); res.StatusCode != 201 {
 		t.Fatal(res.StatusCode)
 	}
 	f.set(ctr("old", "running", nil), ctr("new", "running", nil), ctr("job", "running", nil),
@@ -111,5 +119,64 @@ func TestAutoMonitor(t *testing.T) {
 	}
 	if m.IntervalSeconds != 60 || m.TimeoutSeconds != 10 || m.Retries != 1 || len(m.Tags) != 2 {
 		t.Errorf("auto monitor settings %+v", m)
+	}
+}
+
+// groups maps each monitor's name to its containers.
+func groups(t *testing.T, c *client) map[string]string {
+	t.Helper()
+	var list struct{ Items []MonitorSummary }
+	c.do("GET", "/monitors", nil, &list)
+	out := map[string]string{}
+	for _, m := range list.Items {
+		out[m.Name] = m.Target
+	}
+	return out
+}
+
+func TestAutoMonitorGroups(t *testing.T) {
+	in := func(p string) map[string]string { return map[string]string{"com.docker.compose.project": p} }
+	for _, byProject := range []bool{false, true} {
+		f := &fakeList{}
+		c, w := newWatch(t, f, byProject)
+		poll := func() {
+			t.Helper()
+			if err := w.poll(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		old := []map[string]any{ctr("shop-web", "running", in("shop")), ctr("shop-db", "running", in("shop")), ctr("blog-web", "running", in("blog"))}
+		f.set(old...)
+		poll()
+		for name, cs := range map[string][]string{"my shop": {"shop-web", "shop-db"}, "mixed": {"blog-web", "shop-db"}} {
+			if res := c.do("POST", "/monitors", map[string]any{"name": name, "type": "docker", "intervalSeconds": 120, "docker": map[string]any{"containers": cs}}, nil); res.StatusCode != 201 {
+				t.Fatal(res.StatusCode)
+			}
+		}
+		f.set(append(old, ctr("shop-worker", "running", in("shop")), ctr("blog-db", "running", in("blog")),
+			ctr("new-a", "running", in("new")), ctr("new-b", "running", in("new")), ctr("solo", "running", nil))...)
+		poll()
+		poll()
+		want := map[string]string{
+			"my shop": "container shop-web, shop-db, shop-worker", // joins the project's group
+			"mixed":   "container blog-web, shop-db",              // spans projects: left alone
+			"solo":    "container solo",
+		}
+		if byProject {
+			want["blog"], want["new"] = "container blog-db", "container new-a, new-b"
+		} else {
+			want["blog-db"], want["new-a"], want["new-b"] = "container blog-db", "container new-a", "container new-b"
+		}
+		if got := groups(t, c); !maps.Equal(got, want) {
+			t.Errorf("byProject=%v:\n got %v\nwant %v", byProject, got, want)
+		}
+		var list struct{ Items []MonitorSummary }
+		c.do("GET", "/monitors", nil, &list)
+		for _, x := range list.Items {
+			var m Monitor
+			if c.do("GET", "/monitors/"+itoa(x.Id), nil, &m); x.Name == "my shop" && m.IntervalSeconds != 120 {
+				t.Errorf("joining a group changed its interval to %d", m.IntervalSeconds)
+			}
+		}
 	}
 }

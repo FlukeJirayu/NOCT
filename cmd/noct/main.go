@@ -75,15 +75,21 @@ func main() {
 		log.Error("config", "err", err)
 		os.Exit(1)
 	}
-	autoMonitor := false
-	if v := os.Getenv("DOCKER_AUTO_MONITOR"); v != "" {
-		if autoMonitor, err = strconv.ParseBool(v); err != nil || (autoMonitor && dc == nil) {
-			log.Error("config", "err", "DOCKER_AUTO_MONITOR must be true or false and needs DOCKER_HOST")
+	autoMonitor, byProject := false, false
+	if v := os.Getenv("DOCKER_AUTO_MONITOR"); v == "project" {
+		autoMonitor, byProject = true, true
+	} else if v != "" {
+		if autoMonitor, err = strconv.ParseBool(v); err != nil {
+			log.Error("config", "err", "DOCKER_AUTO_MONITOR must be true, false or project")
 			os.Exit(1)
 		}
 	}
+	if autoMonitor && dc == nil {
+		log.Error("config", "err", "DOCKER_AUTO_MONITOR needs DOCKER_HOST")
+		os.Exit(1)
+	}
 	if dc != nil {
-		log.Info("docker monitors enabled", "docker_host", os.Getenv("DOCKER_HOST"), "auto_monitor", autoMonitor)
+		log.Info("docker monitors enabled", "docker_host", os.Getenv("DOCKER_HOST"), "auto_monitor", autoMonitor, "by_project", byProject)
 	}
 
 	sessions := &auth.Sessions{Store: st, Config: cfg}
@@ -106,7 +112,7 @@ func main() {
 		os.Exit(1)
 	}
 	if autoMonitor {
-		go server.WatchContainers(ctx, time.Minute)
+		go server.WatchContainers(ctx, time.Minute, byProject)
 	}
 	apiHandler, err := api.NewHandler(server)
 	if err != nil {

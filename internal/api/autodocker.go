@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/check"
@@ -10,6 +11,8 @@ import (
 
 // OptOutLabel on a container keeps the auto-monitor away from it.
 const OptOutLabel = "noct.monitor"
+
+const maxContainers = 50 // DockerConfig.containers maxItems
 
 // WatchContainers creates a docker monitor for each new container (DOCKER_AUTO_MONITOR).
 // It polls the container list every interval, which needs only the CONTAINERS permission
@@ -23,8 +26,10 @@ const OptOutLabel = "noct.monitor"
 //   - A name is handled once (store table docker_seen): deleting an auto-created monitor
 //     does not bring it back, and a container that already has a monitor is left alone.
 //   - The label noct.monitor=false opts a container out.
-func (s *Server) WatchContainers(ctx context.Context, interval time.Duration) {
-	w := &containerWatch{s: s, pending: map[string]bool{}}
+//   - A new container of a Compose project that already has a group monitor joins it.
+//     With byProject, the first new container of a project starts such a group.
+func (s *Server) WatchContainers(ctx context.Context, interval time.Duration, byProject bool) {
+	w := &containerWatch{s: s, byProject: byProject, pending: map[string]bool{}}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -40,8 +45,9 @@ func (s *Server) WatchContainers(ctx context.Context, interval time.Duration) {
 }
 
 type containerWatch struct {
-	s       *Server
-	pending map[string]bool // new and running at the previous poll
+	s         *Server
+	byProject bool
+	pending   map[string]bool // new and running at the previous poll
 }
 
 func (w *containerWatch) poll(ctx context.Context) error {
@@ -77,9 +83,9 @@ func (w *containerWatch) poll(ctx context.Context) error {
 	for _, n := range seenList {
 		seen[n] = true
 	}
-	watched, err := s.watchedContainers(ctx)
-	if err != nil {
-		return err
+	project := make(map[string]string, len(list))
+	for _, c := range list {
+		project[c.Name] = c.Project()
 	}
 
 	pending := map[string]bool{}
@@ -91,10 +97,8 @@ func (w *containerWatch) poll(ctx context.Context) error {
 			pending[c.Name] = true // check again next poll
 			continue
 		}
-		if !watched[c.Name] {
-			if err := s.autoMonitor(ctx, c.Name); err != nil {
-				return err
-			}
+		if err := w.add(ctx, c.Name, project); err != nil {
+			return err
 		}
 		if err := mark(c.Name); err != nil {
 			return err
@@ -104,29 +108,86 @@ func (w *containerWatch) poll(ctx context.Context) error {
 	return nil
 }
 
-// watchedContainers is the set of container names some docker monitor already checks.
-func (s *Server) watchedContainers(ctx context.Context) (map[string]bool, error) {
-	rows, err := store.New(s.Store.R).ListMonitors(ctx)
+// add puts a new container under a monitor: none if it already has one, its project's
+// group if there is one, or a monitor of its own. project maps the names of all current
+// containers to their Compose project.
+func (w *containerWatch) add(ctx context.Context, name string, project map[string]string) error {
+	// Read again for every container: the previous one may have started the group.
+	rows, err := store.New(w.s.Store.R).ListMonitors(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	out := map[string]bool{}
-	for _, r := range rows {
+	proj := project[name]
+	var group *store.Monitor
+	for i, r := range rows {
 		if r.Type != string(Docker) {
 			continue
 		}
-		if c, err := check.Decode(r.Type, r.Config); err == nil {
-			out[c.Docker.Container] = true
+		c, err := check.Decode(r.Type, r.Config)
+		if err != nil {
+			continue
+		}
+		names := c.Docker.Containers
+		if slices.Contains(names, name) {
+			return nil
+		}
+		isGroup := len(names) > 1 || (w.byProject && r.Name == proj)
+		if group == nil && proj != "" && isGroup && len(names) < maxContainers && onlyProject(names, proj, project) {
+			group = &rows[i]
 		}
 	}
-	return out, nil
+	switch {
+	case group != nil:
+		return w.s.joinGroup(ctx, *group, name)
+	case w.byProject && proj != "":
+		return w.s.autoMonitor(ctx, proj, name)
+	default:
+		return w.s.autoMonitor(ctx, name, name)
+	}
+}
+
+// onlyProject reports whether the containers in names that exist now all belong to proj,
+// and at least one does. A group the user mixed from several projects is left alone.
+func onlyProject(names []string, proj string, project map[string]string) bool {
+	found := false
+	for _, n := range names {
+		p, exists := project[n]
+		if exists && p != proj {
+			return false
+		}
+		found = found || exists
+	}
+	return found
+}
+
+// joinGroup adds a container to a group monitor through the same path as PUT.
+func (s *Server) joinGroup(ctx context.Context, row store.Monitor, container string) error {
+	m, err := s.toMonitor(ctx, row)
+	if err != nil {
+		return err
+	}
+	in := MonitorInput{
+		Name: m.Name, Type: m.Type, Docker: &DockerConfig{Containers: append(m.Docker.Containers, container)},
+		IntervalSeconds: &m.IntervalSeconds, RetryIntervalSeconds: m.RetryIntervalSeconds, TimeoutSeconds: &m.TimeoutSeconds,
+		Retries: &m.Retries, ResendEveryChecks: &m.ResendEveryChecks, UpsideDown: &m.UpsideDown, Tags: &m.Tags,
+	}
+	res, err := s.UpdateMonitor(ctx, UpdateMonitorRequestObject{MonitorId: m.Id, Body: &in})
+	if err != nil {
+		return err
+	}
+	if _, ok := res.(UpdateMonitor200JSONResponse); !ok {
+		s.Log.Warn("auto-monitor: not added to group", "container", container, "monitor", m.Id, "response", res)
+		return nil
+	}
+	s.Log.Info("auto-monitor: added to group", "container", container, "monitor", m.Id)
+	return nil
 }
 
 // autoMonitor creates the monitor through the same path as POST /monitors, with the
 // spec defaults filled in (the request validator fills them for API calls).
-func (s *Server) autoMonitor(ctx context.Context, name string) error {
+func (s *Server) autoMonitor(ctx context.Context, name, container string) error {
 	in := MonitorInput{
-		Name: name, Type: Docker, Docker: &DockerConfig{Container: name},
+		Name: name, Type: Docker, Docker: &DockerConfig{Containers: []string{container}},
 		IntervalSeconds: new(60), TimeoutSeconds: new(10), Retries: new(1), ResendEveryChecks: new(0),
 		UpsideDown: new(false), Tags: &[]string{"docker", "auto"},
 	}
@@ -135,9 +196,9 @@ func (s *Server) autoMonitor(ctx context.Context, name string) error {
 		return err
 	}
 	if _, ok := res.(CreateMonitor201JSONResponse); !ok {
-		s.Log.Warn("auto-monitor: not created", "container", name, "response", res)
+		s.Log.Warn("auto-monitor: not created", "container", container, "response", res)
 		return nil
 	}
-	s.Log.Info("auto-monitor: created", "container", name)
+	s.Log.Info("auto-monitor: created", "container", container)
 	return nil
 }

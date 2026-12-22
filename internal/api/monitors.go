@@ -74,7 +74,7 @@ func validateMonitor(in MonitorInput, notifs []store.ListNotificationRefsRow, do
 
 	cfg := typeConfig(in, add)
 	if in.Type == Docker && !dockerOn {
-		add("docker.container", "Docker is not configured on this server (set DOCKER_HOST)")
+		add("docker.containers", "Docker is not configured on this server (set DOCKER_HOST)")
 	}
 	timeout, interval := val(in.TimeoutSeconds), val(in.IntervalSeconds)
 	if in.Type != Push { // push has no probe, so no timeout
@@ -506,10 +506,12 @@ func typeConfig(in MonitorInput, add func(field, msg string)) string {
 		}
 		cfg = c
 	case Docker:
-		if !docker.ValidName(in.Docker.Container) {
-			add("docker.container", "must be a container name")
+		for i, name := range in.Docker.Containers {
+			if !docker.ValidName(name) {
+				add(fmt.Sprintf("docker.containers.%d", i), "must be a container name")
+			}
 		}
-		cfg = check.DockerConfig{Container: in.Docker.Container}
+		cfg = check.DockerConfig{Containers: in.Docker.Containers}
 	case Push:
 		cfg = struct{}{} // the token lives in monitors.push_token, so PUT can never change it
 	}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
+	import ContainerPicker from '#lib/components/container-picker.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -21,21 +22,14 @@
 		lockType?: boolean;
 		pushUrl?: string;
 		// Returns the 422/other problem on failure, null on success.
-		onsave: (input: MonitorInput) => Promise<Problem | null>;
+		// replaceIds: monitors the user chose to delete once the new one exists.
+		onsave: (input: MonitorInput, replaceIds: number[]) => Promise<Problem | null>;
 		oncancel: () => void;
 	};
 	let { title, initial, channels, lockType = false, pushUrl, onsave, oncancel }: Props = $props();
 	let copied = $state<boolean | 'manual'>(false);
 	let pushField = $state<HTMLInputElement | null>(null);
 	const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker'] as const;
-	// Names for the container field's suggestions; empty when Docker is off or unreachable.
-	let containers = $state<string[]>([]);
-	$effect(() => {
-		if (f.type !== 'docker' || containers.length) return;
-		void api.GET('/containers').then(({ data }) => {
-			containers = data?.items.map((c) => c.name) ?? [];
-		});
-	});
 	const recordTypes = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as const;
 
 	async function copy() {
@@ -45,6 +39,22 @@
 
 	// svelte-ignore state_referenced_locally (the form edits a copy; later prop changes are not wanted)
 	let f = $state<FormState>({ ...initial });
+	// A new group can take over from the monitors that check just one of its containers.
+	let summaries = $state<components['schemas']['MonitorSummary'][]>([]);
+	let replace = $state(false);
+	$effect(() => {
+		if (f.type !== 'docker' || lockType) return;
+		void api.GET('/monitors').then(({ data }) => {
+			summaries = data?.items ?? [];
+		});
+	});
+	const replaceable = $derived(
+		f.type === 'docker' && f.containers.length > 1
+			? summaries.filter(
+					(m) => m.type === 'docker' && f.containers.some((c) => m.target === `container ${c}`)
+				)
+			: []
+	);
 	let errors = $state<Partial<Record<keyof FormState | 'form', string>>>({});
 	let busy = $state(false);
 	const L = t.monitor.fields;
@@ -53,7 +63,7 @@
 		e.preventDefault();
 		busy = true;
 		try {
-			const p = await onsave(toInput(f));
+			const p = await onsave(toInput(f), replace ? replaceable.map((m) => m.id) : []);
 			errors = {};
 			if (p) {
 				for (const err of p.errors ?? []) errors[formField(err.field)] ??= err.message;
@@ -157,23 +167,27 @@
 					</div>
 				{:else if f.type === 'docker'}
 					<div class="grid gap-2">
-						<Label for="container">{L.container}</Label>
-						<Input
-							id="container"
-							bind:value={f.container}
-							required
-							list="container-names"
-							autocomplete="off"
-							placeholder="web"
-							class="font-mono"
-							aria-invalid={!!errors.container}
-							aria-describedby="container-hint{errors.container ? ' container-error' : ''}"
+						<Label for="containers">{L.containers}</Label>
+						<ContainerPicker
+							bind:selected={f.containers}
+							invalid={!!errors.containers}
+							describedby="containers-hint{errors.containers ? ' containers-error' : ''}"
 						/>
-						<datalist id="container-names">
-							{#each containers as name (name)}<option value={name}></option>{/each}
-						</datalist>
-						<p id="container-hint" class="text-xs text-muted-foreground">{L.containerHint}</p>
-						{@render err('container')}
+						<p id="containers-hint" class="text-xs text-muted-foreground">{L.containersHint}</p>
+						{@render err('containers')}
+						{#if replaceable.length}
+							<div class="grid gap-1 rounded-md border p-3">
+								<div class="flex items-center gap-2">
+									<Checkbox id="replace" bind:checked={replace} aria-describedby="replace-hint" />
+									<Label for="replace" class="font-normal">
+										{t.containers.replace(replaceable.length)}
+									</Label>
+								</div>
+								<p id="replace-hint" class="text-xs text-muted-foreground">
+									{t.containers.replaceHint}
+								</p>
+							</div>
+						{/if}
 					</div>
 				{:else if f.type === 'push'}
 					<div class="grid gap-2 rounded-md border bg-muted/40 p-3">

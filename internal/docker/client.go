@@ -102,6 +102,9 @@ func decode(res *http.Response, v any) error {
 	return json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(v)
 }
 
+// projectLabel is set by Docker Compose on every container it creates.
+const projectLabel = "com.docker.compose.project"
+
 // Container is one row of the container list.
 type Container struct {
 	Name   string            `json:"name"`
@@ -111,6 +114,9 @@ type Container struct {
 	Health string            `json:"health"` // healthy, unhealthy, starting, or "" without a healthcheck
 	Labels map[string]string `json:"-"`
 }
+
+// Project is the container's Compose project, or "".
+func (c Container) Project() string { return c.Labels[projectLabel] }
 
 func (c *Client) List(ctx context.Context) ([]Container, error) {
 	res, err := c.get(ctx, "/containers/json", url.Values{"all": {"1"}})

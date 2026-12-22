@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/docker"
@@ -65,7 +66,7 @@ func (c Config) Target() string {
 	case c.DNS != nil:
 		return c.DNS.RecordType + " " + c.DNS.Host
 	case c.Docker != nil:
-		return "container " + c.Docker.Container
+		return "container " + strings.Join(c.Docker.Containers, ", ")
 	default:
 		return "push"
 	}

@@ -36,7 +36,7 @@ func (s *Server) ListContainers(ctx context.Context, _ ListContainersRequestObje
 	}
 	items := make([]Container, 0, len(list))
 	for _, c := range list {
-		items = append(items, Container{Name: c.Name, Image: c.Image, State: c.State, Status: c.Status, Health: ContainerHealth(c.Health)})
+		items = append(items, Container{Name: c.Name, Image: c.Image, State: c.State, Status: c.Status, Health: ContainerHealth(c.Health), Project: c.Project()})
 	}
 	slices.SortFunc(items, func(a, b Container) int { return cmp.Compare(a.Name, b.Name) })
 	return ListContainers200JSONResponse{Items: items}, nil

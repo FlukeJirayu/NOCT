@@ -57,9 +57,9 @@ func TestContainersOff(t *testing.T) {
 		t.Errorf("logs without DOCKER_HOST = %d, want 503", res.StatusCode)
 	}
 	var p Problem
-	res := c.do("POST", "/monitors", map[string]any{"name": "d", "type": "docker", "docker": map[string]string{"container": "web"}}, &p)
-	if res.StatusCode != 422 || p.Errors == nil || len(*p.Errors) == 0 || (*p.Errors)[0].Field != "docker.container" {
-		t.Errorf("docker monitor without DOCKER_HOST = %d %+v, want 422 on docker.container", res.StatusCode, p)
+	res := c.do("POST", "/monitors", map[string]any{"name": "d", "type": "docker", "docker": map[string][]string{"containers": {"web"}}}, &p)
+	if res.StatusCode != 422 || p.Errors == nil || len(*p.Errors) == 0 || (*p.Errors)[0].Field != "docker.containers" {
+		t.Errorf("docker monitor without DOCKER_HOST = %d %+v, want 422 on docker.containers", res.StatusCode, p)
 	}
 }
 
@@ -78,12 +78,12 @@ func TestContainersListAndMonitor(t *testing.T) {
 	}
 
 	for _, bad := range []string{"../x", "a b", ""} {
-		if res := c.do("POST", "/monitors", map[string]any{"name": "d", "type": "docker", "docker": map[string]string{"container": bad}}, nil); res.StatusCode != 422 && res.StatusCode != 400 {
+		if res := c.do("POST", "/monitors", map[string]any{"name": "d", "type": "docker", "docker": map[string][]string{"containers": {bad}}}, nil); res.StatusCode != 422 && res.StatusCode != 400 {
 			t.Errorf("container %q = %d, want 4xx", bad, res.StatusCode)
 		}
 	}
 	var m Monitor
-	if res := c.do("POST", "/monitors", map[string]any{"name": "web", "type": "docker", "docker": map[string]string{"container": "web"}}, &m); res.StatusCode != 201 || m.Docker == nil || m.Docker.Container != "web" {
+	if res := c.do("POST", "/monitors", map[string]any{"name": "web", "type": "docker", "docker": map[string][]string{"containers": {"web"}}}, &m); res.StatusCode != 201 || m.Docker == nil || m.Docker.Containers[0] != "web" {
 		t.Fatalf("create docker monitor = %d %+v", res.StatusCode, m)
 	}
 	deadline := time.Now().Add(5 * time.Second)

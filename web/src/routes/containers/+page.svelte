@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleX from '@lucide/svelte/icons/circle-x';
 	import Clock from '@lucide/svelte/icons/clock';
@@ -9,6 +10,7 @@
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { groupByProject } from '#lib/containers.js';
 	import type { components } from '#lib/api/schema.js';
 	import { t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
@@ -23,6 +25,25 @@
 		)
 	);
 
+	const VIEW_KEY = 'noct.containers.view';
+	let grouped = $state(localStorage.getItem(VIEW_KEY) !== 'separate');
+	function setGrouped(on: boolean) {
+		grouped = on;
+		localStorage.setItem(VIEW_KEY, on ? 'grouped' : 'separate');
+	}
+	// Groups the user opened or closed; the rest open only when something in them is not up.
+	const toggled = $state<Record<string, boolean>>({});
+
+	// Starts with the running containers: a finished one-off job would keep the group down.
+	function groupMonitorUrl(project: string): string {
+		const all = data.containers.filter((c) => c.project === project);
+		const running = all.filter((c) => c.state === 'running');
+		const query = (running.length ? running : all).map(
+			(c) => `&container=${encodeURIComponent(c.name)}`
+		);
+		return `${resolve('/monitors/new')}?name=${encodeURIComponent(project)}${query.join('')}`;
+	}
+
 	// Colour always comes with an icon and text.
 	function kind(c: Container): 'up' | 'pending' | 'down' {
 		if (c.state === 'running' && c.health !== 'unhealthy' && c.health !== 'starting') return 'up';
@@ -30,6 +51,12 @@
 			return 'pending';
 		return 'down';
 	}
+	const groups = $derived(
+		groupByProject(shown).map((g) => {
+			const up = g.items.filter((c) => kind(c) === 'up').length;
+			return { ...g, up, open: !!q.trim() || (toggled[g.project] ?? up < g.items.length) };
+		})
+	);
 	const dockerHostExample = `services:
   docker-proxy:
     image: tecnativa/docker-socket-proxy
@@ -38,6 +65,36 @@
   noct:
     environment: { DOCKER_HOST: "tcp://docker-proxy:2375" }`;
 </script>
+
+{#snippet row(c: Container)}
+	<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
+		<div class="grid min-w-48 flex-1 gap-0.5">
+			<p class="truncate font-mono text-sm font-medium">{c.name}</p>
+			<p class="truncate text-xs text-muted-foreground" title={c.image}>{c.image}</p>
+		</div>
+		<span
+			class="inline-flex items-center gap-1 text-sm font-medium text-status-{kind(c)}"
+			title={c.status}
+		>
+			{#if kind(c) === 'up'}<CircleCheck class="size-4" aria-hidden="true" />
+			{:else if kind(c) === 'pending'}<Clock class="size-4" aria-hidden="true" />
+			{:else}<CircleX class="size-4" aria-hidden="true" />{/if}
+			{L.states[c.state] ?? c.state}{c.health ? ` · ${L.health[c.health]}` : ''}
+		</span>
+		<div class="flex gap-1" role="group" aria-label={L.actionsFor(c.name)}>
+			<Button variant="outline" size="sm" href={resolve('/containers/[name]', { name: c.name })}>
+				<ScrollText aria-hidden="true" />{L.logs}
+			</Button>
+			<Button
+				variant="ghost"
+				size="sm"
+				href="{resolve('/monitors/new')}?container={encodeURIComponent(c.name)}"
+			>
+				<Plus aria-hidden="true" />{L.addMonitor}
+			</Button>
+		</div>
+	</li>
+{/snippet}
 
 <svelte:head><title>{L.title} · {t.appName}</title></svelte:head>
 
@@ -70,6 +127,24 @@
 				aria-label={L.search}
 				class="max-w-xs"
 			/>
+			<div class="flex gap-1" role="group" aria-label={L.view}>
+				<Button
+					size="sm"
+					variant={grouped ? 'secondary' : 'ghost'}
+					aria-pressed={grouped}
+					onclick={() => setGrouped(true)}
+				>
+					{L.grouped}
+				</Button>
+				<Button
+					size="sm"
+					variant={grouped ? 'ghost' : 'secondary'}
+					aria-pressed={!grouped}
+					onclick={() => setGrouped(false)}
+				>
+					{L.separate}
+				</Button>
+			</div>
 			<p class="ml-auto text-sm text-muted-foreground" aria-live="polite">
 				{L.count(shown.length, data.containers.length)}
 			</p>
@@ -79,41 +154,54 @@
 				{L.empty}
 			</p>
 		{:else}
-			<ul class="divide-y rounded-lg border">
-				{#each shown as c (c.name)}
-					<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-						<div class="grid min-w-48 flex-1 gap-0.5">
-							<p class="truncate font-mono text-sm font-medium">{c.name}</p>
-							<p class="truncate text-xs text-muted-foreground" title={c.image}>{c.image}</p>
-						</div>
-						<span
-							class="inline-flex items-center gap-1 text-sm font-medium text-status-{kind(c)}"
-							title={c.status}
-						>
-							{#if kind(c) === 'up'}<CircleCheck class="size-4" aria-hidden="true" />
-							{:else if kind(c) === 'pending'}<Clock class="size-4" aria-hidden="true" />
-							{:else}<CircleX class="size-4" aria-hidden="true" />{/if}
-							{L.states[c.state] ?? c.state}{c.health ? ` · ${L.health[c.health]}` : ''}
-						</span>
-						<div class="flex gap-1" role="group" aria-label={L.actionsFor(c.name)}>
-							<Button
-								variant="outline"
-								size="sm"
-								href={resolve('/containers/[name]', { name: c.name })}
-							>
-								<ScrollText aria-hidden="true" />{L.logs}
-							</Button>
-							<Button
-								variant="ghost"
-								size="sm"
-								href="{resolve('/monitors/new')}?container={encodeURIComponent(c.name)}"
-							>
-								<Plus aria-hidden="true" />{L.addMonitor}
-							</Button>
-						</div>
-					</li>
-				{/each}
-			</ul>
+			{#if grouped}
+				<div class="grid gap-3">
+					{#each groups as g (g.project)}
+						<section class="rounded-lg border" aria-label={g.project || L.noProject}>
+							<div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+								<h2 class="min-w-48 flex-1">
+									<button
+										type="button"
+										class="flex w-full items-center gap-2 py-1 text-left font-semibold"
+										aria-expanded={g.open}
+										onclick={() => (toggled[g.project] = !g.open)}
+									>
+										<ChevronRight
+											class="size-4 shrink-0 transition-transform {g.open ? 'rotate-90' : ''}"
+											aria-hidden="true"
+										/>
+										<span class="truncate">{g.project || L.noProject}</span>
+									</button>
+								</h2>
+								<span
+									class="inline-flex items-center gap-1 text-sm font-medium text-status-{g.up ===
+									g.items.length
+										? 'up'
+										: 'down'}"
+								>
+									{#if g.up === g.items.length}<CircleCheck class="size-4" aria-hidden="true" />
+									{:else}<CircleX class="size-4" aria-hidden="true" />{/if}
+									{L.upOf(g.up, g.items.length)}
+								</span>
+								{#if g.project}
+									<Button variant="outline" size="sm" href={groupMonitorUrl(g.project)}>
+										<Plus aria-hidden="true" />{L.addGroupMonitor}
+									</Button>
+								{/if}
+							</div>
+							{#if g.open}
+								<ul class="divide-y border-t">
+									{#each g.items as c (c.name)}{@render row(c)}{/each}
+								</ul>
+							{/if}
+						</section>
+					{/each}
+				</div>
+			{:else}
+				<ul class="divide-y rounded-lg border">
+					{#each shown as c (c.name)}{@render row(c)}{/each}
+				</ul>
+			{/if}
 		{/if}
 	{/if}
 </main>

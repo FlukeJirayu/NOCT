@@ -68,7 +68,7 @@ All configuration is through environment variables. There is no config file.
 | `ADDR` | `:8080` | Listen address. |
 | `DATA_DIR` | `/data` in the image, `./data` otherwise | Directory of `monitor.db`. Noct creates the database with mode `0600`. |
 | `DOCKER_HOST` | unset | Docker Engine API address: `tcp://host:port` or `unix:///path`. Turns on docker monitors and the Container page. |
-| `DOCKER_AUTO_MONITOR` | `false` | When `true`, Noct creates a docker monitor for each new container. Needs `DOCKER_HOST`. |
+| `DOCKER_AUTO_MONITOR` | `false` | `true`: Noct creates a docker monitor for each new container. `project`: one monitor per Compose project instead. Needs `DOCKER_HOST`. |
 
 Noct refuses to start if a value is invalid, for example a malformed `PUBLIC_URL` or
 `DOCKER_AUTO_MONITOR=true` without `DOCKER_HOST`.
@@ -82,7 +82,7 @@ Noct refuses to start if a value is invalid, for example a malformed `PUBLIC_URL
 | `ping` | ICMP echo replies arrive | Uses unprivileged ICMP sockets. See [Ping in containers](#ping-in-containers). |
 | `dns` | The name resolves, and matches the expected value if one is set | A, AAAA, CNAME, MX, TXT and NS records. Optional custom resolver. |
 | `push` | A signal arrives at `/api/v1/push/{token}` within the interval | For cron jobs and backups. `?status=down` marks the monitor down immediately. |
-| `docker` | The container is running, and its healthcheck (if any) is healthy | See [Docker integration](#docker-integration). |
+| `docker` | Every selected container is running, and its healthcheck (if any) is healthy | One container or a group of up to 50. See [Docker integration](#docker-integration). |
 
 Every type has the same scheduling settings:
 
@@ -121,17 +121,24 @@ most about 11 ms at a time.
 
 With `DOCKER_HOST` set, Noct adds:
 
-- **Monitor type `docker`.** It refers to a container by **name**, not id, so the
-  monitor survives a redeploy. The check fails when the container is:
+- **Monitor type `docker`.** It checks one container or a group of up to 50. It refers
+  to containers by **name**, not id, so the monitor survives a redeploy. The check fails
+  when any of its containers is:
   - stopped, missing or paused;
   - unhealthy, or its healthcheck is still starting;
   - restarted since the previous check, which catches crash loops fast enough to look
     "running" at every check.
-- **Container page.** Lists every container with its state and health. From there you
-  can open a container's log or create a monitor for it.
+- **Container page.** Lists every container with its state and health, grouped by Compose
+  project or one by one. From there you can open a container's log, or create a monitor
+  for one container or for a whole project.
 - **Live log viewer.** The server streams the log over SSE. The viewer has a line
   filter, colours lines by log level and keeps up to 5000 lines. ANSI colour codes are
   stripped, and lines longer than 16 KiB are cut.
+
+A group is one monitor with one status and one alert. Its message names the containers
+that failed, for example `2 of 5 down: shop-db-1: exited with code 1; …`. If a second
+container fails while the group is already down, no new alert is sent. Use separate
+monitors where each container needs its own alert.
 
 Noct sends only `GET` requests to the Engine API. Even so, the raw Docker socket grants
 full control of the host, so put a read-only socket proxy in front of Noct:
@@ -168,6 +175,11 @@ default alert channels.
   polls in a row, so `docker run --rm` jobs are skipped.
 - **Each name is handled once.** A deleted auto-created monitor is not recreated, and a
   container that already has a monitor does not get a second one.
+- **Groups.** A new container of a Compose project joins the project's group monitor, if
+  there is one. Groups that mix projects are left alone. With
+  `DOCKER_AUTO_MONITOR=project`, Noct starts such a group, named after the project, for
+  new containers of a project that has none. Containers outside Compose still get their
+  own monitor.
 - **Opt-out.** Give a container the label `noct.monitor=false` to keep it out.
 
 ## API, metrics and automation

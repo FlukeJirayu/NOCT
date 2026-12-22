@@ -9,9 +9,15 @@
 
 	let { data }: PageProps = $props();
 
-	async function save(input: MonitorInput) {
+	async function save(input: MonitorInput, replaceIds: number[]) {
 		const { data, error } = await api.POST('/monitors', { body: input });
 		if (error) return error;
+		// The new monitor exists; one that fails to delete simply stays on the dashboard.
+		await Promise.allSettled(
+			replaceIds.map((monitorId) =>
+				api.DELETE('/monitors/{monitorId}', { params: { path: { monitorId } } })
+			)
+		);
 		// Push: open the edit page, where the URL to give the cron job is shown.
 		await goto(
 			data.type === 'push' ? resolve('/monitors/[id]/edit', { id: String(data.id) }) : resolve('/')
@@ -26,8 +32,8 @@
 	title={t.monitor.newTitle}
 	initial={{
 		...emptyForm(),
-		...(data.container
-			? { type: 'docker' as const, name: data.container, container: data.container }
+		...(data.containers.length
+			? { type: 'docker' as const, name: data.name, containers: data.containers }
 			: {}),
 		notificationIds: data.channels.filter((c) => c.isDefault).map((c) => c.id)
 	}}
