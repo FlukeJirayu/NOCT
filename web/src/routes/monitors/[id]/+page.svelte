@@ -118,7 +118,7 @@
 
 <svelte:head><title>{data.monitor.name} · {t.appName}</title></svelte:head>
 
-<div class="mx-auto grid max-w-5xl gap-6 p-4 sm:p-6">
+<div class="mx-auto grid max-w-5xl grid-cols-1 gap-6 p-4 sm:p-6">
 	<div class="flex flex-wrap items-start gap-3">
 		<Button variant="ghost" size="icon-sm" href={resolve('/')} aria-label={L.back} title={L.back}>
 			<ArrowLeft />
