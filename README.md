@@ -30,7 +30,6 @@ dashboard and sends alerts to Discord, Telegram, email or a signed webhook.
 - [Security model](#security-model)
 - [Architecture](#architecture)
 - [Development](#development)
-- [Team](#team)
 - [License](#license)
 
 ## Quick start
@@ -294,13 +293,6 @@ runs `go vet`, `golangci-lint`, the Go tests and the web checks.
 
 Releases for Linux, macOS and Windows (amd64 and arm64), and the multi-arch image, are
 built with GoReleaser (`.goreleaser.yaml`).
-
-## Team
-
-Noct is built and maintained by:
-
-- **FlukeJirayu**
-- **wewewii**
 
 ## License
 
