@@ -5,6 +5,7 @@
 	import { api } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
 	import DeleteMonitorDialog from '#lib/components/delete-monitor-dialog.svelte';
+	import PageHeader from '#lib/components/page-header.svelte';
 	import MonitorRow from '#lib/components/monitor-row.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -71,30 +72,29 @@
 
 <svelte:head><title>{t.appName}</title></svelte:head>
 
-<main class="mx-auto max-w-6xl p-4 sm:p-6">
-	<div class="mb-4 flex flex-wrap items-center gap-3">
-		<h1 class="text-2xl font-bold">{t.home.title}</h1>
+<main>
+	<PageHeader title={t.home.title}>
 		{#if monitors.loaded && !monitors.connected}
 			<p role="status" class="text-sm text-muted-foreground">{t.home.reconnecting}</p>
 		{/if}
-		<Button href={resolve('/monitors/new')} class="ml-auto"><Plus />{t.monitor.add}</Button>
-	</div>
+		<Button href={resolve('/monitors/new')}><Plus />{t.monitor.add}</Button>
+	</PageHeader>
 
 	{#if !monitors.loaded}
-		<div class="divide-y rounded-lg border" aria-busy="true" aria-label={t.home.loading}>
+		<div class="divide-y border-b" aria-busy="true" aria-label={t.home.loading}>
 			{#each { length: 6 }, i (i)}
-				<div class="flex items-center gap-4 px-4 py-4">
+				<div class="flex items-center gap-4 px-4 py-4 sm:px-6">
 					<Skeleton class="h-4 w-48" /><Skeleton class="h-4 w-16" /><Skeleton class="h-6 flex-1" />
 				</div>
 			{/each}
 		</div>
 	{:else if monitors.items.length === 0}
-		<div class="rounded-lg border border-dashed p-10 text-center">
+		<div class="px-4 py-20 text-center">
 			<p class="mb-4 text-muted-foreground">{t.dashboard.emptyHint}</p>
 			<Button href={resolve('/monitors/new')}><Plus />{t.dashboard.addFirst}</Button>
 		</div>
 	{:else}
-		<div class="mb-3 flex flex-wrap items-center gap-2">
+		<div class="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-6">
 			<div class="relative w-full sm:w-64">
 				<Search
 					class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -156,12 +156,12 @@
 		</div>
 
 		{#if visible.length === 0}
-			<div class="rounded-lg border p-8 text-center">
+			<div class="px-4 py-16 text-center">
 				<p class="mb-3 text-muted-foreground">{t.dashboard.noMatch}</p>
 				<Button variant="outline" onclick={clear}>{t.dashboard.clearFilters}</Button>
 			</div>
 		{:else}
-			<ul class="divide-y overflow-hidden rounded-lg border">
+			<ul class="divide-y border-b">
 				{#each visible as m (m.id)}
 					<MonitorRow
 						{m}

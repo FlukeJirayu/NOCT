@@ -7,6 +7,7 @@
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
+	import PageHeader from '#lib/components/page-header.svelte';
 	import NotificationDialog from '#lib/components/notification-dialog.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -53,11 +54,9 @@
 
 <svelte:head><title>{L.title} · {t.appName}</title></svelte:head>
 
-<main class="mx-auto max-w-3xl p-4 sm:p-6">
-	<div class="mb-4 flex items-center gap-3">
-		<h1 class="text-2xl font-bold">{L.title}</h1>
+<main>
+	<PageHeader title={L.title}>
 		<Button
-			class="ml-auto"
 			onclick={() => {
 				editing = null;
 				formOpen = true;
@@ -65,14 +64,14 @@
 		>
 			<Plus />{L.add}
 		</Button>
-	</div>
+	</PageHeader>
 
 	{#if data.items.length === 0}
-		<p class="rounded-lg border border-dashed p-8 text-center text-muted-foreground">{L.empty}</p>
+		<p class="px-4 py-16 text-center text-muted-foreground">{L.empty}</p>
 	{:else}
-		<ul class="divide-y rounded-lg border">
+		<ul class="divide-y border-b">
 			{#each data.items as n (n.id)}
-				<li class="grid gap-2 px-4 py-3">
+				<li class="grid gap-2 px-4 py-3 sm:px-6">
 					<div class="flex flex-wrap items-center gap-2">
 						<p class="font-medium">{n.name}</p>
 						<Badge variant="outline">{L.types[n.type]}</Badge>

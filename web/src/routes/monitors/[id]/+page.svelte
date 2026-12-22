@@ -2,15 +2,14 @@
 	import { invalidate } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import { api } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
 	import LogViewer from '#lib/components/log-viewer.svelte';
+	import PageHeader from '#lib/components/page-header.svelte';
 	import ResponseChart from '#lib/components/response-chart.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
@@ -119,47 +118,51 @@
 
 <svelte:head><title>{data.monitor.name} · {t.appName}</title></svelte:head>
 
-<div class="mx-auto grid max-w-5xl grid-cols-1 gap-6 p-4 sm:p-6">
-	<div class="flex flex-wrap items-start gap-3">
-		<Button variant="ghost" size="icon-sm" href={resolve('/')} aria-label={L.back} title={L.back}>
-			<ArrowLeft />
-		</Button>
-		<div class="min-w-0 flex-1">
-			<h1 class="truncate text-2xl font-bold">{data.monitor.name}</h1>
-			<p class="truncate text-sm text-muted-foreground">{live?.target ?? ''}</p>
-		</div>
+<main>
+	<PageHeader
+		title={data.monitor.name}
+		subtitle={live?.target}
+		back={{ href: resolve('/'), label: L.back }}
+	>
 		<StatusBadge {status} />
 		<Button variant="outline" size="sm" href={resolve('/monitors/[id]/edit', { id: String(id) })}>
 			<Pencil />{t.monitor.edit}
 		</Button>
-	</div>
+	</PageHeader>
 
-	<dl class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-		{#each uptimes as [r, v] (r)}
-			<div class="rounded-lg border p-3">
-				<dt class="text-xs text-muted-foreground">{L.uptime(L.ranges[r])}</dt>
-				<dd class="text-lg font-semibold tabular-nums">{v == null ? t.monitor.noData : `${v}%`}</dd>
-			</div>
-		{/each}
-		<div class="rounded-lg border p-3">
-			<dt class="text-xs text-muted-foreground">{L.avgResponse}</dt>
-			<dd class="text-lg font-semibold tabular-nums">
-				{s?.avgResponseMs24h == null ? t.monitor.noData : t.monitor.ms(s.avgResponseMs24h)}
-			</dd>
-		</div>
-		{#if certDays !== null}
-			<div class="rounded-lg border p-3">
-				<dt class="text-xs text-muted-foreground">{L.cert}</dt>
-				<dd class="text-lg font-semibold tabular-nums {certDays < 14 ? 'text-status-down' : ''}">
-					{L.certDays(certDays)}
+	<!-- Every cell draws its right and bottom line; the margin hides the outer ones. -->
+	<div class="overflow-hidden border-b">
+		<dl
+			class="-mr-px -mb-px grid grid-cols-2 sm:grid-cols-3 {certDays === null
+				? 'xl:grid-cols-5'
+				: 'xl:grid-cols-6'}"
+		>
+			{#each uptimes as [r, v] (r)}
+				<div class="border-r border-b px-4 py-4 sm:px-6">
+					<dt class="text-sm text-muted-foreground">{L.uptime(L.ranges[r])}</dt>
+					<dd class="mt-1 text-2xl tabular-nums">{v == null ? t.monitor.noData : `${v}%`}</dd>
+				</div>
+			{/each}
+			<div class="border-r border-b px-4 py-4 sm:px-6">
+				<dt class="text-sm text-muted-foreground">{L.avgResponse}</dt>
+				<dd class="mt-1 text-2xl tabular-nums">
+					{s?.avgResponseMs24h == null ? t.monitor.noData : t.monitor.ms(s.avgResponseMs24h)}
 				</dd>
 			</div>
-		{/if}
-	</dl>
+			{#if certDays !== null}
+				<div class="border-r border-b px-4 py-4 sm:px-6">
+					<dt class="text-sm text-muted-foreground">{L.cert}</dt>
+					<dd class="mt-1 text-2xl tabular-nums {certDays < 14 ? 'text-status-down' : ''}">
+						{L.certDays(certDays)}
+					</dd>
+				</div>
+			{/if}
+		</dl>
+	</div>
 
-	<Card.Root>
-		<Card.Header class="flex flex-row flex-wrap items-center justify-between gap-2">
-			<Card.Title><h2>{L.chartTitle}</h2></Card.Title>
+	<section class="border-b px-4 py-5 sm:px-6">
+		<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+			<h2 class="font-medium">{L.chartTitle}</h2>
 			<div role="radiogroup" aria-label={L.rangeLabel} class="flex gap-1 rounded-md border p-0.5">
 				{#each Object.keys(ranges) as Range[] as r (r)}
 					<Button
@@ -173,57 +176,53 @@
 					</Button>
 				{/each}
 			</div>
-		</Card.Header>
-		<Card.Content>
-			{#if failed}<p role="alert" class="text-sm text-destructive">{L.loadFailed}</p>{/if}
-			<ResponseChart {points} from={span.from} to={span.to} />
-		</Card.Content>
-	</Card.Root>
+		</div>
+		{#if failed}<p role="alert" class="text-sm text-destructive">{L.loadFailed}</p>{/if}
+		<ResponseChart {points} from={span.from} to={span.to} />
+	</section>
 
-	<Card.Root>
-		<Card.Header><Card.Title><h2>{L.events}</h2></Card.Title></Card.Header>
-		<Card.Content>
-			{#if changes.length === 0}
-				<p class="text-sm text-muted-foreground">{L.noEvents}</p>
-			{:else}
-				<table class="w-full text-sm">
-					<thead class="text-left text-xs text-muted-foreground">
+	<section class="border-b px-4 py-5 sm:px-6">
+		<h2 class="mb-4 font-medium">{L.events}</h2>
+		{#if changes.length === 0}
+			<p class="text-sm text-muted-foreground">{L.noEvents}</p>
+		{:else}
+			<table class="w-full text-sm">
+				<thead class="text-left text-xs text-muted-foreground">
+					<tr>
+						<th class="py-2 pr-4 font-medium">{L.time}</th><th class="py-2 pr-4 font-medium">
+							{L.status}
+						</th><th class="py-2 font-medium">{L.message}</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y">
+					{#each changes as c, i (i)}
 						<tr>
-							<th class="py-2 pr-4 font-medium">{L.time}</th><th class="py-2 pr-4 font-medium">
-								{L.status}
-							</th><th class="py-2 font-medium">{L.message}</th>
+							<td class="py-2 pr-4 whitespace-nowrap tabular-nums">
+								{fmt.format(new Date(c.time))}
+							</td>
+							<td class="py-2 pr-4 whitespace-nowrap">
+								<StatusBadge status={c.status} />
+								{#if c.previousStatus}<span class="block text-xs text-muted-foreground">
+										{L.from(t.status[c.previousStatus])}
+									</span>{/if}
+							</td>
+							<td class="py-2 break-all text-muted-foreground">{c.message ?? ''}</td>
 						</tr>
-					</thead>
-					<tbody class="divide-y">
-						{#each changes as c, i (i)}
-							<tr>
-								<td class="py-2 pr-4 whitespace-nowrap tabular-nums">
-									{fmt.format(new Date(c.time))}
-								</td>
-								<td class="py-2 pr-4 whitespace-nowrap">
-									<StatusBadge status={c.status} />
-									{#if c.previousStatus}<span class="block text-xs text-muted-foreground">
-											{L.from(t.status[c.previousStatus])}
-										</span>{/if}
-								</td>
-								<td class="py-2 break-all text-muted-foreground">{c.message ?? ''}</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-				{#if nextBefore}
-					<Button variant="outline" size="sm" class="mt-3" onclick={more}>{L.more}</Button>
-				{/if}
+					{/each}
+				</tbody>
+			</table>
+			{#if nextBefore}
+				<Button variant="outline" size="sm" class="mt-3" onclick={more}>{L.more}</Button>
 			{/if}
-		</Card.Content>
-	</Card.Root>
+		{/if}
+	</section>
 
 	{#if data.monitor.docker}
-		<Card.Root>
-			<Card.Header><Card.Title><h2>{t.containers.logTitle}</h2></Card.Title></Card.Header>
-			<Card.Content class="h-[36rem]">
+		<section class="border-b px-4 py-5 sm:px-6">
+			<h2 class="mb-4 font-medium">{t.containers.logTitle}</h2>
+			<div class="h-[36rem]">
 				<LogViewer names={data.monitor.docker.containers} />
-			</Card.Content>
-		</Card.Root>
+			</div>
+		</section>
 	{/if}
-</div>
+</main>

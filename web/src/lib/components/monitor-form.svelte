@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ContainerPicker from '#lib/components/container-picker.svelte';
-	import * as Card from '#lib/components/ui/card/index.js';
+	import FormSection from '#lib/components/form-section.svelte';
+	import PageHeader from '#lib/components/page-header.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -117,14 +118,15 @@
 	</div>
 {/snippet}
 
-<main class="mx-auto max-w-2xl p-6">
-	<form onsubmit={submit} novalidate class="grid gap-6">
-		<h1 class="text-2xl font-bold">{title}</h1>
-		{#if errors.form}<p role="alert" class="text-sm text-destructive">{errors.form}</p>{/if}
+<main>
+	<PageHeader {title} />
+	<form onsubmit={submit} novalidate>
+		{#if errors.form}<p role="alert" class="border-b px-4 py-3 text-sm text-destructive sm:px-6">
+				{errors.form}
+			</p>{/if}
 
-		<Card.Root>
-			<Card.Header><Card.Title><h2>{t.monitor.sections.basic}</h2></Card.Title></Card.Header>
-			<Card.Content class="grid gap-4">
+		<FormSection title={t.monitor.sections.basic}>
+			<div class="grid gap-4">
 				<div class="grid gap-2">
 					<Label for="name">{L.name}</Label>
 					<Input
@@ -271,12 +273,11 @@
 					<p id="tags-hint" class="text-xs text-muted-foreground">{L.tagsHint}</p>
 					{@render err('tags')}
 				</div>
-			</Card.Content>
-		</Card.Root>
+			</div>
+		</FormSection>
 
-		<Card.Root>
-			<Card.Header><Card.Title><h2>{t.monitor.sections.check}</h2></Card.Title></Card.Header>
-			<Card.Content class="grid gap-4 sm:grid-cols-2">
+		<FormSection title={t.monitor.sections.check}>
+			<div class="grid gap-4 sm:grid-cols-2">
 				{@render num('intervalSeconds', f.type === 'push' ? L.pushInterval : L.intervalSeconds)}
 				<div class="grid gap-2">
 					<Label for="retryIntervalSeconds">{L.retryIntervalSeconds}</Label>
@@ -293,13 +294,12 @@
 				{@render num('retries', L.retries)}
 				{@render num('resendEveryChecks', L.resendEveryChecks)}
 				<div class="self-end pb-2">{@render check('upsideDown', L.upsideDown)}</div>
-			</Card.Content>
-		</Card.Root>
+			</div>
+		</FormSection>
 
 		{#if f.type === 'http'}
-			<Card.Root>
-				<Card.Header><Card.Title><h2>{t.monitor.sections.http}</h2></Card.Title></Card.Header>
-				<Card.Content class="grid gap-4">
+			<FormSection title={t.monitor.sections.http}>
+				<div class="grid gap-4">
 					<div class="grid gap-4 sm:grid-cols-2">
 						<div class="grid gap-2">
 							<Label for="method">{L.method}</Label>
@@ -349,13 +349,12 @@
 					{@render check('invertKeyword', L.invertKeyword)}
 					{@render check('ignoreTls', L.ignoreTls)}
 					{@render check('certExpiryAlert', L.certExpiryAlert)}
-				</Card.Content>
-			</Card.Root>
+				</div>
+			</FormSection>
 		{/if}
 
-		<Card.Root>
-			<Card.Header><Card.Title><h2>{t.monitor.sections.notify}</h2></Card.Title></Card.Header>
-			<Card.Content class="grid gap-3">
+		<FormSection title={t.monitor.sections.notify}>
+			<div class="grid gap-3">
 				{#each channels as c (c.id)}
 					<div class="flex items-center gap-2">
 						<Checkbox
@@ -375,12 +374,14 @@
 					</p>
 				{/each}
 				{@render err('notificationIds')}
-			</Card.Content>
-		</Card.Root>
+			</div>
+		</FormSection>
 
-		<div class="flex justify-end gap-2">
-			<Button type="button" variant="outline" onclick={oncancel}>{t.monitor.cancel}</Button>
-			<Button type="submit" disabled={busy}>{t.monitor.save}</Button>
+		<div class="grid px-4 py-6 sm:px-6 xl:grid-cols-[15rem_minmax(0,40rem)] xl:gap-10">
+			<div class="flex max-w-2xl justify-end gap-2 xl:col-start-2">
+				<Button type="button" variant="outline" onclick={oncancel}>{t.monitor.cancel}</Button>
+				<Button type="submit" disabled={busy}>{t.monitor.save}</Button>
+			</div>
 		</div>
 	</form>
 </main>
