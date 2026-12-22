@@ -9,3 +9,7 @@
 # Internal design notes, kept out of the public repository
 /docs/
 /TECH_STACK.md
+
+# Local instructions for coding agents
+/AGENTS.md
+/CLAUDE.md
