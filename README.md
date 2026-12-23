@@ -504,7 +504,8 @@ PURGE_1M=1 go test -run Million ./internal/purge   # 1M-row purge benchmark
 ```
 
 CI runs `make gen` and fails if that changes or adds a file. It then runs `make lint`,
-`make test` and `make build`. The race detector needs cgo and a C compiler.
+`make test` and `make build`, and checks that the built image serves the API and the web
+UI. The race detector needs cgo and a C compiler.
 
 No release has been published yet. `.goreleaser.yaml` is prepared to build Linux, macOS
 and Windows binaries (amd64 and arm64) and a multi-arch image once releases start.

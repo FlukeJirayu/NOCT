@@ -22,6 +22,7 @@ docker:
 	rm -rf dist/docker && mkdir -p dist/docker
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -tags embed -trimpath -ldflags "$(LDFLAGS)" -o dist/docker/linux/$(ARCH)/noct ./cmd/noct
 	mkdir -p dist/docker/deploy && cp -R deploy/docker-data dist/docker/deploy/
+	cp -R LICENSE NOTICE licenses dist/docker/
 	docker build --platform linux/$(ARCH) -t noct:$(VERSION) -t noct:dev -f Dockerfile dist/docker
 
 test:

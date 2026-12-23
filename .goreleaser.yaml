@@ -2,6 +2,10 @@
 version: 2
 project_name: noct
 
+git:
+  # A final release lists every change since the last final one, not since its last rc.
+  ignore_tags: ['{{ if not (contains (envOrDefault "GORELEASER_CURRENT_TAG" "-") "-") }}v*-*{{ end }}']
+
 before:
   hooks:
     - sh -c "cd web && pnpm install --frozen-lockfile && pnpm build"
@@ -23,6 +27,7 @@ archives:
       - goos: windows
         formats: [zip]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE, NOTICE, README.md, licenses/*]
 
 checksum:
   name_template: checksums.txt
@@ -30,15 +35,35 @@ checksum:
 # Multi-arch image. GoReleaser puts each binary at <os>/<arch>/noct in the context.
 dockers_v2:
   - ids: [noct]
-    images: [noct]
-    tags: ["{{ .Version }}"]
+    images: [ghcr.io/flukejirayu/noct]
+    # A pre-release must not move latest; GoReleaser skips the empty tag.
+    tags: ["{{ .Tag }}", "{{ if not .Prerelease }}latest{{ end }}"]
     dockerfile: Dockerfile
-    extra_files: [deploy/docker-data]
+    extra_files: [deploy/docker-data, LICENSE, NOTICE, licenses]
     platforms: [linux/amd64, linux/arm64]
+    labels:
+      org.opencontainers.image.title: Noct
+      org.opencontainers.image.description: Self-hosted uptime and Docker monitor
+      org.opencontainers.image.source: https://github.com/FlukeJirayu/NOCT
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.licenses: Apache-2.0
 
 changelog:
-  disable: true
+  sort: asc
+  filters:
+    exclude:
+      - '^Merge '
+      - '^(docs|test|ci|chore)(\(.+\))?:'
+  groups:
+    - title: Features
+      regexp: '^feat(\(.+\))?!?:'
+      order: 0
+    - title: Fixes
+      regexp: '^fix(\(.+\))?!?:'
+      order: 1
+    - title: Others
+      order: 999
 
-# No git remote yet, so nothing to publish to. Remove when the repository is published.
 release:
-  disable: true
+  prerelease: auto
