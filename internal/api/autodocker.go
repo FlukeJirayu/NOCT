@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/check"
+	"github.com/FlukeJirayu/NOCT/internal/docker"
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
@@ -14,6 +16,8 @@ const OptOutLabel = "noct.monitor"
 
 const maxContainers = 50 // DockerConfig.containers maxItems
 
+const minUptime = 10 * time.Minute // a new container runs this long before it gets a monitor
+
 // WatchContainers creates a docker monitor for each new container (DOCKER_AUTO_MONITOR).
 // It polls the container list every interval, which needs only the CONTAINERS permission
 // of a socket proxy, unlike the event stream.
@@ -21,19 +25,19 @@ const maxContainers = 50 // DockerConfig.containers maxItems
 // Rules:
 //   - On the very first run every existing container is recorded as seen and gets
 //     nothing, so turning the feature on does not flood the dashboard.
-//   - A new container gets a monitor once it has been running at two polls in a row,
-//     so one-off `docker run --rm` jobs are skipped.
+//   - A new container gets a monitor once it has been running for minUptime without a
+//     restart, so CI jobs and other one-off containers are skipped.
 //   - A name is handled once (store table docker_seen): deleting an auto-created monitor
 //     does not bring it back, and a container that already has a monitor is left alone.
 //   - The label noct.monitor=false opts a container out.
 //   - A new container of a Compose project that already has a group monitor joins it.
 //     With byProject, the first new container of a project starts such a group.
 func (s *Server) WatchContainers(ctx context.Context, interval time.Duration, byProject bool) {
-	w := &containerWatch{s: s, byProject: byProject, pending: map[string]bool{}}
+	w := &containerWatch{s: s, byProject: byProject}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
-		if err := w.poll(ctx); err != nil && ctx.Err() == nil {
+		if err := w.poll(ctx, time.Now()); err != nil && ctx.Err() == nil {
 			s.Log.Warn("auto-monitor", "err", err)
 		}
 		select {
@@ -47,10 +51,9 @@ func (s *Server) WatchContainers(ctx context.Context, interval time.Duration, by
 type containerWatch struct {
 	s         *Server
 	byProject bool
-	pending   map[string]bool // new and running at the previous poll
 }
 
-func (w *containerWatch) poll(ctx context.Context) error {
+func (w *containerWatch) poll(ctx context.Context, now time.Time) error {
 	s := w.s
 	list, err := s.Docker.List(ctx)
 	if err != nil {
@@ -61,9 +64,8 @@ func (w *containerWatch) poll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	now := time.Now().UnixMilli()
 	mark := func(name string) error {
-		return store.New(s.Store.W).AddDockerSeen(ctx, store.AddDockerSeenParams{Name: name, SeenAt: now})
+		return store.New(s.Store.W).AddDockerSeen(ctx, store.AddDockerSeenParams{Name: name, SeenAt: now.UnixMilli()})
 	}
 	if len(seenList) == 0 {
 		// "" is no container name; it records that this first run happened even when
@@ -88,14 +90,19 @@ func (w *containerWatch) poll(ctx context.Context) error {
 		project[c.Name] = c.Project()
 	}
 
-	pending := map[string]bool{}
 	for _, c := range list {
 		if seen[c.Name] || c.State != "running" || c.Labels[OptOutLabel] == "false" {
 			continue
 		}
-		if !w.pending[c.Name] {
-			pending[c.Name] = true // check again next poll
-			continue
+		st, err := s.Docker.Inspect(ctx, c.Name)
+		if errors.Is(err, docker.ErrNotFound) || errors.Is(err, docker.ErrInvalidName) {
+			continue // removed since the list, or a name no monitor can have
+		}
+		if err != nil {
+			return err
+		}
+		if now.Sub(st.StartedAt) < minUptime {
+			continue // check again next poll
 		}
 		if err := w.add(ctx, c.Name, project); err != nil {
 			return err
@@ -104,7 +111,6 @@ func (w *containerWatch) poll(ctx context.Context) error {
 			return err
 		}
 	}
-	w.pending = pending
 	return nil
 }
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/docker"
 )
@@ -20,21 +21,31 @@ type fakeList struct {
 
 func (f *fakeList) set(cs ...map[string]any) { f.mu.Lock(); f.list = cs; f.mu.Unlock() }
 
+// start is when every container of ctr started.
+var start = time.Now().Truncate(time.Second)
+
 func ctr(name, state string, labels map[string]string) map[string]any {
-	return map[string]any{"Names": []string{"/" + name}, "Image": "img", "State": state, "Status": state, "Labels": labels}
+	return map[string]any{"Names": []string{"/" + name}, "Image": "img", "State": state, "Status": state, "Labels": labels, "started": start}
 }
 
 // newWatch is a server whose Docker answers with f's list, and its watcher.
 func newWatch(t *testing.T, f *fakeList, byProject bool) (*client, *containerWatch) {
 	t.Helper()
 	eng := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/containers/json" {
-			http.NotFound(w, r) // checks of created monitors just fail; not under test here
-			return
-		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(f.list)
+		if r.URL.Path == "/containers/json" {
+			_ = json.NewEncoder(w).Encode(f.list)
+			return
+		}
+		name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/containers"), "/json")
+		for _, c := range f.list {
+			if c["Names"].([]string)[0] == name {
+				_ = json.NewEncoder(w).Encode(map[string]any{"Name": name, "State": map[string]any{"Status": c["State"], "StartedAt": c["started"]}})
+				return
+			}
+		}
+		http.NotFound(w, r)
 	}))
 	t.Cleanup(eng.Close)
 	dc, _ := docker.New("tcp://" + strings.TrimPrefix(eng.URL, "http://"))
@@ -43,7 +54,7 @@ func newWatch(t *testing.T, f *fakeList, byProject bool) (*client, *containerWat
 	c.do("POST", "/auth/setup", admin, nil)
 	v, _ := testServers.Load(srv.URL)
 	s := v.(*Server)
-	w := &containerWatch{s: s, byProject: byProject, pending: map[string]bool{}}
+	w := &containerWatch{s: s, byProject: byProject}
 	return c, w
 }
 
@@ -51,9 +62,10 @@ func TestAutoMonitor(t *testing.T) {
 	f := &fakeList{}
 	c, w := newWatch(t, f, false)
 	ctx := context.Background()
+	now := start
 	poll := func() {
 		t.Helper()
-		if err := w.poll(ctx); err != nil {
+		if err := w.poll(ctx, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,18 +94,24 @@ func TestAutoMonitor(t *testing.T) {
 	}
 	f.set(ctr("old", "running", nil), ctr("new", "running", nil), ctr("job", "running", nil),
 		ctr("mine", "running", nil), ctr("quiet", "running", map[string]string{OptOutLabel: "false"}), ctr("later", "created", nil))
-	poll()
-	if n := names(); n["new"] {
-		t.Fatal("monitor created after one poll; one-off jobs would get monitors")
+	for range 10 { // minutes 0 to 9
+		poll()
+		now = now.Add(time.Minute)
 	}
+	if n := names(); len(n) != 1 {
+		t.Fatalf("monitors before 10 minutes of running: %v; one-off jobs would get monitors", n)
+	}
+	restarted := ctr("later", "running", nil)
+	restarted["started"] = now
 	f.set(ctr("old", "running", nil), ctr("new", "running", nil), ctr("job", "exited", nil),
-		ctr("mine", "running", nil), ctr("quiet", "running", map[string]string{OptOutLabel: "false"}), ctr("later", "running", nil))
+		ctr("mine", "running", nil), ctr("quiet", "running", map[string]string{OptOutLabel: "false"}), restarted)
 	poll()
 	n := names()
 	if !n["new"] || n["job"] || n["quiet"] || n["old"] || n["mine"] || n["later"] || len(n) != 2 {
-		t.Fatalf("after second poll: %v, want my web + new", n)
+		t.Fatalf("after 10 minutes: %v, want my web + new", n)
 	}
-	poll() // "later" has now run at two polls
+	now = now.Add(minUptime)
+	poll()
 	if n := names(); !n["later"] || len(n) != 3 {
 		t.Fatalf("later: %v", n)
 	}
@@ -141,7 +159,7 @@ func TestAutoMonitorGroups(t *testing.T) {
 		c, w := newWatch(t, f, byProject)
 		poll := func() {
 			t.Helper()
-			if err := w.poll(context.Background()); err != nil {
+			if err := w.poll(context.Background(), start.Add(minUptime)); err != nil {
 				t.Fatal(err)
 			}
 		}

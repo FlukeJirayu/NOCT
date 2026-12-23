@@ -229,8 +229,8 @@ default alert channels.
 
 - **First run.** Containers that already exist when the feature is first turned on are
   recorded, not monitored.
-- **One-off jobs.** A container gets a monitor only after it is seen running at two
-  polls in a row, so `docker run --rm` jobs are skipped.
+- **One-off jobs.** A container gets a monitor only after it has been running for 10
+  minutes without a restart, so CI jobs and `docker run --rm` jobs are skipped.
 - **Each name is handled once.** A deleted auto-created monitor is not recreated, and a
   container that already has a monitor does not get a second one.
 - **Groups.** A new container of a Compose project joins the project's group monitor, if
