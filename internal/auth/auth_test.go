@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,18 +58,67 @@ func TestParseConfig(t *testing.T) {
 func TestLimiter(t *testing.T) {
 	var l Limiter
 	ip := netip.MustParseAddr("192.0.2.1")
+	for range failBurst + 1 { // a correct password must not use up an attempt
+		if _, ok := l.Reserve(ip); !ok {
+			t.Fatal("blocked after only successful attempts")
+		}
+		l.Release(ip, false)
+	}
 	for i := range failBurst {
-		if _, blocked := l.Blocked(ip); blocked {
+		if _, ok := l.Reserve(ip); !ok {
 			t.Fatalf("blocked after %d failures", i)
 		}
-		l.Fail(ip)
+		l.Release(ip, true)
 	}
-	d, blocked := l.Blocked(ip)
-	if !blocked || d <= 0 || d > failEvery {
-		t.Errorf("after %d failures: blocked=%v retryAfter=%v", failBurst, blocked, d)
+	d, ok := l.Reserve(ip)
+	if ok || d <= 0 || d > failEvery {
+		t.Errorf("after %d failures: ok=%v retryAfter=%v", failBurst, ok, d)
 	}
-	if _, blocked := l.Blocked(netip.MustParseAddr("192.0.2.2")); blocked {
+	if _, ok := l.Reserve(netip.MustParseAddr("192.0.2.2")); !ok {
 		t.Error("another IP is blocked")
+	}
+}
+
+func TestLimiterParallel(t *testing.T) {
+	var l Limiter
+	var wg sync.WaitGroup
+	var allowed atomic.Int32
+	ip := netip.MustParseAddr("192.0.2.1")
+	for range 50 {
+		wg.Go(func() {
+			if _, ok := l.Reserve(ip); ok {
+				allowed.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if n := allowed.Load(); n != failBurst {
+		t.Errorf("%d attempts in progress together, want %d", n, failBurst)
+	}
+	l.Release(ip, false)
+	if _, ok := l.Reserve(ip); !ok {
+		t.Error("blocked after a pending attempt succeeded")
+	}
+}
+
+func TestLimiterClientKey(t *testing.T) {
+	for _, tc := range []struct {
+		a, b   string
+		shared bool
+	}{
+		{"2001:db8:0:1::1", "2001:db8:0:1:ffff::2", true},
+		{"2001:db8:0:1::1", "2001:db8:0:2::1", false},
+		{"192.0.2.1", "::ffff:192.0.2.1", true},
+		{"::ffff:192.0.2.1", "::ffff:192.0.2.2", false},
+	} {
+		var l Limiter
+		for range failBurst {
+			l.Reserve(netip.MustParseAddr(tc.a))
+			l.Release(netip.MustParseAddr(tc.a), true)
+		}
+		if _, ok := l.Reserve(netip.MustParseAddr(tc.b)); ok == tc.shared {
+			t.Errorf("%s after failures from %s: allowed=%v, want shared bucket=%v", tc.b, tc.a, ok, tc.shared)
+		}
 	}
 }
 

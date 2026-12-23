@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/FlukeJirayu/NOCT/internal/auth"
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
@@ -29,6 +31,9 @@ func (s *Server) Setup(ctx context.Context, req SetupRequestObject) (SetupRespon
 	}
 	hash, err := auth.HashPassword(req.Body.Password)
 	if err != nil {
+		if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+			return Setup422ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse(passwordTooLong("password"))}, nil
+		}
 		return nil, err
 	}
 	var user store.User
@@ -60,7 +65,8 @@ func (s *Server) Setup(ctx context.Context, req SetupRequestObject) (SetupRespon
 
 func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginResponseObject, error) {
 	ip := clientIPFrom(ctx)
-	if wait, blocked := s.Limiter.Blocked(ip); blocked {
+	wait, ok := s.Limiter.Reserve(ip)
+	if !ok {
 		secs := int(math.Ceil(wait.Seconds()))
 		detail := "too many failed logins"
 		return Login429ApplicationProblemPlusJSONResponse{TooManyRequestsApplicationProblemPlusJSONResponse{
@@ -69,12 +75,15 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		}}, nil
 	}
 
+	failed := false
+	defer func() { s.Limiter.Release(ip, failed) }()
+
 	u, err := store.New(s.Store.R).GetUserByUsername(ctx, req.Body.Username)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	if !auth.CheckPassword(u.PasswordHash, req.Body.Password) { // empty hash for an unknown user
-		s.Limiter.Fail(ip)
+		failed = true
 		detail := "invalid username or password"
 		return Login401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse{Title: "Unauthorized", Status: http.StatusUnauthorized, Detail: &detail}}, nil
 	}
@@ -104,23 +113,30 @@ func (s *Server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutRespo
 // login rate limit, so a stolen session cannot be used to guess the password.
 func (s *Server) ChangePassword(ctx context.Context, req ChangePasswordRequestObject) (ChangePasswordResponseObject, error) {
 	ip := clientIPFrom(ctx)
-	if wait, blocked := s.Limiter.Blocked(ip); blocked {
+	wait, ok := s.Limiter.Reserve(ip)
+	if !ok {
 		secs := int(math.Ceil(wait.Seconds()))
 		return ChangePassword429ApplicationProblemPlusJSONResponse{TooManyRequestsApplicationProblemPlusJSONResponse{
 			Body:    Problem{Title: "Too many requests", Status: http.StatusTooManyRequests},
 			Headers: TooManyRequestsResponseHeaders{RetryAfter: &secs},
 		}}, nil
 	}
+	failed := false
+	defer func() { s.Limiter.Release(ip, failed) }()
+
 	uid, token := userIDFrom(ctx), sessionTokenFrom(ctx)
 	u, err := store.New(s.Store.R).GetUser(ctx, uid)
 	if err != nil {
 		return nil, err
 	}
 	if !auth.CheckPassword(u.PasswordHash, req.Body.CurrentPassword) {
-		s.Limiter.Fail(ip)
+		failed = true
 		return ChangePassword422ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse(validation([]fieldError{{Field: "currentPassword", Message: "incorrect password"}}))}, nil
 	}
 	hash, err := auth.HashPassword(req.Body.NewPassword)
+	if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+		return ChangePassword422ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse(passwordTooLong("newPassword"))}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +160,10 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 		return nil, err
 	}
 	return GetMe200JSONResponse(toUser(u)), nil
+}
+
+func passwordTooLong(field string) Problem {
+	return validation([]fieldError{{Field: field, Message: "must be at most 72 bytes"}})
 }
 
 func toUser(u store.User) User {

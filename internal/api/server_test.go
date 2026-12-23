@@ -12,7 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/auth"
 	"github.com/FlukeJirayu/NOCT/internal/check"
@@ -226,6 +228,87 @@ func TestLoginRateLimit(t *testing.T) {
 		if res.StatusCode != 429 || res.Header.Get("Retry-After") == "" {
 			t.Errorf("after 5 failures = %d Retry-After=%q, want 429", res.StatusCode, res.Header.Get("Retry-After"))
 		}
+	}
+}
+
+// Guesses sent together must not all pass the limit while the first ones are still hashing.
+func TestParallelGuessesAreLimited(t *testing.T) {
+	const wrong = "wrong password"
+	for name, guess := range map[string]func(context.Context, *Server) (any, error){
+		"login": func(ctx context.Context, s *Server) (any, error) {
+			return s.Login(ctx, LoginRequestObject{Body: &LoginJSONRequestBody{Username: "admin", Password: wrong}})
+		},
+		"change password": func(ctx context.Context, s *Server) (any, error) {
+			return s.ChangePassword(ctx, ChangePasswordRequestObject{Body: &ChangePasswordJSONRequestBody{CurrentPassword: wrong, NewPassword: "new password 1"}})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newClient(t, newTestServer(t, "", false))
+			var u User
+			c.do("POST", "/auth/setup", admin, &u)
+			v, _ := testServers.Load(c.srv.URL)
+			ctx := context.WithValue(context.Background(), keyUserID, u.Id)
+
+			const n = 20
+			var wg sync.WaitGroup
+			var checked, limited atomic.Int32
+			start, began := make(chan struct{}), time.Now()
+			for range n {
+				wg.Go(func() {
+					<-start
+					res, err := guess(ctx, v.(*Server))
+					switch res.(type) {
+					case Login401ApplicationProblemPlusJSONResponse, ChangePassword422ApplicationProblemPlusJSONResponse:
+						checked.Add(1)
+					case Login429ApplicationProblemPlusJSONResponse, ChangePassword429ApplicationProblemPlusJSONResponse:
+						limited.Add(1)
+					default:
+						t.Errorf("guess = %T, %v", res, err)
+					}
+				})
+			}
+			close(start)
+			wg.Wait()
+			// 5 at once, plus one per 12s in case the machine is very slow.
+			if limit := 5 + int32(time.Since(began)/(12*time.Second)); checked.Load() > limit || checked.Load()+limited.Load() != n {
+				t.Errorf("%d guesses checked and %d refused of %d, want at most %d checked", checked.Load(), limited.Load(), n, limit)
+			}
+		})
+	}
+}
+
+// bcrypt reads at most 72 bytes, which the 128 characters allowed by the spec can exceed.
+func TestPasswordOver72Bytes(t *testing.T) {
+	c := newClient(t, newTestServer(t, "", false))
+	login := func(pw string) int {
+		return c.do("POST", "/auth/login", map[string]string{"username": "admin", "password": pw}, nil).StatusCode
+	}
+	thai := strings.Repeat("ก", 25) // 75 bytes
+	longest := strings.Repeat("a", 72)
+
+	var p Problem
+	res := c.do("POST", "/auth/setup", map[string]string{"username": "admin", "password": thai}, &p)
+	if res.StatusCode != 422 || p.Errors == nil || len(*p.Errors) != 1 || (*p.Errors)[0].Field != "password" {
+		t.Errorf("setup = %d %+v, want 422 on password", res.StatusCode, p)
+	}
+	if res := c.do("POST", "/auth/setup", map[string]string{"username": "admin", "password": longest}, nil); res.StatusCode != 201 {
+		t.Fatalf("setup with 72 bytes = %d, want 201", res.StatusCode)
+	}
+
+	p = Problem{}
+	res = c.do("PUT", "/auth/password", map[string]string{"currentPassword": longest, "newPassword": thai}, &p)
+	if res.StatusCode != 422 || p.Errors == nil || len(*p.Errors) != 1 || (*p.Errors)[0].Field != "newPassword" {
+		t.Errorf("change = %d %+v, want 422 on newPassword", res.StatusCode, p)
+	}
+
+	if got := login(longest + "b"); got != 401 {
+		t.Errorf("login with the password plus one more byte = %d, want 401", got)
+	}
+	if got := login(thai); got != 401 {
+		t.Errorf("login with an over-long password = %d, want 401", got)
+	}
+	if got := login(longest); got != 200 {
+		t.Errorf("login with the 72-byte password = %d, want 200", got)
 	}
 }
 

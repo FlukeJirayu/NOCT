@@ -209,5 +209,6 @@ func CheckPassword(hash, pw string) bool {
 		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(pw))
 		return false
 	}
-	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) == nil
+	// bcrypt ignores everything after 72 bytes, so a longer password could match a stored one.
+	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) == nil && len(pw) <= 72
 }

@@ -293,8 +293,10 @@ docker exec noct /noct reset-password admin
   `HttpOnly`, `SameSite=Lax` session cookie.
 - **CSRF protection.** Every cookie-authenticated write must carry the
   `X-Requested-With` header. Cross-site forms cannot set that header.
-- **Login rate limit.** Failed logins are limited per client IP: a burst of 5, then 1
-  every 12 s. A wrong current password on password change counts toward the same limit.
+- **Login rate limit.** Failed logins are limited per client: a burst of 5, then 1 every
+  12 s. A client is one IPv4 address or one IPv6 /64 network. A wrong current password on
+  password change counts toward the same limit. Attempts still being checked count too, so
+  a client can have at most 5 in progress.
 - **Request limits.** API request bodies may be at most 1 MiB (`413` above that), and a
   request must arrive in full within 30 s.
 - **Revocation.** Logout, password change and key revocation also close the SSE and log
