@@ -345,7 +345,7 @@
 			<h2 class="mb-2 font-medium">{L.events}</h2>
 			{#if recent?.length}
 				<ul class="text-sm">
-					{#each recent as c (`${c.monitorId} ${c.time}`)}
+					{#each recent as c, i (i)}
 						<li class="border-t first:border-t-0">
 							<a
 								href={monitorUrl(c.monitorId)}

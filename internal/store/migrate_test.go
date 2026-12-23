@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/pressly/goose/v3"
@@ -188,5 +189,76 @@ func TestMemoryMigrationKeepsData(t *testing.T) {
 	var monitors, beats, changes, memory int
 	if err := st.R.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM monitors), (SELECT count(*) FROM heartbeats_raw), (SELECT count(*) FROM status_changes), (SELECT count(*) FROM memory_raw)`).Scan(&monitors, &beats, &changes, &memory); err != nil || monitors != 1 || beats != 1 || changes != 1 || memory != 0 {
 		t.Errorf("monitors %d, heartbeats %d, changes %d, memory %d (%v); want 1, 1, 1, 0", monitors, beats, changes, memory, err)
+	}
+}
+
+// 00008 marks the monitors the auto-monitor made before the column existed, and only those.
+func TestAutoContainersMigration(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	const auto = `["docker","auto"]`
+	for _, m := range []struct {
+		name, typ, tags, config string
+		updated                 int
+	}{
+		{"ci-job-1", "docker", auto, `{"containers":["ci-job-1"]}`, 1}, // the only auto-created one
+		{"edited", "docker", auto, `{"containers":["edited"]}`, 2},
+		{"by-hand", "docker", `[]`, `{"containers":["by-hand"]}`, 1},
+		{"unseen", "docker", auto, `{"containers":["unseen"]}`, 1},
+		{"renamed", "docker", auto, `{"containers":["ci-job-1"]}`, 1},
+		{"group", "docker", auto, `{"containers":["group","by-hand"]}`, 1},
+		{"site", "http", auto, `{"url":"http://site"}`, 1},
+	} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
+			VALUES (?, ?, 60, 10, 1, 0, 0, 'down', ?, ?, 1, ?)`, m.name, m.typ, m.tags, m.config, m.updated); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{
+		`INSERT INTO docker_seen VALUES ('', 1), ('ci-job-1', 1), ('edited', 1), ('by-hand', 1), ('renamed', 1), ('group', 1), ('site', 1)`,
+		`INSERT INTO notifications (name, type, is_default, config, created_at) VALUES ('n', 'discord', 0, '{}', 1)`,
+		`INSERT INTO monitor_notifications VALUES (1, 1)`,
+		`INSERT INTO heartbeats_raw VALUES (1, 1, 'down', 1, NULL, 0, 0)`,
+		`INSERT INTO status_changes VALUES (1, 1, 'down', NULL, NULL)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	_ = db.Close()
+
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	rows, err := st.ListMonitors(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var marked []string
+	for _, m := range rows {
+		if m.AutoContainers != nil {
+			marked = append(marked, m.Name)
+		}
+	}
+	if len(rows) != 7 || !slices.Equal(marked, []string{"ci-job-1"}) {
+		t.Errorf("%d monitors, auto-created %v; want 7, [ci-job-1]", len(rows), marked)
+	}
+	if m := rows[0]; m.Status != "down" || m.Config != `{"containers":["ci-job-1"]}` || m.Tags != auto || m.UpdatedAt != 1 || m.AutoContainers == nil || *m.AutoContainers != `["ci-job-1"]` {
+		t.Errorf("monitor changed by the migration: %+v", m)
+	}
+	var links, beats, changes, seen int
+	if err := st.R.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM monitor_notifications), (SELECT count(*) FROM heartbeats_raw), (SELECT count(*) FROM status_changes), (SELECT count(*) FROM docker_seen)`).Scan(&links, &beats, &changes, &seen); err != nil || links != 1 || beats != 1 || changes != 1 || seen != 7 {
+		t.Errorf("links %d, heartbeats %d, changes %d, seen %d (%v); want 1, 1, 1, 7", links, beats, changes, seen, err)
 	}
 }

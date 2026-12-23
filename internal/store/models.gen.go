@@ -95,6 +95,7 @@ type Monitor struct {
 	CertIssuer     *string
 	CreatedAt      int64
 	UpdatedAt      int64
+	AutoContainers *string
 }
 
 type MonitorNotification struct {

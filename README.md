@@ -107,7 +107,7 @@ All configuration is through environment variables. There is no config file.
 | `ADDR` | `:8080` | Listen address. |
 | `DATA_DIR` | `/data` in the image, `./data` otherwise | Directory of `monitor.db`. Noct creates the database with mode `0600`. |
 | `DOCKER_HOST` | unset | Docker Engine API address: `tcp://host:port` or `unix:///path`. Turns on docker monitors, the Container page and memory readings per container. |
-| `DOCKER_AUTO_MONITOR` | `false` | `true`: Noct creates a docker monitor for each new container. `project`: one monitor per Compose project instead. Needs `DOCKER_HOST`. |
+| `DOCKER_AUTO_MONITOR` | `false` | `true`: Noct creates a docker monitor for each new container and deletes it once the container is gone. `project`: one monitor per Compose project instead. See [Automatic monitors](#automatic-monitors). Needs `DOCKER_HOST`. |
 
 Noct refuses to start if a value is invalid, for example a malformed `PUBLIC_URL` or
 `DOCKER_AUTO_MONITOR=true` without `DOCKER_HOST`.
@@ -229,10 +229,19 @@ default alert channels.
 
 - **First run.** Containers that already exist when the feature is first turned on are
   recorded, not monitored.
-- **One-off jobs.** A container gets a monitor only after it is seen running at two
-  polls in a row, so `docker run --rm` jobs are skipped.
-- **Each name is handled once.** A deleted auto-created monitor is not recreated, and a
-  container that already has a monitor does not get a second one.
+- **One-off jobs.** A container gets a monitor only after it has been running for 10
+  minutes without a restart, so CI jobs and `docker run --rm` jobs are skipped.
+- **Containers that are gone.** When a container has not existed for 10 minutes, Noct
+  deletes its auto-created monitor and the monitor's history. A group loses only the
+  containers that Noct added, and a group that Noct started is deleted when none are left.
+  A container that is stopped but still exists stays down. If Docker cannot be reached,
+  nothing is deleted.
+- **Your monitors stay.** Noct never deletes a monitor that you created, or takes out a
+  container that you chose. Saving any edit to a monitor makes it and all its containers
+  yours, so Noct no longer cleans it up. Pausing it does not.
+- **Each name is handled once.** If you delete an auto-created monitor, it is not
+  recreated, and a container that already has a monitor does not get a second one. After
+  Noct deletes a monitor itself, a container that returns under that name counts as new.
 - **Groups.** A new container of a Compose project joins the project's group monitor, if
   there is one. Groups that mix projects are left alone. With
   `DOCKER_AUTO_MONITOR=project`, Noct starts such a group, named after the project, for

@@ -10,14 +10,15 @@ SELECT * FROM monitors WHERE push_token = ?;
 -- name: CreateMonitor :one
 INSERT INTO monitors (
     name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every,
-    upside_down, status, tags, config, push_token, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    upside_down, status, tags, config, push_token, created_at, updated_at, auto_containers
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: UpdateMonitor :one
 UPDATE monitors SET
     name = ?, interval_s = ?, retry_interval_s = ?, timeout_s = ?, retries = ?,
-    resend_every = ?, upside_down = ?, tags = ?, config = ?, updated_at = ?
+    resend_every = ?, upside_down = ?, tags = ?, config = ?, updated_at = ?,
+    auto_containers = ?
 WHERE id = ?
 RETURNING *;
 

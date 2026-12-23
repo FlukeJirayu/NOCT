@@ -59,9 +59,9 @@ func (q *Queries) ClearMonitorNotifications(ctx context.Context, monitorID int64
 const createMonitor = `-- name: CreateMonitor :one
 INSERT INTO monitors (
     name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every,
-    upside_down, status, tags, config, push_token, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at
+    upside_down, status, tags, config, push_token, created_at, updated_at, auto_containers
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers
 `
 
 type CreateMonitorParams struct {
@@ -79,6 +79,7 @@ type CreateMonitorParams struct {
 	PushToken      *string
 	CreatedAt      int64
 	UpdatedAt      int64
+	AutoContainers *string
 }
 
 func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (Monitor, error) {
@@ -97,6 +98,7 @@ func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (M
 		arg.PushToken,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.AutoContainers,
 	)
 	var i Monitor
 	err := row.Scan(
@@ -117,6 +119,7 @@ func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (M
 		&i.CertIssuer,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AutoContainers,
 	)
 	return i, err
 }
@@ -135,7 +138,7 @@ func (q *Queries) DeleteMonitor(ctx context.Context, id int64) (int64, error) {
 }
 
 const getMonitor = `-- name: GetMonitor :one
-SELECT id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at FROM monitors WHERE id = ?
+SELECT id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers FROM monitors WHERE id = ?
 `
 
 func (q *Queries) GetMonitor(ctx context.Context, id int64) (Monitor, error) {
@@ -159,12 +162,13 @@ func (q *Queries) GetMonitor(ctx context.Context, id int64) (Monitor, error) {
 		&i.CertIssuer,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AutoContainers,
 	)
 	return i, err
 }
 
 const getMonitorByPushToken = `-- name: GetMonitorByPushToken :one
-SELECT id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at FROM monitors WHERE push_token = ?
+SELECT id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers FROM monitors WHERE push_token = ?
 `
 
 func (q *Queries) GetMonitorByPushToken(ctx context.Context, pushToken *string) (Monitor, error) {
@@ -188,6 +192,7 @@ func (q *Queries) GetMonitorByPushToken(ctx context.Context, pushToken *string) 
 		&i.CertIssuer,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AutoContainers,
 	)
 	return i, err
 }
@@ -252,7 +257,7 @@ func (q *Queries) ListMonitorNotificationIDs(ctx context.Context, monitorID int6
 }
 
 const listMonitors = `-- name: ListMonitors :many
-SELECT id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at FROM monitors ORDER BY id
+SELECT id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers FROM monitors ORDER BY id
 `
 
 func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
@@ -282,6 +287,7 @@ func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
 			&i.CertIssuer,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AutoContainers,
 		); err != nil {
 			return nil, err
 		}
@@ -361,9 +367,10 @@ func (q *Queries) SetMonitorStatus(ctx context.Context, arg SetMonitorStatusPara
 const updateMonitor = `-- name: UpdateMonitor :one
 UPDATE monitors SET
     name = ?, interval_s = ?, retry_interval_s = ?, timeout_s = ?, retries = ?,
-    resend_every = ?, upside_down = ?, tags = ?, config = ?, updated_at = ?
+    resend_every = ?, upside_down = ?, tags = ?, config = ?, updated_at = ?,
+    auto_containers = ?
 WHERE id = ?
-RETURNING id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at
+RETURNING id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers
 `
 
 type UpdateMonitorParams struct {
@@ -377,6 +384,7 @@ type UpdateMonitorParams struct {
 	Tags           string
 	Config         string
 	UpdatedAt      int64
+	AutoContainers *string
 	ID             int64
 }
 
@@ -392,6 +400,7 @@ func (q *Queries) UpdateMonitor(ctx context.Context, arg UpdateMonitorParams) (M
 		arg.Tags,
 		arg.Config,
 		arg.UpdatedAt,
+		arg.AutoContainers,
 		arg.ID,
 	)
 	var i Monitor
@@ -413,6 +422,7 @@ func (q *Queries) UpdateMonitor(ctx context.Context, arg UpdateMonitorParams) (M
 		&i.CertIssuer,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AutoContainers,
 	)
 	return i, err
 }
