@@ -1,13 +1,12 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
-	import Gauge from '@lucide/svelte/icons/gauge';
 	import Plus from '@lucide/svelte/icons/plus';
-	import TrendingUp from '@lucide/svelte/icons/trending-up';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
-	import MemoryHistory from '#lib/components/memory-history.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -96,64 +95,212 @@
 		return bins;
 	});
 	const busiest = $derived(Math.max(4, ...hours)); // one outage alone is a short bar
-	const worst = $derived(
-		Object.values(Object.groupBy(outages, (o) => o.monitorId))
-			.map((list) => ({ id: list![0].monitorId, name: list![0].monitorName, n: list!.length }))
-			.sort((a, b) => b.n - a.n)
-			.slice(0, 3)
+
+	// Why and since when each troubled monitor has been in its state: its latest status change.
+	type Cause = { message: string | null; time: string };
+	let causes = $state<Record<number, Cause>>({});
+	const troubledKey = $derived(troubled.map((m) => `${m.id}:${m.status}`).join());
+	$effect(() => {
+		void troubledKey;
+		let stale = false;
+		for (const m of troubled) {
+			void api
+				.GET('/monitors/{monitorId}/changes', {
+					params: { path: { monitorId: m.id }, query: { limit: 1 } }
+				})
+				.then(({ data }) => {
+					const last = data?.items[0];
+					if (!stale && last?.status === m.status) causes[m.id] = last;
+				})
+				.catch(() => {});
+		}
+		return () => (stale = true);
+	});
+
+	function length(from: string): string {
+		const ms = Math.max(0, end - Date.parse(from));
+		if (ms < HOUR) return L.minutes(Math.max(1, Math.floor(ms / MINUTE)));
+		if (ms < 48 * HOUR) return L.hours(Math.floor(ms / HOUR));
+		return L.days(Math.floor(ms / (24 * HOUR)));
+	}
+	const lastChecked = $derived(
+		monitors.items.reduce((max, m) => Math.max(max, Date.parse(m.lastCheckedAt ?? '') || 0), 0)
 	);
+	const seconds = new Intl.DateTimeFormat('th-TH', { timeStyle: 'medium' });
 
 	const memory = $derived(data.memory);
 	const host = $derived(memory?.host ?? null);
 	const containers = $derived(memory?.containers ?? []);
 	const heavy = $derived(containers.filter((c) => c.growth || nearLimit(c)));
+	const downCount = $derived(troubled.filter((m) => m.status === 'down').length);
+	const warnCount = $derived(troubled.length - downCount + heavy.length);
 
 	const pct = (n: number, of: number) => (of > 0 ? (n / of) * 100 : 0);
+	const hostPct = $derived(host ? Math.round(pct(host.usedBytes, host.totalBytes)) : 0);
+	const typeLabel: Record<components['schemas']['MonitorType'], string> = {
+		http: 'HTTP',
+		tcp: 'TCP',
+		ping: 'Ping',
+		dns: 'DNS',
+		push: 'Push',
+		docker: 'Docker',
+		memory: 'RAM'
+	};
 	const monitorUrl = (id: number) => resolve('/monitors/[id]', { id: String(id) });
 </script>
 
 <svelte:head><title>{L.title} · {t.appName}</title></svelte:head>
 
+{#snippet warn(text: string)}
+	<span class="inline-flex items-center gap-1 text-sm font-medium text-status-pending">
+		<TriangleAlert class="size-4" aria-hidden="true" />{text}
+	</span>
+{/snippet}
+
 <main>
 	<PageHeader title={L.title}>
-		{#if monitors.loaded}
-			<p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-				{#if monitors.connected}
-					<span class="size-2 rounded-full bg-status-up" aria-hidden="true"></span>{L.live}
-				{:else}{t.home.reconnecting}{/if}
-			</p>
-		{/if}
+		{#snippet meta()}
+			{#if monitors.loaded}
+				<p role="status" class="flex items-center gap-1.5">
+					{#if monitors.connected}
+						<span class="size-2 rounded-full bg-status-up" aria-hidden="true"></span>{L.live}
+					{:else}{t.home.reconnecting}{/if}
+					{#if lastChecked}<span>· {L.lastChecked(seconds.format(lastChecked))}</span>{/if}
+				</p>
+			{/if}
+		{/snippet}
+		<Button href={resolve('/monitors/new')}><Plus />{t.monitor.add}</Button>
 	</PageHeader>
 
-	<div class="grid grid-cols-1 border-b max-lg:divide-y lg:grid-cols-3 lg:divide-x">
-		<section class="px-4 py-5 sm:px-6">
-			<h2 class="text-sm text-muted-foreground">{L.monitors}</h2>
+	<!-- First on the page: what is wrong, why, and since when. One line when nothing is. -->
+	<section aria-labelledby="attention" class="border-b bg-card">
+		{#if !monitors.loaded}
+			<h2 id="attention" class="px-4 py-4 font-semibold sm:px-6">{L.attention}</h2>
+			<p class="px-4 pb-4 text-sm text-muted-foreground sm:px-6">{t.home.loading}</p>
+		{:else if troubled.length + heavy.length === 0}
+			<h2 id="attention" class="sr-only">{L.attention}</h2>
+			<p class="flex items-center gap-2 px-4 py-4 text-sm sm:px-6">
+				<CircleCheck class="size-4 text-status-up" aria-hidden="true" />{L.allGood}
+			</p>
+		{:else}
+			<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-6">
+				<h2 id="attention" class="font-semibold">
+					{L.attention}
+					<span class="font-normal text-muted-foreground">
+						{L.items(troubled.length + heavy.length)}
+					</span>
+				</h2>
+				<p class="flex gap-4">
+					{#if downCount}
+						<span class="inline-flex items-center gap-1 text-sm font-medium text-status-down">
+							{t.status.down}
+							{downCount}
+						</span>
+					{/if}
+					{#if warnCount}{@render warn(`${L.warn} ${warnCount}`)}{/if}
+				</p>
+			</div>
+			<ul>
+				{#each troubled as m (m.id)}
+					<li class="border-t">
+						<a
+							href={monitorUrl(m.id)}
+							class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-accent/50 sm:px-6"
+						>
+							<span class="w-24 shrink-0"><StatusBadge status={m.status} /></span>
+							<span class="min-w-0 flex-[1_1_18rem]">
+								<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+									<span class="font-semibold">{m.name}</span>
+									<span class="truncate text-[0.8125rem] text-muted-foreground">
+										{typeLabel[m.type]} · {m.target}
+									</span>
+								</span>
+								{#if causes[m.id]}
+									<span
+										class="block break-words {m.status === 'down'
+											? 'text-status-down'
+											: 'text-status-pending'}"
+									>
+										{causes[m.id].message ?? L.noReason}
+									</span>
+								{/if}
+							</span>
+							<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
+								{#if causes[m.id]}
+									{L.since(
+										t.status[m.status],
+										length(causes[m.id].time),
+										dayClock.format(new Date(causes[m.id].time))
+									)}
+								{/if}
+							</span>
+							<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary">
+								{L.seeCause}<ArrowRight class="size-3.5" aria-hidden="true" />
+							</span>
+						</a>
+					</li>
+				{/each}
+				{#each heavy as c (c.name)}
+					<li class="border-t">
+						<a
+							href={resolve('/containers/[name]', { name: c.name })}
+							class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-accent/50 sm:px-6"
+						>
+							<span class="w-24 shrink-0">{@render warn(L.warn)}</span>
+							<span class="min-w-0 flex-[1_1_18rem]">
+								<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+									<span class="font-mono text-[0.84375rem] font-semibold break-all">{c.name}</span>
+									<span class="text-[0.8125rem] text-muted-foreground">
+										{L.container(c.project)}
+									</span>
+								</span>
+								<span class="block text-status-pending">
+									{#if nearLimit(c) && c.limitBytes}
+										{L.nearLimit(
+											formatBytes(c.usedBytes),
+											Math.round(pct(c.usedBytes, c.limitBytes)),
+											formatBytes(c.limitBytes)
+										)}
+									{:else if c.growth}
+										{L.growing(formatBytes(c.growth.bytesPerDay))}
+									{/if}
+								</span>
+							</span>
+							<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
+								{#if c.growth}{L.growingSince(length(c.growth.since))}{/if}
+							</span>
+							<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary">
+								{L.seeContainer}<ArrowRight class="size-3.5" aria-hidden="true" />
+							</span>
+						</a>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
+
+	<div class="grid grid-cols-1 border-b max-sm:divide-y sm:grid-cols-3 sm:divide-x">
+		<section class="px-4 py-[1.125rem] sm:px-6">
+			<h2 class="text-[0.8125rem] text-muted-foreground">{L.monitors}</h2>
 			{#if !monitors.loaded}
 				<p class="mt-2 text-sm text-muted-foreground">{t.home.loading}</p>
 			{:else if monitors.items.length === 0}
-				<p class="mt-2 mb-4 text-sm">{L.none}</p>
-				<Button href={resolve('/monitors/new')}><Plus />{t.dashboard.addFirst}</Button>
+				<p class="mt-2 text-sm">{L.none}</p>
 			{:else}
 				<a href={resolve('/monitors')} class="mt-1 block text-3xl tabular-nums hover:underline">
 					{up}
-					<span class="text-base text-muted-foreground">{L.upOf(monitors.items.length)}</span>
+					<span class="text-[0.9375rem] text-muted-foreground">
+						{L.upOf(monitors.items.length)}
+					</span>
 				</a>
-				<div class="my-4 flex h-2 gap-0.5" aria-hidden="true">
-					{#each counts as c (c.status)}
-						<div
-							class="min-w-1 rounded-xs"
-							style="flex: {c.n} 1 0; background: var(--status-{c.status})"
-						></div>
-					{/each}
-				</div>
-				<ul class="grid gap-1.5">
-					{#each counts as c (c.status)}
+				<ul class="mt-2 flex flex-wrap gap-x-3.5 gap-y-1">
+					{#each counts.filter((c) => c.status !== 'up') as c (c.status)}
 						<li>
 							<a
 								href="{resolve('/monitors')}?status={c.status}"
-								class="flex items-center justify-between text-sm hover:underline"
+								class="inline-flex items-center gap-1.5 hover:underline"
 							>
-								<StatusBadge status={c.status} /><span class="tabular-nums">{c.n}</span>
+								<StatusBadge status={c.status} /><span class="text-sm tabular-nums">{c.n}</span>
 							</a>
 						</li>
 					{/each}
@@ -161,8 +308,28 @@
 			{/if}
 		</section>
 
-		<section class="px-4 py-5 sm:px-6">
-			<h2 class="text-sm text-muted-foreground">{L.outages}</h2>
+		<section class="px-4 py-[1.125rem] sm:px-6">
+			<h2 class="text-[0.8125rem] text-muted-foreground">{t.memory.host}</h2>
+			{#if host}
+				<a href={resolve('/memory')} class="mt-1 block text-3xl tabular-nums hover:underline">
+					{hostPct}
+					<span class="text-[0.9375rem] text-muted-foreground">%</span>
+				</a>
+				<div class="mt-2 h-1.5 rounded-xs bg-muted" role="img" aria-label={L.ramPct(hostPct)}>
+					<div class="h-full rounded-xs bg-primary" style="width: {hostPct}%"></div>
+				</div>
+				<p class="mt-2 text-[0.8125rem] text-muted-foreground tabular-nums">
+					{L.ramOf(formatBytes(host.usedBytes), formatBytes(host.totalBytes))}
+				</p>
+			{:else}
+				<p class="mt-2 text-sm">
+					{!memory ? t.memory.loadFailed : memory.sampledAt ? t.memory.noHost : t.memory.waiting}
+				</p>
+			{/if}
+		</section>
+
+		<section class="px-4 py-[1.125rem] sm:px-6">
+			<h2 class="text-[0.8125rem] text-muted-foreground">{L.outages}</h2>
 			{#if recent === null}
 				<p class="mt-2 text-sm text-muted-foreground">
 					{changesFailed ? t.detail.loadFailed : t.home.loading}
@@ -170,12 +337,12 @@
 			{:else}
 				<p class="mt-1 text-3xl tabular-nums">
 					{outages.length === MAX_OUTAGES ? L.atLeast(MAX_OUTAGES) : outages.length}
-					<span class="text-base text-muted-foreground">{L.times}</span>
+					<span class="text-[0.9375rem] text-muted-foreground">{L.times}</span>
 				</p>
 				<div
 					role="img"
 					aria-label={L.hourly(outages.length)}
-					class="mt-4 flex h-12 items-end gap-0.5"
+					class="mt-2 flex h-7 items-end gap-0.5"
 				>
 					{#each hours as n, i (i)}
 						<div
@@ -188,125 +355,43 @@
 						>
 							<div
 								class="w-full {n ? 'rounded-t-xs bg-status-down' : 'h-0.5 bg-muted'}"
-								style={n ? `height: ${Math.max(12, pct(n, busiest))}%` : ''}
+								style={n ? `height: ${Math.max(20, pct(n, busiest))}%` : ''}
 							></div>
 						</div>
 					{/each}
 				</div>
-				<div
-					class="mt-1 mb-3 flex justify-between text-xs text-muted-foreground"
-					aria-hidden="true"
-				>
+				<div class="mt-1 flex justify-between text-xs text-muted-foreground" aria-hidden="true">
 					<span>{L.ago24h}</span><span>{L.now}</span>
 				</div>
-				{#if worst.length}
-					<ul class="grid gap-1.5 text-sm">
-						{#each worst as w (w.id)}
-							<li>
-								<a href={monitorUrl(w.id)} class="flex justify-between gap-3 hover:underline">
-									<span class="truncate">{w.name}</span>
-									<span class="shrink-0 tabular-nums">{w.n} {L.times}</span>
-								</a>
-							</li>
-						{/each}
-					</ul>
-				{:else}
-					<p class="text-sm">{L.noOutages}</p>
-				{/if}
-			{/if}
-		</section>
-
-		<section class="px-4 py-5 sm:px-6">
-			<h2 class="text-sm text-muted-foreground">{t.memory.host}</h2>
-			{#if host}
-				<a href={resolve('/memory')} class="mt-1 block text-3xl tabular-nums hover:underline">
-					{formatBytes(host.usedBytes)}
-					<span class="text-base text-muted-foreground">
-						{t.memory.of(formatBytes(host.totalBytes))}
-					</span>
-				</a>
-				<div class="my-4 h-2 rounded-xs bg-muted" aria-hidden="true">
-					<div
-						class="h-full rounded-xs bg-primary"
-						style="width: {pct(host.usedBytes, host.totalBytes)}%"
-					></div>
-				</div>
-				<dl class="grid gap-1.5 text-sm">
-					<div class="flex justify-between">
-						<dt class="text-muted-foreground">{t.memory.cache}</dt>
-						<dd class="tabular-nums">{formatBytes(host.cacheBytes)}</dd>
-					</div>
-					<div class="flex justify-between">
-						<dt class="text-muted-foreground">{t.memory.free}</dt>
-						<dd class="tabular-nums">{formatBytes(host.freeBytes)}</dd>
-					</div>
-				</dl>
-			{:else}
-				<p class="mt-2 text-sm">
-					{!memory ? t.memory.loadFailed : memory.sampledAt ? t.memory.noHost : t.memory.waiting}
-				</p>
 			{/if}
 		</section>
 	</div>
 
-	{#if host}
-		<MemoryHistory title={t.memory.chartHost} version={memory?.sampledAt} />
-	{/if}
-
-	<div class="grid grid-cols-1 border-b max-lg:divide-y lg:grid-cols-3 lg:divide-x">
+	<div class="grid grid-cols-1 border-b max-lg:divide-y lg:grid-cols-[3fr_2fr] lg:divide-x">
 		<section class="px-4 py-5 sm:px-6">
-			<h2 class="mb-3 font-medium">{L.attention}</h2>
-			{#if !monitors.loaded}
-				<p class="text-sm text-muted-foreground">{t.home.loading}</p>
-			{:else if troubled.length + heavy.length === 0}
-				<p class="flex items-center gap-2 text-sm">
-					<CircleCheck class="size-4 text-status-up" aria-hidden="true" />{L.allGood}
-				</p>
-			{:else}
-				<ul class="grid gap-2.5 text-sm">
-					{#each troubled as m (m.id)}
-						<li>
-							<a href={monitorUrl(m.id)} class="flex justify-between gap-3 hover:underline">
-								<span class="truncate">{m.name}</span>
-								<span class="shrink-0"><StatusBadge status={m.status} /></span>
-							</a>
-						</li>
-					{/each}
-					{#each heavy as c (c.name)}
-						<li>
-							<a href={resolve('/memory')} class="flex justify-between gap-3 hover:underline">
-								<span class="truncate">{c.name}</span>
-								<span class="inline-flex shrink-0 items-center gap-1 font-medium">
-									{#if nearLimit(c)}
-										<Gauge class="size-4 text-status-down" aria-hidden="true" />{t.memory.nearLimit}
-									{:else}
-										<TrendingUp class="size-4 text-status-pending" aria-hidden="true" />{t.memory
-											.growing}
-									{/if}
-								</span>
-							</a>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		</section>
-
-		<section class="px-4 py-5 sm:px-6">
-			<h2 class="mb-3 font-medium">{L.events}</h2>
+			<h2 class="mb-2 font-medium">{L.events}</h2>
 			{#if recent?.length}
-				<ul class="grid gap-2.5 text-sm">
+				<ul class="text-sm">
 					{#each recent as c (`${c.monitorId} ${c.time}`)}
-						<li>
+						<li class="border-t first:border-t-0">
 							<a
 								href={monitorUrl(c.monitorId)}
-								class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 hover:underline"
-								title={c.message}
+								class="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2.5 hover:bg-accent/50"
 							>
-								<span class="truncate">{c.monitorName}</span>
-								<StatusBadge status={c.status} />
-								<time datetime={c.time} class="text-xs text-muted-foreground tabular-nums">
-									{dayClock.format(new Date(c.time))}
+								<time
+									datetime={c.time}
+									title={dayClock.format(new Date(c.time))}
+									class="w-11 shrink-0 text-[0.8125rem] text-muted-foreground tabular-nums"
+								>
+									{clock.format(new Date(c.time))}
 								</time>
+								<span class="w-[5.5rem] shrink-0 self-center">
+									<StatusBadge status={c.status} />
+								</span>
+								<span class="min-w-0 flex-[1_1_12rem] break-words">
+									<span class="font-medium">{c.monitorName}</span>
+									{#if c.message}<span class="text-muted-foreground">{c.message}</span>{/if}
+								</span>
 							</a>
 						</li>
 					{/each}
@@ -319,29 +404,31 @@
 		</section>
 
 		<section class="px-4 py-5 sm:px-6">
-			<div class="mb-3 flex items-center justify-between gap-3">
+			<div class="mb-2 flex items-center justify-between gap-3">
 				<h2 class="font-medium">{L.top}</h2>
-				<a href={resolve('/memory')} class="text-sm text-muted-foreground hover:underline">
+				<a href={resolve('/memory')} class="text-[0.8125rem] text-primary hover:underline">
 					{L.seeAll}
 				</a>
 			</div>
 			{#if containers.length}
-				<ul class="grid gap-3 text-sm">
+				<ul class="text-sm">
 					{#each containers.slice(0, 6) as c (c.name)}
-						<li class="grid gap-1">
+						<li class="border-t first:border-t-0">
 							<a
 								href={resolve('/containers/[name]', { name: c.name })}
-								class="flex justify-between gap-3 hover:underline"
+								class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-2.5 hover:bg-accent/50"
 							>
-								<span class="truncate">{c.name}</span>
-								<span class="shrink-0 tabular-nums">{formatBytes(c.usedBytes)}</span>
+								<span class="truncate font-mono text-[0.8125rem]">{c.name}</span>
+								<span class="tabular-nums">{formatBytes(c.usedBytes)}</span>
+								<span class="col-span-2 h-1.5 rounded-xs bg-muted" aria-hidden="true">
+									<span
+										class="block h-full rounded-xs {nearLimit(c)
+											? 'bg-status-pending'
+											: 'bg-primary'}"
+										style="width: {pct(c.usedBytes, c.limitBytes ?? containers[0].usedBytes)}%"
+									></span>
+								</span>
 							</a>
-							<div class="h-1 rounded-xs bg-muted" aria-hidden="true">
-								<div
-									class="h-full rounded-xs bg-primary/70"
-									style="width: {pct(c.usedBytes, containers[0].usedBytes)}%"
-								></div>
-							</div>
 						</li>
 					{/each}
 				</ul>

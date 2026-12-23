@@ -20,6 +20,8 @@
 	const Icon = $derived(look[status].icon);
 </script>
 
-<span class="inline-flex items-center gap-1 text-sm font-medium {look[status].cls}">
+<span
+	class="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap {look[status].cls}"
+>
 	<Icon class="size-4" aria-hidden="true" />{t.status[status]}
 </span>
