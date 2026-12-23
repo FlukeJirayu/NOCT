@@ -4,6 +4,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import type { FormErrors } from '#lib/api/errors.js';
+	import { asset } from '$app/paths';
 	import { t } from '#lib/strings.js';
 
 	type Props = {
@@ -52,9 +53,9 @@
 
 <main class="flex min-h-svh flex-col items-center justify-center gap-6 p-4">
 	<!-- brand guide: the stacked logo goes in the middle of the sign-in page -->
-	<img src="/brand/noct-full.svg" alt="Noct" width="140" height="119" class="dark:hidden" />
+	<img src={asset('brand/noct-full.svg')} alt="Noct" width="140" height="119" class="dark:hidden" />
 	<img
-		src="/brand/noct-full-dark.svg"
+		src={asset('brand/noct-full-dark.svg')}
 		alt="Noct"
 		width="140"
 		height="119"

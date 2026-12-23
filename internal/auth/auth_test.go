@@ -157,3 +157,34 @@ func TestSessionRenewal(t *testing.T) {
 		t.Errorf("expired session: err=%v, want ErrNoSession", err)
 	}
 }
+
+// PUBLIC_URL's path is the sub-path Noct is served under: it scopes the cookie, and odd
+// paths are refused because the path is written into the page.
+func TestBasePath(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                           "",
+		"https://x.example":          "",
+		"https://x.example/":         "",
+		"https://x.example/noct":     "/noct",
+		"https://x.example/noct/":    "/noct",
+		"https://x.example/a/b-c_1/": "/a/b-c_1",
+	} {
+		cfg, err := ParseConfig(in, "")
+		if err != nil || cfg.BasePath() != want {
+			t.Errorf("%q: base path %q err %v, want %q", in, cfg.BasePath(), err, want)
+		}
+	}
+	for _, bad := range []string{`https://x.example/a"b`, "https://x.example/a//b", "https://x.example/a?x=1", "https://x.example/a#f", "https://x.example/<s>"} {
+		if _, err := ParseConfig(bad, ""); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+
+	cfg, _ := ParseConfig("https://x.example/noct", "")
+	if c := (&Sessions{Config: cfg}).cookie("v", time.Time{}); c.Path != "/noct/" {
+		t.Errorf("cookie path %q, want /noct/", c.Path)
+	}
+	if c := (&Sessions{}).cookie("v", time.Time{}); c.Path != "/" {
+		t.Errorf("cookie path %q, want /", c.Path)
+	}
+}
