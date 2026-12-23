@@ -9,13 +9,17 @@
 
 Noct is a self-hosted uptime monitor. It is a single Go binary with the web UI embedded,
 and it stores all its state in one SQLite file. It checks HTTP(S), TCP, ICMP ping, DNS,
-push heartbeats from cron jobs, and Docker containers. It shows the results on a live
-dashboard and sends alerts to Discord, Telegram, email or a signed webhook.
+push heartbeats from cron jobs, Docker containers, and the memory use of the host and
+its containers. It shows the results on a live dashboard and sends alerts to Discord,
+Telegram, email or a signed webhook.
+
+> **Language:** the web UI and the alert messages are in Thai only for now. This README
+> and the API are in English.
 
 - **Small footprint:** a 31 MB distroless image that runs as a non-root user, with about
   25 MB RSS at 100 monitors checked every 60 s.
-- **No external services:** no database server, queue or cache. Back up `monitor.db` and
-  you have backed up everything.
+- **No external services:** no database server, queue or cache. All state is in one
+  data directory (see [Backup](#backup)).
 - **API first:** every UI action goes through a documented REST API
   ([`api/openapi.yaml`](api/openapi.yaml)) that scripts can call with an API key.
 
@@ -34,6 +38,14 @@ dashboard and sends alerts to Discord, Telegram, email or a signed webhook.
 - [License](#license)
 
 ## Quick start
+
+No image or binary is published yet, so you build Noct from source. That needs Docker
+and the tools listed under [Development](#development).
+
+```bash
+git clone https://github.com/FlukeJirayu/NOCT.git
+cd NOCT
+```
 
 Build the image, then run it with a named volume for the database:
 
@@ -56,6 +68,25 @@ unless `DATA_DIR` is set.
 `go install github.com/FlukeJirayu/NOCT/cmd/noct@latest` also works, but it builds
 without the web UI and serves only the API. The UI is compiled from `web/` and embedded
 by `make build`.
+
+### Backup
+
+Stop Noct, then copy the whole data directory (`/data` in the container, the `noct-data`
+volume above):
+
+```bash
+docker stop noct
+docker cp noct:/data ./noct-backup
+docker start noct
+```
+
+Do not copy `monitor.db` alone while Noct is running. The database uses SQLite's
+write-ahead log, so recent writes live in `monitor.db-wal` until a checkpoint, and a
+copy of the main file alone can miss them or be inconsistent.
+
+To restore, stop Noct, replace the contents of the data directory with the backup, and
+start the same version that made it. Do not start an older version on a database that
+a newer one has already migrated.
 
 ## Configuration
 
@@ -264,6 +295,8 @@ docker exec noct /noct reset-password admin
   `X-Requested-With` header. Cross-site forms cannot set that header.
 - **Login rate limit.** Failed logins are limited per client IP: a burst of 5, then 1
   every 12 s. A wrong current password on password change counts toward the same limit.
+- **Request limits.** API request bodies may be at most 1 MiB (`413` above that), and a
+  request must arrive in full within 30 s.
 - **Revocation.** Logout, password change and key revocation also close the SSE and log
   streams opened with that credential, not only future requests.
 - **Secrets on disk.** Notification secrets (bot tokens, SMTP passwords, webhook keys)
@@ -355,8 +388,8 @@ PURGE_1M=1 go test -run Million ./internal/purge   # 1M-row purge benchmark
 CI runs `make gen` and fails if that changes or adds a file. It then runs `make lint`,
 `make test` and `make build`. The race detector needs cgo and a C compiler.
 
-Releases for Linux, macOS and Windows (amd64 and arm64), and the multi-arch image, are
-built with GoReleaser (`.goreleaser.yaml`).
+No release has been published yet. `.goreleaser.yaml` is prepared to build Linux, macOS
+and Windows binaries (amd64 and arm64) and a multi-arch image once releases start.
 
 ## License
 
