@@ -12,7 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/auth"
 	"github.com/FlukeJirayu/NOCT/internal/check"
@@ -226,6 +228,52 @@ func TestLoginRateLimit(t *testing.T) {
 		if res.StatusCode != 429 || res.Header.Get("Retry-After") == "" {
 			t.Errorf("after 5 failures = %d Retry-After=%q, want 429", res.StatusCode, res.Header.Get("Retry-After"))
 		}
+	}
+}
+
+// Guesses sent together must not all pass the limit while the first ones are still hashing.
+func TestParallelGuessesAreLimited(t *testing.T) {
+	const wrong = "wrong password"
+	for name, guess := range map[string]func(context.Context, *Server) (any, error){
+		"login": func(ctx context.Context, s *Server) (any, error) {
+			return s.Login(ctx, LoginRequestObject{Body: &LoginJSONRequestBody{Username: "admin", Password: wrong}})
+		},
+		"change password": func(ctx context.Context, s *Server) (any, error) {
+			return s.ChangePassword(ctx, ChangePasswordRequestObject{Body: &ChangePasswordJSONRequestBody{CurrentPassword: wrong, NewPassword: "new password 1"}})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newClient(t, newTestServer(t, "", false))
+			var u User
+			c.do("POST", "/auth/setup", admin, &u)
+			v, _ := testServers.Load(c.srv.URL)
+			ctx := context.WithValue(context.Background(), keyUserID, u.Id)
+
+			const n = 20
+			var wg sync.WaitGroup
+			var checked, limited atomic.Int32
+			start, began := make(chan struct{}), time.Now()
+			for range n {
+				wg.Go(func() {
+					<-start
+					res, err := guess(ctx, v.(*Server))
+					switch res.(type) {
+					case Login401ApplicationProblemPlusJSONResponse, ChangePassword422ApplicationProblemPlusJSONResponse:
+						checked.Add(1)
+					case Login429ApplicationProblemPlusJSONResponse, ChangePassword429ApplicationProblemPlusJSONResponse:
+						limited.Add(1)
+					default:
+						t.Errorf("guess = %T, %v", res, err)
+					}
+				})
+			}
+			close(start)
+			wg.Wait()
+			// 5 at once, plus one per 12s in case the machine is very slow.
+			if limit := 5 + int32(time.Since(began)/(12*time.Second)); checked.Load() > limit || checked.Load()+limited.Load() != n {
+				t.Errorf("%d guesses checked and %d refused of %d, want at most %d checked", checked.Load(), limited.Load(), n, limit)
+			}
+		})
 	}
 }
 
