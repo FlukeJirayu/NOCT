@@ -287,11 +287,15 @@ default alert channels.
   recorded, not monitored.
 - **One-off jobs.** A container gets a monitor only after it has been running for 10
   minutes without a restart, so CI jobs and `docker run --rm` jobs are skipped.
-- **Containers that are gone.** When a container has not existed for 10 minutes, Noct
-  deletes its auto-created monitor and the monitor's history. A group loses only the
-  containers that Noct added, and a group that Noct started is deleted when none are left.
-  A container that is stopped but still exists stays down. If Docker cannot be reached,
-  nothing is deleted.
+- **Containers that are gone.** When a container no longer exists, Noct waits, then deletes
+  its auto-created monitor and the monitor's history. The wait is 10 minutes for a monitor
+  up to 1 hour old, which cleans up after short jobs, and 24 hours for an older one, so a
+  service you take down for maintenance keeps its history. The monitor is down while Noct
+  waits. A group loses only the containers that Noct added, and a group that Noct started
+  is deleted when none are left; the wait depends on the age of the group's monitor. A
+  container that is stopped but still exists stays down. If the container comes back, Docker
+  cannot be reached, or Noct restarts, the wait starts over, so a monitor may stay longer
+  but is never deleted early.
 - **Your monitors stay.** Noct never deletes a monitor that you created, or takes out a
   container that you chose. Saving any edit to a monitor makes it and all its containers
   yours, so Noct no longer cleans it up. Pausing it does not.
