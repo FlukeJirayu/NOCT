@@ -31,15 +31,8 @@ func TestCertAlertFromConfig(t *testing.T) {
 		log := slog.New(slog.NewTextHandler(io.Discard, nil))
 		w := stats.NewWriter(st, log, nil)
 		go w.Run()
-		probed := make(chan struct{}, 1)
 		fake := func(context.Context, check.Config, time.Duration) check.Result {
 			ms := 5
-			defer func() {
-				select {
-				case probed <- struct{}{}:
-				default:
-				}
-			}()
 			return check.Result{OK: true, ResponseMs: &ms, Cert: &check.Cert{ExpiresAt: time.Now().Add(5 * 24 * time.Hour), Fingerprint: "aa"}}
 		}
 		r := New(ctx, st, w, fake, log)
@@ -55,10 +48,17 @@ func TestCertAlertFromConfig(t *testing.T) {
 		if err := r.Added(row); err != nil {
 			t.Fatal(err)
 		}
-		<-probed
-		time.Sleep(50 * time.Millisecond) // let record hand the beat to the writer
-		if err := w.Sync(); err != nil {
-			t.Fatal(err)
+		// The beat and its cert alert commit in one transaction, so once the beat is there
+		// the alert is too, or never comes.
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			if err := w.Sync(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.New(st.R).LatestHeartbeat(ctx, row.ID); err == nil {
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatalf("no heartbeat: %v", err)
+			}
 		}
 		var got int
 		_ = st.R.QueryRowContext(ctx, "SELECT count(*) FROM notify_jobs WHERE payload LIKE '%cert.expiring%'").Scan(&got)

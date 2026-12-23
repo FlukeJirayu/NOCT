@@ -87,8 +87,13 @@ func TestNotificationLifecycle(t *testing.T) {
 	if res := c.do("POST", "/notifications/"+id+"/test", nil, nil); res.StatusCode != 204 {
 		t.Fatalf("test = %d", res.StatusCode)
 	}
-	if body := <-discord.bodies; !strings.Contains(body, "ทีม 2") || !strings.Contains(body, `"allowed_mentions":{"parse":[]}`) {
-		t.Errorf("test message = %s", body)
+	select {
+	case body := <-discord.bodies:
+		if !strings.Contains(body, "ทีม 2") || !strings.Contains(body, `"allowed_mentions":{"parse":[]}`) {
+			t.Errorf("test message = %s", body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no test message")
 	}
 
 	resetDiscord(401, `{"message": "Invalid Webhook Token", "code": 50027}`)

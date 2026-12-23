@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/monitor"
@@ -86,12 +87,37 @@ func TestRetentionAndDeleted(t *testing.T) {
 }
 
 // Purging a deleted monitor with 1 million heartbeats does not hold up the
-// heartbeat writer of the monitors still running.
+// heartbeat writer of the monitors still running. It measures real time, so it needs a quiet
+// machine: PURGE_1M=1 go test -run Million ./internal/purge
 func TestPurgeMillionDoesNotBlockWriter(t *testing.T) {
-	rows := 20_000 // default suite: same path, quick
-	if os.Getenv("PURGE_1M") != "" {
-		rows = 1_000_000 // PURGE_1M=1 go test -run Million ./internal/purge
+	if os.Getenv("PURGE_1M") == "" {
+		t.Skip("set PURGE_1M=1 to measure latency; TestPurgeLetsWriterIn covers the default suite")
 	}
+	maxBatch, maxWrite, _ := purgeWhileWriting(t, 1_000_000)
+	if maxBatch > 100*time.Millisecond || maxWrite > 250*time.Millisecond {
+		t.Errorf("longest batch %v, longest beat commit %v; want under 100ms and 250ms", maxBatch, maxWrite)
+	}
+}
+
+// The purge lets the writer in between small batches. On the fake clock SQL takes no time and
+// only pauses do, so the result does not depend on how fast the machine is.
+func TestPurgeLetsWriterIn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const rows = 20_000
+		_, maxWrite, beats := purgeWhileWriting(t, rows)
+		if maxWrite != 0 {
+			t.Errorf("a beat waited %v: the purge held the write connection during a pause", maxWrite)
+		}
+		if beats < rows/2000 {
+			t.Errorf("%d beats committed while purging %d rows, want at least one per 2000", beats, rows)
+		}
+	})
+}
+
+// purgeWhileWriting purges a deleted monitor's rows while a live monitor writes a beat every
+// 20ms. It returns the longest delete batch, the longest beat commit and the beats committed.
+func purgeWhileWriting(t *testing.T, rows int) (maxBatch, maxWrite time.Duration, beats int) {
+	t.Helper()
 	ctx := context.Background()
 	st, create := setup(t)
 	gone, live := create("gone"), create("live")
@@ -134,21 +160,19 @@ func TestPurgeMillionDoesNotBlockWriter(t *testing.T) {
 	n, err := j.Pass(ctx)
 	took := time.Since(t0)
 	close(stop)
-	maxWrite := <-worst
+	maxWrite = <-worst
 	if err != nil || n != int64(rows) {
 		t.Fatalf("pass = %d rows, %v", n, err)
 	}
 	t.Logf("purged %d rows in %v, longest batch %v, longest beat commit %v", n, took.Round(time.Millisecond), j.MaxBatch, maxWrite)
-	if j.MaxBatch > 100*time.Millisecond || maxWrite > 250*time.Millisecond {
-		t.Errorf("longest batch %v, longest beat commit %v; want under 100ms and 250ms", j.MaxBatch, maxWrite)
-	}
-	if got := count(t, st, "heartbeats_raw", live); got == 0 {
+	if beats = count(t, st, "heartbeats_raw", live); beats == 0 {
 		t.Error("live monitor beats were not written during the purge")
 	}
 	var free int
 	if err := st.R.QueryRow("PRAGMA freelist_count").Scan(&free); err != nil || free > vacuumPages {
 		t.Errorf("freelist_count after purge = %d (%v), want freed pages returned", free, err)
 	}
+	return j.MaxBatch, maxWrite, beats
 }
 
 func TestMemoryRetention(t *testing.T) {

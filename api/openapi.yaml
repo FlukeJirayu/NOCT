@@ -17,8 +17,8 @@ info:
 
     Not described here: `GET /metrics` (Prometheus, API key only) lives outside `/api/v1`.
   license:
-    name: MIT
-    identifier: MIT
+    name: Apache-2.0
+    identifier: Apache-2.0
 servers:
   - url: /api/v1
 security:

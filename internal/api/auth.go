@@ -13,9 +13,20 @@ import (
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
-var errSetupDone = errors.New("setup already done")
+var (
+	errSetupDone = errors.New("setup already done")
+	setupDone    = Setup409ApplicationProblemPlusJSONResponse{Title: "Setup already done", Status: http.StatusConflict}
+)
 
 func (s *Server) Setup(ctx context.Context, req SetupRequestObject) (SetupResponseObject, error) {
+	// This endpoint is public, so refuse before the costly hash. The transaction checks again.
+	n, err := store.New(s.Store.R).CountUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if n > 0 {
+		return setupDone, nil
+	}
 	hash, err := auth.HashPassword(req.Body.Password)
 	if err != nil {
 		return nil, err
@@ -38,7 +49,7 @@ func (s *Server) Setup(ctx context.Context, req SetupRequestObject) (SetupRespon
 		return err
 	})
 	if errors.Is(err, errSetupDone) {
-		return Setup409ApplicationProblemPlusJSONResponse{Title: "Setup already done", Status: http.StatusConflict}, nil
+		return setupDone, nil
 	}
 	if err != nil {
 		return nil, err
