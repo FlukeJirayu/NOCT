@@ -43,6 +43,9 @@ func TestUndefinedMethodsAreRefused(t *testing.T) {
 	if checked == 0 {
 		t.Fatal("no undefined methods checked")
 	}
+	if res := anon.do("HEAD", "/monitors", nil, nil); res.StatusCode != 405 {
+		t.Errorf("HEAD on a GET path = %d, want 405", res.StatusCode)
+	}
 	if res := anon.do("GET", "/nope", nil, nil); res.StatusCode != 404 {
 		t.Errorf("unknown path = %d, want 404", res.StatusCode)
 	}
