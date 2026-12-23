@@ -62,7 +62,8 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 		if err != nil {
 			// Refuse here instead of passing the request on: the mux's "GET /x" patterns
 			// also match HEAD, which would reach handlers without authentication.
-			if errors.Is(err, routers.ErrMethodNotAllowed) {
+			// The router returns a fresh RouteError each time, so compare the reason.
+			if err.Error() == routers.ErrMethodNotAllowed.Error() {
 				writeProblem(w, http.StatusMethodNotAllowed, "Method not allowed", "")
 			} else {
 				writeProblem(w, http.StatusNotFound, "Not found", "")
