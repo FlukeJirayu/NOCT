@@ -1,5 +1,5 @@
 import { invalidateAll } from '$app/navigation';
-import { api } from '#lib/api/client.js';
+import { api, apiBase } from '#lib/api/client.js';
 import type { components } from '#lib/api/schema.js';
 
 type Summary = components['schemas']['MonitorSummary'];
@@ -66,7 +66,7 @@ class MonitorStore {
 	}
 
 	#connect() {
-		const es = new EventSource('/api/v1/events');
+		const es = new EventSource(`${apiBase}/events`);
 		this.#source = es;
 		es.onopen = () => {
 			this.connected = true;

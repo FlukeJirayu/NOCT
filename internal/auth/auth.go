@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -36,12 +37,18 @@ type Config struct {
 	TrustedProxies []netip.Prefix
 }
 
+var basePathRE = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)*$`)
+
 func ParseConfig(publicURL, trustedProxies string) (Config, error) {
 	var c Config
 	if publicURL != "" {
 		u, err := url.Parse(publicURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return c, fmt.Errorf("PUBLIC_URL must be an http(s) URL, got %q", publicURL)
+		}
+		// The path ends up in the page's HTML and in the cookie, so keep it to plain segments.
+		if u.RawQuery != "" || u.Fragment != "" || !basePathRE.MatchString(strings.TrimRight(u.Path, "/")) {
+			return c, fmt.Errorf("PUBLIC_URL may only have a plain path such as /noct, got %q", publicURL)
 		}
 		c.PublicURL = u
 	}
@@ -60,6 +67,15 @@ func ParseConfig(publicURL, trustedProxies string) (Config, error) {
 		c.TrustedProxies = append(c.TrustedProxies, p.Masked())
 	}
 	return c, nil
+}
+
+// BasePath is the path of PUBLIC_URL without a trailing slash: "/noct" when Noct is served
+// under a sub-path of a shared host, "" at the root.
+func (c Config) BasePath() string {
+	if c.PublicURL == nil {
+		return ""
+	}
+	return strings.TrimRight(c.PublicURL.Path, "/")
 }
 
 // Secure reports whether cookies get the Secure flag. Without an https PUBLIC_URL the
@@ -179,7 +195,8 @@ func (s *Sessions) Cleanup(ctx context.Context) {
 }
 
 func (s *Sessions) cookie(value string, exp time.Time) *http.Cookie {
-	c := &http.Cookie{Name: CookieName, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.Config.Secure()}
+	// Under a sub-path the cookie must not reach the other sites on the same host.
+	c := &http.Cookie{Name: CookieName, Value: value, Path: s.Config.BasePath() + "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.Config.Secure()}
 	if !exp.IsZero() {
 		c.Expires = exp
 		c.MaxAge = int(time.Until(exp).Seconds())

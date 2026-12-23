@@ -5,6 +5,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
+	import { apiBase } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
 	import { t } from '#lib/strings.js';
 
@@ -111,7 +112,7 @@
 		lastAt = {};
 		status = 'connecting';
 		const query = list.map((n) => `name=${encodeURIComponent(n)}&`).join('');
-		const es = new EventSource(`/api/v1/containers/logs?${query}tail=${tail}`);
+		const es = new EventSource(`${apiBase}/containers/logs?${query}tail=${tail}`);
 		source = es;
 		es.onopen = () => (status = 'live');
 		es.addEventListener('line', (e) => {

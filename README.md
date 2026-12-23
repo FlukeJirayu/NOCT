@@ -101,7 +101,7 @@ All configuration is through environment variables. There is no config file.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PUBLIC_URL` | unset | The URL users open, e.g. `https://status.example.com`. Used to build push URLs. When it is `https`, it also sets the `Secure` cookie flag. Set it behind a reverse proxy. |
+| `PUBLIC_URL` | unset | The URL users open, e.g. `https://status.example.com`. Used to build push URLs. When it is `https`, it also sets the `Secure` cookie flag. Set it behind a reverse proxy. It may have a path, e.g. `https://example.com/noct`: see [Serving under a sub-path](#serving-under-a-sub-path). |
 | `TRUSTED_PROXIES` | unset | Comma-separated IPs or CIDRs of proxies whose `X-Forwarded-For` header is trusted. The login rate limit uses that header. |
 | `TZ` | `Asia/Bangkok` | Time zone for times in alert messages. |
 | `ADDR` | `:8080` | Listen address. |
@@ -111,6 +111,22 @@ All configuration is through environment variables. There is no config file.
 
 Noct refuses to start if a value is invalid, for example a malformed `PUBLIC_URL` or
 `DOCKER_AUTO_MONITOR=true` without `DOCKER_HOST`.
+
+### Serving under a sub-path
+
+To serve Noct at `https://example.com/noct`, set `PUBLIC_URL` to that URL and point the
+reverse proxy's `/noct` at Noct. The proxy may strip the prefix or pass it through; Noct
+accepts both. For Apache:
+
+```apache
+ProxyPass        /noct http://127.0.0.1:8080
+ProxyPassReverse /noct http://127.0.0.1:8080
+```
+
+The session cookie is then limited to `/noct/`, so the browser does not send it to other
+sites on the host. That is the only isolation a shared host gives: a page from another
+site on the same host can still call Noct's API as a logged-in admin who opens it. Use a
+host name of its own for Noct unless you trust everything else served from that host.
 
 ## Monitor types
 

@@ -2,16 +2,38 @@
 package webui
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
+	"time"
 )
 
 // Handler serves files from fsys, and index.html for any other path without a file
 // extension so client-side routes (/monitors/3) load the app. Hashed assets under
 // _app/immutable are cached for a year; everything else is revalidated.
-func Handler(fsys fs.FS) http.Handler {
+//
+// base is the sub-path the app is reached under ("/noct"), or "" at the root. The build
+// assumes the root, so index.html is rewritten to load its scripts from base and to tell
+// the app its base path; everything else in the build uses relative paths.
+func Handler(fsys fs.FS, base string) (http.Handler, error) {
+	index, err := fs.ReadFile(fsys, "index.html")
+	if err != nil {
+		return nil, err
+	}
+	if base != "" {
+		const kitBase, appPath = `base: ""`, `"/_app/`
+		if !bytes.Contains(index, []byte(kitBase)) || !bytes.Contains(index, []byte(appPath)) {
+			return nil, errors.New("index.html does not have the expected base path markers; the web build changed")
+		}
+		quoted, _ := json.Marshal(base) // a JS string literal
+		index = bytes.ReplaceAll(index, []byte(kitBase), []byte("base: "+string(quoted)))
+		index = bytes.ReplaceAll(index, []byte(appPath), []byte(`"`+base+`/_app/`))
+	}
 	files := http.FileServerFS(fsys)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -35,9 +57,14 @@ func Handler(fsys fs.FS) http.Handler {
 			h.Set("Cache-Control", "no-cache")
 		}
 		if p == "index.html" {
-			http.ServeFileFS(w, r, fsys, "index.html")
+			if slices.Contains(strings.Split(r.URL.Path, "/"), "..") { // as http.ServeFile does
+				http.Error(w, "invalid URL path", http.StatusBadRequest)
+				return
+			}
+			h.Set("Content-Type", "text/html; charset=utf-8")
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(index))
 			return
 		}
 		files.ServeHTTP(w, r)
-	})
+	}), nil
 }

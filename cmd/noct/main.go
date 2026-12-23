@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // TZ works without system zoneinfo (distroless image)
@@ -135,15 +136,21 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/api/v1/", apiHandler)
 	mux.Handle("/metrics", server.Metrics())
+	base := cfg.BasePath()
 	if ui := web.FS(); ui != nil {
-		mux.Handle("/", webui.Handler(ui))
+		h, err := webui.Handler(ui, base)
+		if err != nil {
+			log.Error("web UI", "err", err)
+			os.Exit(1)
+		}
+		mux.Handle("/", h)
 	} else {
 		log.Info("web UI not embedded (build with -tags embed); serving the API only")
 	}
 
 	// No WriteTimeout: it would cut the /events and /containers/logs streams. ReadTimeout does
 	// not, because net/http clears the read deadline once the request has been read.
-	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+	srv := &http.Server{Addr: *addr, Handler: underBasePath(base, mux), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	srv.RegisterOnShutdown(hub.Close) // SSE streams would otherwise hold Shutdown open
 
 	go func() {
@@ -172,4 +179,23 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// underBasePath lets next serve requests whose path still carries base, for reverse proxies
+// that pass the sub-path through. Proxies that strip it reach next directly.
+func underBasePath(base string, next http.Handler) http.Handler {
+	if base == "" {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == base {
+			http.Redirect(w, r, base+"/", http.StatusPermanentRedirect)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, base+"/") {
+			http.StripPrefix(base, next).ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
