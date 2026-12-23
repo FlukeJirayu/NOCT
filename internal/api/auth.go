@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/FlukeJirayu/NOCT/internal/auth"
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
@@ -18,6 +20,9 @@ var errSetupDone = errors.New("setup already done")
 func (s *Server) Setup(ctx context.Context, req SetupRequestObject) (SetupResponseObject, error) {
 	hash, err := auth.HashPassword(req.Body.Password)
 	if err != nil {
+		if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+			return Setup422ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse(passwordTooLong("password"))}, nil
+		}
 		return nil, err
 	}
 	var user store.User
@@ -118,6 +123,9 @@ func (s *Server) ChangePassword(ctx context.Context, req ChangePasswordRequestOb
 		return ChangePassword422ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse(validation([]fieldError{{Field: "currentPassword", Message: "incorrect password"}}))}, nil
 	}
 	hash, err := auth.HashPassword(req.Body.NewPassword)
+	if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+		return ChangePassword422ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse(passwordTooLong("newPassword"))}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +149,10 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 		return nil, err
 	}
 	return GetMe200JSONResponse(toUser(u)), nil
+}
+
+func passwordTooLong(field string) Problem {
+	return validation([]fieldError{{Field: field, Message: "must be at most 72 bytes"}})
 }
 
 func toUser(u store.User) User {

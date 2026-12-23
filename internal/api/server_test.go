@@ -277,6 +277,41 @@ func TestParallelGuessesAreLimited(t *testing.T) {
 	}
 }
 
+// bcrypt reads at most 72 bytes, which the 128 characters allowed by the spec can exceed.
+func TestPasswordOver72Bytes(t *testing.T) {
+	c := newClient(t, newTestServer(t, "", false))
+	login := func(pw string) int {
+		return c.do("POST", "/auth/login", map[string]string{"username": "admin", "password": pw}, nil).StatusCode
+	}
+	thai := strings.Repeat("ก", 25) // 75 bytes
+	longest := strings.Repeat("a", 72)
+
+	var p Problem
+	res := c.do("POST", "/auth/setup", map[string]string{"username": "admin", "password": thai}, &p)
+	if res.StatusCode != 422 || p.Errors == nil || len(*p.Errors) != 1 || (*p.Errors)[0].Field != "password" {
+		t.Errorf("setup = %d %+v, want 422 on password", res.StatusCode, p)
+	}
+	if res := c.do("POST", "/auth/setup", map[string]string{"username": "admin", "password": longest}, nil); res.StatusCode != 201 {
+		t.Fatalf("setup with 72 bytes = %d, want 201", res.StatusCode)
+	}
+
+	p = Problem{}
+	res = c.do("PUT", "/auth/password", map[string]string{"currentPassword": longest, "newPassword": thai}, &p)
+	if res.StatusCode != 422 || p.Errors == nil || len(*p.Errors) != 1 || (*p.Errors)[0].Field != "newPassword" {
+		t.Errorf("change = %d %+v, want 422 on newPassword", res.StatusCode, p)
+	}
+
+	if got := login(longest + "b"); got != 401 {
+		t.Errorf("login with the password plus one more byte = %d, want 401", got)
+	}
+	if got := login(thai); got != 401 {
+		t.Errorf("login with an over-long password = %d, want 401", got)
+	}
+	if got := login(longest); got != 200 {
+		t.Errorf("login with the 72-byte password = %d, want 200", got)
+	}
+}
+
 func TestRequestGuards(t *testing.T) {
 	srv := newTestServer(t, "", false)
 	c := newClient(t, srv)
