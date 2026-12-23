@@ -57,9 +57,6 @@ export const t = {
 		warn: 'เตือน',
 		// "ล่มมา 12 นาที ตั้งแต่ 14:20"; the status word comes from t.status.
 		since: (status: string, length: string, at: string) => `${status}มา ${length} ตั้งแต่ ${at}`,
-		minutes: (n: number) => `${n} นาที`,
-		hours: (n: number) => `${n} ชม.`,
-		days: (n: number) => `${n} วัน`,
 		noReason: 'ไม่มีข้อความจากการเช็ค',
 		container: (project: string) => (project ? `container · โปรเจกต์ ${project}` : 'container'),
 		nearLimit: (used: string, pct: number, limit: string) =>
@@ -75,6 +72,20 @@ export const t = {
 		top: 'Container ที่ใช้ RAM มากสุด',
 		seeAll: 'ดูทั้งหมด'
 	},
+	typeShort: {
+		http: 'HTTP',
+		tcp: 'TCP',
+		ping: 'Ping',
+		dns: 'DNS',
+		push: 'Push',
+		docker: 'Docker',
+		memory: 'RAM'
+	},
+	span: {
+		minutes: (n: number) => `${n} นาที`,
+		hours: (n: number) => `${n} ชม.`,
+		days: (n: number) => `${n} วัน`
+	},
 	bar: {
 		empty: 'ยังไม่มีผลการเช็ค',
 		summary: (n: number, parts: string) => `ผล ${n} ครั้งล่าสุด: ${parts}`
@@ -88,7 +99,11 @@ export const t = {
 		clearFilters: 'ล้างตัวกรอง',
 		addFirst: 'เพิ่ม monitor แรก',
 		emptyHint: 'ยังไม่มี monitor เริ่มจากเว็บหรือ API ที่อยากเฝ้าดู',
-		actionsFor: (name: string) => `จัดการ ${name}`,
+		actionsFor: (name: string) => `เพิ่มเติมสำหรับ ${name}: พักไว้ แก้ไข ลบ`,
+		subtitle: (n: number) => `${n} ตัว · เรียงตัวที่มีปัญหาไว้บนสุด`,
+		forSpan: (status: string, length: string) => `${status}มา ${length}`,
+		in24h: 'ใน 24 ชม.',
+		last: (ms: string) => `ล่าสุด: ${ms}`,
 		summary: (shown: number, total: number) =>
 			shown === total ? `${total} รายการ` : `${shown} จาก ${total} รายการ`
 	},
@@ -106,7 +121,7 @@ export const t = {
 		save: 'บันทึก',
 		cancel: 'ยกเลิก',
 		edit: 'แก้ไข',
-		pause: 'หยุดชั่วคราว',
+		pause: 'พักไว้',
 		resume: 'เช็คต่อ',
 		delete: 'ลบ',
 		uptime24h: 'uptime 24 ชม.',
@@ -204,7 +219,23 @@ export const t = {
 		chartTitle: 'Response time (ms)',
 		chartLabel: (n: number, down: number) => `กราฟ response time ${n} จุด มีช่วงที่ล่ม ${down} จุด`,
 		noPoints: 'ยังไม่มีข้อมูลในช่วงนี้',
-		events: 'เหตุการณ์สำคัญ',
+		events: 'ประวัติสถานะ',
+		since: (at: string) => `ตั้งแต่ ${at}`,
+		lastCheck: 'เช็คล่าสุด',
+		never: 'ยังไม่เคยเช็ค',
+		related: 'เกี่ยวข้อง',
+		beats: 'ผลเช็คล่าสุด',
+		beatsLegend: 'แท่งเต็ม = ปกติ แท่งสั้น = ล่ม กรอบ = พักไว้',
+		lasted: 'นาน',
+		settings: 'การตั้งค่า',
+		every: 'เช็คทุก',
+		timeout: 'Timeout',
+		retries: 'เช็คซ้ำก่อนนับว่าล่ม',
+		resend: 'เตือนซ้ำ',
+		seconds: (n: number) => `${n} วินาที`,
+		times: (n: number) => `${n} ครั้ง`,
+		everyChecks: (n: number) => (n ? `ทุก ${n} ครั้งที่เช็ค` : 'ไม่เตือนซ้ำ'),
+		tags: 'Tag',
 		noEvents: 'ยังไม่มีการเปลี่ยนสถานะ',
 		time: 'เวลา',
 		status: 'สถานะ',

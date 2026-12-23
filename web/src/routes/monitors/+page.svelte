@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
 	import { api } from '#lib/api/client.js';
+	import { Causes } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import DeleteMonitorDialog from '#lib/components/delete-monitor-dialog.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
@@ -53,6 +55,19 @@
 					rank[a.status] - rank[b.status] || a.name.localeCompare(b.name, 'th', { numeric: true })
 			);
 	});
+	const causes = new Causes();
+	const troubledKey = $derived(
+		monitors.items
+			.filter((m) => m.status === 'down' || m.status === 'pending')
+			.map((m) => `${m.id}:${m.status}`)
+			.join()
+	);
+	$effect(() => {
+		void troubledKey; // not on every beat
+		return untrack(() =>
+			causes.load(monitors.items.filter((m) => m.status === 'down' || m.status === 'pending'))
+		);
+	});
 	const filtered = $derived(!!(query.trim() || status || tag));
 
 	async function toggle(id: number, paused: boolean) {
@@ -75,7 +90,12 @@
 <svelte:head><title>{t.home.title} · {t.appName}</title></svelte:head>
 
 <main>
-	<PageHeader title={t.home.title}>
+	<PageHeader
+		title={t.home.title}
+		subtitle={monitors.loaded && monitors.items.length
+			? t.dashboard.subtitle(monitors.items.length)
+			: undefined}
+	>
 		{#if monitors.loaded && !monitors.connected}
 			<p role="status" class="text-sm text-muted-foreground">{t.home.reconnecting}</p>
 		{/if}
@@ -167,6 +187,7 @@
 				{#each visible as m (m.id)}
 					<MonitorRow
 						{m}
+						cause={m.status === 'down' || m.status === 'pending' ? causes.byId[m.id] : undefined}
 						ontoggle={() => toggle(m.id, m.status === 'paused')}
 						ondelete={() => {
 							deleting = { id: m.id, name: m.name };

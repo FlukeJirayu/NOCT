@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { DropdownMenu } from 'bits-ui';
+	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import Pause from '@lucide/svelte/icons/pause';
 	import Play from '@lucide/svelte/icons/play';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Trash from '@lucide/svelte/icons/trash-2';
+	import { spanText, type Cause } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import HeartbeatBar from '#lib/components/heartbeat-bar.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
@@ -13,76 +16,109 @@
 
 	type Props = {
 		m: components['schemas']['MonitorSummary'];
+		cause?: Cause; // why and since when, for a monitor that is not up
 		ontoggle: () => void;
 		ondelete: () => void;
 	};
-	let { m, ontoggle, ondelete }: Props = $props();
+	let { m, cause, ontoggle, ondelete }: Props = $props();
 	const paused = $derived(m.status === 'paused');
+	const item =
+		'flex h-10 cursor-default items-center gap-2 rounded-sm px-2.5 text-sm outline-none select-none data-highlighted:bg-accent [&_svg]:size-4';
 </script>
 
-<!-- Down stands out; healthy rows stay quiet. -->
-<li
-	class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6 md:grid-cols-[minmax(0,14rem)_6.5rem_minmax(0,1fr)_7rem_auto]
-		{m.status === 'down' ? 'bg-status-down/10' : ''}
-		{paused ? 'opacity-60' : ''}"
->
-	<div class="min-w-0">
-		<a
-			href={resolve('/monitors/[id]', { id: String(m.id) })}
-			class="block truncate font-medium hover:underline"
-		>
-			{m.name}
-		</a>
-		<p class="truncate text-xs text-muted-foreground">{m.target}</p>
-		{#if m.tags.length}
-			<div class="mt-1 flex flex-wrap gap-1">
-				{#each [...new Set(m.tags)] as tag (tag)}<Badge
-						variant="secondary"
-						class="px-1.5 py-0 text-[11px]"
-					>
-						{tag}
-					</Badge>{/each}
-			</div>
+<!-- The whole row opens the monitor; pause, edit and delete are in the menu. -->
+<li class="flex items-center {m.status === 'down' ? 'bg-status-down/10' : ''}">
+	<a
+		href={resolve('/monitors/[id]', { id: String(m.id) })}
+		class="grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 py-3 pl-4 -outline-offset-2 hover:bg-accent/50 sm:pl-6 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_13rem_8.5rem]
+			{paused ? 'opacity-60' : ''}"
+	>
+		<span class="min-w-0">
+			<span class="block truncate font-semibold">{m.name}</span>
+			<span class="block truncate text-[0.8125rem] text-muted-foreground">
+				{t.typeShort[m.type]} · {m.target}
+			</span>
+			{#if m.tags.length}
+				<span class="mt-1 flex flex-wrap gap-1">
+					{#each [...new Set(m.tags)] as tag (tag)}<Badge
+							variant="secondary"
+							class="px-1.5 py-0 text-[11px]"
+						>
+							{tag}
+						</Badge>{/each}
+				</span>
+			{/if}
+		</span>
+		<span class="min-w-0 justify-self-end text-right lg:justify-self-start lg:text-left">
+			<StatusBadge
+				status={m.status}
+				text={cause ? t.dashboard.forSpan(t.status[m.status], spanText(cause.time)) : undefined}
+			/>
+			{#if cause?.message}
+				<span
+					class="hidden text-[0.8125rem] break-words lg:block {m.status === 'down'
+						? 'text-status-down'
+						: 'text-status-pending'}"
+				>
+					{cause.message}
+				</span>
+			{/if}
+		</span>
+		{#if cause?.message}
+			<span
+				class="col-span-2 text-[0.8125rem] break-words lg:hidden {m.status === 'down'
+					? 'text-status-down'
+					: 'text-status-pending'}"
+			>
+				{cause.message}
+			</span>
 		{/if}
-	</div>
-	<div class="justify-self-end md:justify-self-start"><StatusBadge status={m.status} /></div>
-	<div class="col-span-2 md:col-span-1"><HeartbeatBar beats={m.recent} /></div>
-	<div class="text-sm text-muted-foreground tabular-nums md:text-right">
-		<p>
-			{#if m.uptime24h === null}{t.monitor.noData}{:else}<span class="sr-only">
-					{t.monitor.uptime24h}
-				</span>{m.uptime24h}%{/if}
-		</p>
-		{#if m.lastResponseMs !== null}<p class="text-xs">{t.monitor.ms(m.lastResponseMs)}</p>{/if}
-	</div>
-	<div class="flex justify-end gap-0.5" role="group" aria-label={t.dashboard.actionsFor(m.name)}>
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			onclick={ontoggle}
-			aria-label={paused ? t.monitor.resume : t.monitor.pause}
-			title={paused ? t.monitor.resume : t.monitor.pause}
-		>
-			{#if paused}<Play />{:else}<Pause />{/if}
-		</Button>
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			href={resolve('/monitors/[id]/edit', { id: String(m.id) })}
-			aria-label={t.monitor.edit}
-			title={t.monitor.edit}
-		>
-			<Pencil />
-		</Button>
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			class="text-destructive"
-			onclick={ondelete}
-			aria-label={t.monitor.delete}
-			title={t.monitor.delete}
-		>
-			<Trash />
-		</Button>
-	</div>
+		<span class="col-span-2 lg:col-span-1"><HeartbeatBar beats={m.recent} /></span>
+		<span class="col-span-2 text-[0.8125rem] text-muted-foreground tabular-nums lg:col-span-1">
+			{#if m.uptime24h === null}{t.monitor.noData}{:else}
+				<span class="text-sm text-foreground">{m.uptime24h}%</span>
+				{t.dashboard.in24h}
+			{/if}
+			{#if m.lastResponseMs !== null}
+				<span class="lg:block">{t.dashboard.last(t.monitor.ms(m.lastResponseMs))}</span>
+			{/if}
+		</span>
+	</a>
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger>
+			{#snippet child({ props })}
+				<Button
+					{...props}
+					variant="ghost"
+					size="icon"
+					class="mx-1 size-11 shrink-0 text-muted-foreground sm:mx-3"
+					aria-label={t.dashboard.actionsFor(m.name)}
+				>
+					<Ellipsis />
+				</Button>
+			{/snippet}
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Portal>
+			<DropdownMenu.Content
+				align="end"
+				sideOffset={4}
+				class="z-50 min-w-40 rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none"
+			>
+				<DropdownMenu.Item class={item} onSelect={ontoggle}>
+					{#if paused}<Play />{t.monitor.resume}{:else}<Pause />{t.monitor.pause}{/if}
+				</DropdownMenu.Item>
+				<DropdownMenu.Item class={item}>
+					{#snippet child({ props })}
+						<a {...props} href={resolve('/monitors/[id]/edit', { id: String(m.id) })}>
+							<Pencil />{t.monitor.edit}
+						</a>
+					{/snippet}
+				</DropdownMenu.Item>
+				<DropdownMenu.Separator class="my-1 h-px bg-border" />
+				<DropdownMenu.Item class="{item} text-destructive" onSelect={ondelete}>
+					<Trash />{t.monitor.delete}
+				</DropdownMenu.Item>
+			</DropdownMenu.Content>
+		</DropdownMenu.Portal>
+	</DropdownMenu.Root>
 </li>
