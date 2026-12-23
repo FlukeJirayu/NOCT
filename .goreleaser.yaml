@@ -23,6 +23,7 @@ archives:
       - goos: windows
         formats: [zip]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE, NOTICE, README.md, licenses/*]
 
 checksum:
   name_template: checksums.txt
@@ -33,7 +34,7 @@ dockers_v2:
     images: [noct]
     tags: ["{{ .Version }}"]
     dockerfile: Dockerfile
-    extra_files: [deploy/docker-data]
+    extra_files: [deploy/docker-data, LICENSE, NOTICE, licenses]
     platforms: [linux/amd64, linux/arm64]
 
 changelog:
