@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
-  title: Uptime Monitor API
-  version: 0.3.0
+  title: Noct API
+  version: 0.1.0
   description: |
     Noct HTTP API. The Go server interface and the TypeScript client are generated from
     this file: edit it, then run `make gen`.
@@ -53,7 +53,7 @@ paths:
                 required: [status, version, setupRequired]
                 properties:
                   status: { type: string, enum: [ok] }
-                  version: { type: string, examples: ["0.3.0"] }
+                  version: { type: string, examples: ["0.1.0"] }
                   setupRequired:
                     type: boolean
                     description: true until the first admin is created via POST /auth/setup
