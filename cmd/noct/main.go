@@ -43,6 +43,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "backup" {
+		if err := backup(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "backup:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	addr := flag.String("addr", envOr("ADDR", ":8080"), "listen address (env ADDR)")
 	dataDir := flag.String("data", envOr("DATA_DIR", "data"), "directory for the database (env DATA_DIR)")
 	flag.Parse()

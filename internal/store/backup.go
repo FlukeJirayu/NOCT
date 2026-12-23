@@ -13,6 +13,17 @@ import (
 	"modernc.org/sqlite/vfs"
 )
 
+// Backup writes a consistent copy of the database at path to dest, which must not exist.
+// It works beside a live server and never migrates.
+func Backup(ctx context.Context, path, dest string) error {
+	db, err := open(path, "mode=rw") // rw, not rwc: a wrong path must not create a database
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	defer func() { _ = db.Close() }()
+	return vacuumInto(ctx, db, dest)
+}
+
 func vacuumInto(ctx context.Context, db *sql.DB, dest string) (err error) {
 	// Created here rather than by SQLite: O_EXCL refuses an existing file, and the copy
 	// holds the same plaintext secrets as the database, so it needs mode 0600.

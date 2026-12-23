@@ -79,8 +79,23 @@ by `make build`.
 
 ### Backup
 
-Stop Noct, then copy the whole data directory (`/data` in the container, the `noct-data`
-volume above):
+`noct backup [-data DIR] <file>` writes a consistent copy of the database to a new file.
+Noct can keep running. The command reads `DATA_DIR` like the server does and refuses to
+overwrite an existing file.
+
+```bash
+f=noct-$(date +%Y%m%d-%H%M%S).db
+docker exec noct /noct backup /tmp/$f
+docker cp noct:/tmp/$f .
+```
+
+The copy in `/tmp` stays until the container is recreated. For scheduled backups, mount a
+host directory that uid 65532 can write to, and write the file there instead. A backup
+holds the same secrets as the database (see [Security model](#security-model)); Noct
+creates it with mode `0600`.
+
+You can also stop Noct and copy the whole data directory (`/data` in the container, the
+`noct-data` volume above):
 
 ```bash
 docker stop noct
@@ -425,7 +440,7 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
 
 | Path | Contents |
 |---|---|
-| `cmd/noct` | Entry point and the `reset-password` command |
+| `cmd/noct` | Entry point and the `reset-password` and `backup` commands |
 | `internal/api` | HTTP handlers, auth and CSRF middleware, SSE, container endpoints |
 | `internal/check` | One checker per monitor type |
 | `internal/monitor` | Status state machine |

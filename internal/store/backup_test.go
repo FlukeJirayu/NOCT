@@ -231,3 +231,103 @@ func TestNoBackupWithoutUpgrade(t *testing.T) {
 		}
 	}
 }
+
+func TestBackupWhileWriting(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "m.db")
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if _, err := st.W.Exec("CREATE TABLE a (n INTEGER PRIMARY KEY, pad BLOB); CREATE TABLE b (n INTEGER PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	// Every transaction adds the same n to both tables, so any consistent copy has equal tables without gaps.
+	write := func(n int) error {
+		tx, err := st.W.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.Exec("INSERT INTO a VALUES (?, randomblob(2000))", n); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("INSERT INTO b VALUES (?)", n); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	const before = 2000
+	for n := 1; n <= before; n++ {
+		if err := write(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type result struct {
+		n   int
+		err error
+	}
+	stop, done, started := make(chan struct{}), make(chan result), make(chan struct{})
+	go func() {
+		for n := before + 1; ; n++ {
+			if err := write(n); err != nil {
+				done <- result{n, err}
+				return
+			}
+			if n == before+1 {
+				close(started)
+			}
+			select {
+			case <-stop:
+				done <- result{n, nil}
+				return
+			default:
+			}
+		}
+	}()
+	<-started
+	dest := filepath.Join(dir, "copy.db")
+	backupErr := Backup(ctx, path, dest)
+	close(stop)
+	w := <-done
+	if backupErr != nil || w.err != nil {
+		t.Fatalf("backup: %v, writer: %v", backupErr, w.err)
+	}
+
+	db, err := open(dest, "mode=rw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	var integrity string
+	if err := db.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
+		t.Errorf("integrity_check = %q %v", integrity, err)
+	}
+	var a, b, maxA, maxB int
+	if err := db.QueryRow("SELECT (SELECT count(*) FROM a), (SELECT count(*) FROM b), (SELECT max(n) FROM a), (SELECT max(n) FROM b)").Scan(&a, &b, &maxA, &maxB); err != nil {
+		t.Fatal(err)
+	}
+	if a != b || a != maxA || a != maxB || a <= before {
+		t.Errorf("rows a %d, b %d, max a %d, max b %d; want all equal and over %d", a, b, maxA, maxB, before)
+	}
+	if w.n <= a {
+		t.Errorf("writer reached %d and the copy has %d: nothing was written during the backup", w.n, a)
+	}
+	t.Logf("copy has %d rows, writer reached %d", a, w.n)
+}
+
+func TestBackupDoesNotMigrate(t *testing.T) {
+	dir := t.TempDir()
+	path, dest := filepath.Join(dir, "m.db"), filepath.Join(dir, "copy.db")
+	dbAt(t, path, 7)
+	if err := Backup(context.Background(), path, dest); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{path, dest} {
+		if v, n, ok := inspect(t, p); v != 7 || n != 1 || ok != "ok" {
+			t.Errorf("%s: version %d, monitors %d, integrity %q; want 7, 1, ok", p, v, n, ok)
+		}
+	}
+}
