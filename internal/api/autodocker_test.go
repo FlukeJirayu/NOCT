@@ -264,7 +264,7 @@ func TestAutoMonitorGone(t *testing.T) {
 
 	// Docker unreachable: nothing goes, and the time without answers does not count.
 	f.breakDocker(true)
-	for range 3 {
+	for range 2 { // the monitors stay younger than establishedAge
 		now = now.Add(goneAfter)
 		if err := w.poll(context.Background(), now); err == nil {
 			t.Fatal("poll succeeded with Docker down")
@@ -323,6 +323,53 @@ func TestAutoMonitorGoneGroup(t *testing.T) {
 	poll(0)
 	poll(goneAfter)
 	want("all gone", map[string]string{"my blog": "container blog-web, blog-db"})
+}
+
+// A monitor older than establishedAge outlives a maintenance window; it goes only after
+// goneAfterLong without its container.
+func TestAutoMonitorGoneEstablished(t *testing.T) {
+	in := func(name string) map[string]any {
+		return ctr(name, "running", map[string]string{"com.docker.compose.project": "shop"})
+	}
+	f := &fakeList{}
+	c, w := newWatch(t, f, true)
+	now := start
+	poll := func(after time.Duration) {
+		t.Helper()
+		now = now.Add(after)
+		if err := w.poll(context.Background(), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(step string, want map[string]string) {
+		t.Helper()
+		if got := groups(t, c); !maps.Equal(got, want) {
+			t.Fatalf("%s:\n got %v\nwant %v", step, got, want)
+		}
+	}
+	all := map[string]string{"web": "container web", "shop": "container shop-web, shop-db"}
+	poll(0)
+	f.set(ctr("web", "running", nil), in("shop-web"), in("shop-db"))
+	poll(minUptime)
+	want("created", all)
+	poll(2 * time.Hour)
+
+	f.set(in("shop-web"))
+	poll(0)
+	poll(30 * time.Minute)
+	want("absent 30 minutes", all)
+	poll(90 * time.Minute)
+	want("absent 2 hours", all)
+
+	// Back for one poll: the wait starts over.
+	f.set(ctr("web", "running", nil), in("shop-web"), in("shop-db"))
+	poll(time.Minute)
+	f.set(in("shop-web"))
+	poll(time.Minute)
+	poll(goneAfterLong - time.Second)
+	want("absent just under 24 hours since it came back", all)
+	poll(2 * time.Second)
+	want("absent just over 24 hours", map[string]string{"shop": "container shop-web"})
 }
 
 // A user's edit that lands while the watcher is adding a container to the group survives,

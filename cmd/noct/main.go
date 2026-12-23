@@ -36,9 +36,23 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		if err := healthcheck(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "healthcheck:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "reset-password" {
 		if err := resetPassword(os.Args[2:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "reset-password:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "backup" {
+		if err := backup(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "backup:", err)
 			os.Exit(1)
 		}
 		return
@@ -48,6 +62,7 @@ func main() {
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	slog.SetDefault(log) // store.Open logs its pre-upgrade backup there
 	cfg, err := auth.ParseConfig(os.Getenv("PUBLIC_URL"), os.Getenv("TRUSTED_PROXIES"))
 	if err != nil {
 		log.Error("config", "err", err)
@@ -125,6 +140,7 @@ func main() {
 		log.Error("load monitors", "err", err)
 		os.Exit(1)
 	}
+	go server.WatchHealth(ctx, 30*time.Second)
 	if autoMonitor {
 		go server.WatchContainers(ctx, time.Minute, byProject)
 	}

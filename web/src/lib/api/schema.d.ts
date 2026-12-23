@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Liveness check */
+        /**
+         * Health check
+         * @description Answers from state the server already holds, so it is cheap to call often.
+         */
         get: operations["getHealth"];
         put?: never;
         post?: never;
@@ -1067,7 +1070,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Server is up */
+            /** @description The database accepts writes and checks are running */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1076,11 +1079,20 @@ export interface operations {
                     "application/json": {
                         /** @enum {string} */
                         status: "ok";
-                        /** @example 0.3.0 */
+                        /** @example 0.1.0 */
                         version: string;
                         /** @description true until the first admin is created via POST /auth/setup */
                         setupRequired: boolean;
                     };
+                };
+            };
+            /** @description Noct is not working. `detail` is `database` (writes to the database fail) or `checks` (monitors are due but no check completes). The log has the cause. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
