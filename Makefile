@@ -1,9 +1,10 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
 .PHONY: gen build test lint dev docker
 
-# Regenerate code from api/openapi.yaml. CI fails if this leaves a diff.
+# Regenerate code from api/openapi.yaml. CI fails if this changes or adds a file.
 gen:
 	go tool sqlc generate
 	go tool oapi-codegen -config api/oapi-codegen.yaml api/openapi.yaml
@@ -24,12 +25,12 @@ docker:
 	docker build --platform linux/$(ARCH) -t noct:$(VERSION) -t noct:dev -f Dockerfile dist/docker
 
 test:
-	go test ./...
+	go test -race ./...
 	cd web && pnpm check
 
 lint:
 	go vet ./...
-	golangci-lint run
+	$(GOLANGCI_LINT) run ./...
 	cd web && pnpm lint
 
 # Go API on :8080, Vite on :5173 proxying /api to it. Ctrl-C stops both.
