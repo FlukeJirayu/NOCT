@@ -8,7 +8,7 @@ export type Cause = { message: string | null; time: string };
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-// "12 นาที", "5 ชม.", "3 วัน": how long ago `from` was.
+// "12 min", "5 h", "3 days": how long ago `from` was.
 export function spanText(from: string | number, now = Date.now()): string {
 	const ms = Math.max(0, now - (typeof from === 'number' ? from : Date.parse(from)));
 	if (ms < HOUR) return t.span.minutes(Math.max(1, Math.floor(ms / MINUTE)));

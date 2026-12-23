@@ -9,6 +9,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import AppLogo from '#lib/components/app-logo.svelte';
+	import LanguageToggle from '#lib/components/language-toggle.svelte';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { t } from '#lib/strings.js';
@@ -91,6 +92,7 @@
 		<p class="min-w-0 flex-1 truncate text-sm" title={t.loggedInAs(username)}>
 			<span class="sr-only">{t.loggedInAs('')}</span>{username}
 		</p>
+		<LanguageToggle />
 		<ThemeToggle />
 		<Button variant="ghost" size="icon" onclick={onlogout} aria-label={t.logout} title={t.logout}>
 			<LogOut />

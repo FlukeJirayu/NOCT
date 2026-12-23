@@ -17,7 +17,7 @@
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { monitors } from '#lib/monitors.svelte.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
 	type Point = components['schemas']['HeartbeatPoint'];
@@ -109,13 +109,13 @@
 		nextBefore = d.nextBefore;
 	}
 
-	const fmt = new Intl.DateTimeFormat('th-TH', {
+	const fmt = new Intl.DateTimeFormat(locale, {
 		day: 'numeric',
 		month: 'short',
 		hour: '2-digit',
 		minute: '2-digit'
 	});
-	const clock = new Intl.DateTimeFormat('th-TH', { timeStyle: 'medium' });
+	const clock = new Intl.DateTimeFormat(locale, { timeStyle: 'medium' });
 
 	// The newest change says why and since when the monitor is in its current state.
 	const current = $derived(changes[0]?.status === status ? changes[0] : null);

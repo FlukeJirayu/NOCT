@@ -20,7 +20,7 @@
 		type ContainerMemory,
 		type MemoryRange
 	} from '#lib/memory.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
 	type Point = components['schemas']['MemoryPoint'];
@@ -29,8 +29,8 @@
 	let { data }: PageProps = $props();
 	const L = t.memory;
 	const MINUTE = 60_000;
-	const clock = new Intl.DateTimeFormat('th-TH', { timeStyle: 'short' });
-	const date = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short' });
+	const clock = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
+	const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
 
 	const memory = $derived(data.memory);
 	const host = $derived(memory?.host ?? null);

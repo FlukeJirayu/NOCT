@@ -14,7 +14,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
 	type Status = components['schemas']['MonitorStatus'];
@@ -25,8 +25,8 @@
 	const MINUTE = 60_000;
 	const HOUR = 60 * MINUTE;
 	const MAX_OUTAGES = 1000; // the API's page limit
-	const clock = new Intl.DateTimeFormat('th-TH', { timeStyle: 'short' });
-	const dayClock = new Intl.DateTimeFormat('th-TH', {
+	const clock = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
+	const dayClock = new Intl.DateTimeFormat(locale, {
 		day: 'numeric',
 		month: 'short',
 		hour: '2-digit',
@@ -48,7 +48,7 @@
 	const troubled = $derived(
 		monitors.items
 			.filter((m) => m.status === 'down' || m.status === 'pending')
-			.toSorted((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name, 'th'))
+			.toSorted((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name, locale))
 	);
 
 	let recent = $state<Change[] | null>(null);
@@ -108,7 +108,7 @@
 	const lastChecked = $derived(
 		monitors.items.reduce((max, m) => Math.max(max, Date.parse(m.lastCheckedAt ?? '') || 0), 0)
 	);
-	const seconds = new Intl.DateTimeFormat('th-TH', { timeStyle: 'medium' });
+	const seconds = new Intl.DateTimeFormat(locale, { timeStyle: 'medium' });
 
 	const memory = $derived(data.memory);
 	const host = $derived(memory?.host ?? null);

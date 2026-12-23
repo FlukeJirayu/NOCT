@@ -12,14 +12,14 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
 	type ApiKey = components['schemas']['ApiKey'];
 	let { data }: PageProps = $props();
 	const L = t.settings;
-	const fmt = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
-	const day = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium' });
+	const fmt = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+	const day = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
 
 	// ---- password ----
 	let current = $state('');

@@ -178,7 +178,7 @@
 						{L.typeLocked}
 					</p>{/if}
 			</div>
-			{@render field('name', L.name, { placeholder: `${L.types[f.type]} ทีม` })}
+			{@render field('name', L.name, { placeholder: L.namePlaceholder(L.types[f.type]) })}
 
 			{#if f.type === 'discord'}
 				{@render field('webhookUrl', L.webhookUrl, {

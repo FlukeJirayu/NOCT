@@ -7,7 +7,7 @@
 	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
 	import { apiBase } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 
 	type Line = components['schemas']['ContainerLogLine'] & { id: number; at: string };
 	// The logs of all names, merged by time. With several, each line shows its container
@@ -46,13 +46,13 @@
 	let source: EventSource | null = null;
 	let nextId = 0;
 
-	const time = new Intl.DateTimeFormat('th-TH', {
+	const time = new Intl.DateTimeFormat(locale, {
 		hour: '2-digit',
 		minute: '2-digit',
 		second: '2-digit',
 		hour12: false
 	});
-	const dayTime = new Intl.DateTimeFormat('th-TH', {
+	const dayTime = new Intl.DateTimeFormat(locale, {
 		day: 'numeric',
 		month: 'short',
 		hour: '2-digit',

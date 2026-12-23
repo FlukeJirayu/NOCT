@@ -14,7 +14,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { monitors } from '#lib/monitors.svelte.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 
 	type Status = components['schemas']['MonitorStatus'];
 
@@ -52,7 +52,7 @@
 			)
 			.toSorted(
 				(a, b) =>
-					rank[a.status] - rank[b.status] || a.name.localeCompare(b.name, 'th', { numeric: true })
+					rank[a.status] - rank[b.status] || a.name.localeCompare(b.name, locale, { numeric: true })
 			);
 	});
 	const causes = new Causes();

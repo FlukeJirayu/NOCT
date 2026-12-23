@@ -13,7 +13,8 @@ push heartbeats from cron jobs, Docker containers, and the memory use of the hos
 its containers. It shows the results on a live dashboard and sends alerts to Discord,
 Telegram, email or a signed webhook.
 
-> **Language:** the web UI and the alert messages are in Thai only for now. This README
+> **Language:** the web UI is in Thai and English. It follows the browser's language until
+> you pick one with the TH/EN button. Alert messages are in Thai only for now. This README
 > and the API are in English.
 
 - **Small footprint:** a 31 MB distroless image that runs as a non-root user, with about

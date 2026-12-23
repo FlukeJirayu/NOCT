@@ -12,7 +12,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
 	type Notification = components['schemas']['Notification'];
@@ -26,7 +26,7 @@
 	// Result of the last test send per channel.
 	let tests = $state<Record<number, { busy?: boolean; ok?: boolean; detail?: string }>>({});
 
-	const fmt = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
+	const fmt = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 	const refresh = () => invalidate('app:notifications');
 
 	async function test(n: Notification) {

@@ -9,6 +9,10 @@
 			const t = localStorage.getItem('theme');
 			if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
 				document.documentElement.classList.add('dark');
+			// The language: 'lang' in localStorage, else the browser's. strings.ts reads it from <html>.
+			const l = localStorage.getItem('lang');
+			document.documentElement.lang =
+				l === 'th' || l === 'en' ? l : navigator.language.startsWith('th') ? 'th' : 'en';
 		</script>
 		%sveltekit.head%
 	</head>

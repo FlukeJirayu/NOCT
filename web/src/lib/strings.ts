@@ -1,6 +1,9 @@
-// All UI text in one place.
-export const t = {
+// All UI text in one place, in Thai and English.
+const th = {
 	appName: 'Noct',
+	close: 'ปิด',
+	theme: { light: 'ใช้ธีมสว่าง', dark: 'ใช้ธีมมืด' },
+	language: { code: 'TH', change: 'TH: ใช้ภาษาไทยอยู่ เปลี่ยนเป็นภาษาอังกฤษ' },
 	username: 'ชื่อผู้ใช้',
 	password: 'รหัสผ่าน',
 	confirmPassword: 'ยืนยันรหัสผ่าน',
@@ -252,6 +255,7 @@ export const t = {
 		empty:
 			'ยังไม่มีช่องทางแจ้งเตือน เพิ่ม Discord, Telegram, Email หรือ Webhook เพื่อรับข้อความเมื่อ monitor ล่มหรือกลับมา',
 		name: 'ชื่อ',
+		namePlaceholder: (type: string) => `${type} ทีม`,
 		type: 'ช่องทาง',
 		webhookUrl: 'Discord webhook URL',
 		webhookHint: 'Discord: ตั้งค่า channel → Integrations → Webhooks → New Webhook → Copy Webhook URL',
@@ -441,3 +445,476 @@ export const t = {
 		unknown: 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง'
 	}
 };
+
+// typeof th: a key missing here, or one Thai does not have, is a type error.
+const en: typeof th = {
+	appName: 'Noct',
+	close: 'Close',
+	theme: { light: 'Use light theme', dark: 'Use dark theme' },
+	language: { code: 'EN', change: 'EN: language is English. Change to Thai' },
+	username: 'Username',
+	password: 'Password',
+	confirmPassword: 'Confirm password',
+	logout: 'Log out',
+	nav: {
+		overview: 'Overview',
+		monitors: 'Monitors',
+		containers: 'Containers',
+		memory: 'Memory',
+		notifications: 'Notifications',
+		settings: 'Settings',
+		main: 'Main menu',
+		open: 'Open menu',
+		watch: 'Watch',
+		system: 'System'
+	},
+	loggedInAs: (name: string) => `Logged in as ${name}`,
+	setup: {
+		title: 'Create the admin account',
+		description: 'Choose a username and password for the first admin. You do this only once.',
+		submit: 'Create account',
+		token: 'Setup token',
+		tokenHint: 'In the server log, on the line with setup_token. For example: docker logs noct'
+	},
+	login: {
+		title: 'Log in',
+		description: 'Enter your username and password',
+		submit: 'Log in'
+	},
+	home: {
+		empty: 'No monitors yet',
+		title: 'All monitors',
+		loading: 'Loading…',
+		reconnecting: 'Live updates lost. Reconnecting…'
+	},
+	overview: {
+		title: 'Overview',
+		live: 'Live',
+		lastChecked: (at: string) => `Last check ${at}`,
+		monitors: 'Monitors',
+		upOf: (total: number) => `/ ${total} up`,
+		none: 'No monitors yet',
+		outages: 'Outages in the last 24 h',
+		times: 'total',
+		atLeast: (n: number) => `${n}+`,
+		hourly: (n: number) => `Outages per hour in the last 24 h, ${n} in total`,
+		hour: (from: string, to: string, n: number) =>
+			`${from}–${to}: ${n} ${n === 1 ? 'outage' : 'outages'}`,
+		ago24h: '24 h ago',
+		now: 'Now',
+		noOutages: 'No monitor is down',
+		attention: 'Needs attention',
+		items: (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`,
+		allGood: 'Everything is up',
+		warn: 'Warning',
+		// "Down for 12 min, since 14:20"; the status word comes from t.status.
+		since: (status: string, length: string, at: string) => `${status} for ${length}, since ${at}`,
+		noReason: 'The check gave no message',
+		container: (project: string) => (project ? `container · project ${project}` : 'container'),
+		nearLimit: (used: string, pct: number, limit: string) =>
+			`Uses ${used} of RAM, ${pct}% of its ${limit} limit`,
+		growing: (perDay: string) => `RAM use keeps growing, about ${perDay} a day`,
+		growingSince: (length: string) => `Growing for ${length}`,
+		seeCause: 'See cause',
+		seeContainer: 'See container',
+		ramPct: (n: number) => `${n}%`,
+		ramOf: (used: string, total: string) => `${used} of ${total}`,
+		events: 'Recent events',
+		noEvents: 'No status changes yet',
+		top: 'Containers using the most RAM',
+		seeAll: 'See all'
+	},
+	typeShort: {
+		http: 'HTTP',
+		tcp: 'TCP',
+		ping: 'Ping',
+		dns: 'DNS',
+		push: 'Push',
+		docker: 'Docker',
+		memory: 'RAM'
+	},
+	span: {
+		minutes: (n: number) => `${n} min`,
+		hours: (n: number) => `${n} h`,
+		days: (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
+	},
+	bar: {
+		empty: 'No check results yet',
+		summary: (n: number, parts: string) => `Last ${n} results: ${parts}`
+	},
+	dashboard: {
+		search: 'Search name or URL',
+		all: 'All',
+		statusFilter: 'Filter by status',
+		tagFilter: 'Filter by tag',
+		noMatch: 'No monitors match the filters',
+		clearFilters: 'Clear filters',
+		addFirst: 'Add your first monitor',
+		emptyHint: 'No monitors yet. Start with a website or API you want to watch.',
+		actionsFor: (name: string) => `More for ${name}: pause, edit, delete`,
+		subtitle: (n: number) => `${n} ${n === 1 ? 'monitor' : 'monitors'} · problems first`,
+		forSpan: (status: string, length: string) => `${status} for ${length}`,
+		in24h: 'in 24 h',
+		last: (ms: string) => `Last: ${ms}`,
+		summary: (shown: number, total: number) =>
+			shown === total
+				? `${total} ${total === 1 ? 'monitor' : 'monitors'}`
+				: `${shown} of ${total} monitors`
+	},
+	status: {
+		up: 'Up',
+		down: 'Down',
+		pending: 'Pending',
+		maintenance: 'Maintenance',
+		paused: 'Paused'
+	},
+	monitor: {
+		add: 'Add monitor',
+		newTitle: 'Add monitor',
+		editTitle: 'Edit monitor',
+		save: 'Save',
+		cancel: 'Cancel',
+		edit: 'Edit',
+		pause: 'Pause',
+		resume: 'Resume',
+		delete: 'Delete',
+		uptime24h: '24 h uptime',
+		noData: 'No data yet',
+		ms: (n: number) => `${n} ms`,
+		notFound: 'Monitor not found',
+		sections: {
+			basic: 'General',
+			check: 'Check',
+			http: 'HTTP',
+			advanced: 'Advanced',
+			notify: 'Send alerts to'
+		},
+		noChannels: 'No notification channels yet',
+		addChannel: 'Add channel',
+		types: {
+			http: 'HTTP(S)',
+			tcp: 'TCP port',
+			ping: 'Ping',
+			dns: 'DNS',
+			push: 'Push (a cron job sends the signal)',
+			docker: 'Docker container',
+			memory: 'RAM (memory)'
+		},
+		push: {
+			url: 'Push URL',
+			copy: 'Copy',
+			copied: 'Copied',
+			hint: 'Call this URL from your cron job or script each time it finishes. If no signal arrives within the interval, the check fails. Send ?status=down&msg=... to report down at once.',
+			afterSave: 'The push URL appears after you save'
+		},
+		fields: {
+			name: 'Name',
+			type: 'Type',
+			typeLocked: 'The type cannot change after the monitor is created',
+			host: 'Host or IP',
+			hostHint: 'Without http:// or a path',
+			port: 'Port',
+			packets: 'Packets per check',
+			recordType: 'Record',
+			resolver: 'DNS server (optional)',
+			resolverHint: 'ip:port, for example 1.1.1.1:53. Empty = use the system DNS server',
+			expectedValue: 'Expected value (optional)',
+			expectedHint: 'Empty = up when the name resolves',
+			pushInterval: 'Expect a signal at least every (seconds)',
+			containers: 'Containers to check',
+			containersHint:
+				'Pick one or more. Several containers make one monitor: it is down when any of them has a problem, and it names that container. A container is down when it stops, is not found, fails its healthcheck, or restarted since the last check. Use names, not ids, because the id changes each time a container is recreated.',
+			memoryOf: 'RAM of',
+			memoryHost: 'The whole server',
+			memoryContainers: 'Selected containers',
+			memoryContainersHint:
+				'Pick one or more. The monitor is down when any of them reaches the threshold, and it names that container. It is also down when a container stops or its RAM cannot be read.',
+			threshold: 'Down when usage reaches',
+			unit: 'Unit',
+			thresholdHostHint: 'Of the whole server’s RAM, without cache that can be freed',
+			thresholdLimitHint:
+				'Of the container’s limit. Without a limit it is of the whole server’s RAM; MB works better then.',
+			thresholdMbHint: '1 GB = 1024 MB',
+			url: 'URL',
+			method: 'Method',
+			body: 'Body (POST)',
+			headers: 'Headers',
+			headersHint:
+				'One per line, for example Authorization: Bearer xxx (header values are shown in the UI)',
+			acceptedStatusCodes: 'Status codes that count as up',
+			acceptedHint: 'Separate with commas, for example 200-299, 401',
+			maxRedirects: 'Redirects to follow (0 = none)',
+			keyword: 'Must contain text (optional)',
+			invertKeyword: 'Invert: must not contain this text',
+			ignoreTls: 'Do not verify the certificate (TLS)',
+			certExpiryAlert: 'Alert when the certificate is about to expire',
+			intervalSeconds: 'Check every (seconds)',
+			retryIntervalSeconds: 'While pending, check every (seconds)',
+			retryHint: 'Empty = same as the normal interval',
+			timeoutSeconds: 'Timeout (seconds)',
+			retries: 'Failures in a row before it is down',
+			resendEveryChecks: 'While down, alert again every N checks (0 = never)',
+			upsideDown: 'Invert the result: down when the check passes',
+			tags: 'Tags',
+			tagsHint: 'Separate with commas'
+		},
+		deleteTitle: (name: string) => `Delete ${name}`,
+		deleteBody:
+			'This permanently deletes the monitor and its whole check history. It cannot be undone. Type the monitor name to confirm.',
+		deleteConfirm: 'Delete permanently',
+		invalid: 'Invalid value'
+	},
+	detail: {
+		back: 'Back to all monitors',
+		ranges: { '1h': '1 h', '24h': '24 h', '7d': '7 days', '30d': '30 days', '1y': '1 year' },
+		rangeLabel: 'Time range',
+		uptime: (r: string) => `Uptime ${r}`,
+		avgResponse: 'Average response, 24 h',
+		cert: 'Certificate expires',
+		certDays: (d: number) =>
+			d < 0
+				? `${-d} ${d === -1 ? 'day' : 'days'} ago`
+				: d === 0
+					? 'in under a day'
+					: `in ${d} ${d === 1 ? 'day' : 'days'}`,
+		chartTitle: 'Response time (ms)',
+		chartLabel: (n: number, down: number) =>
+			`Response time chart, ${n} ${n === 1 ? 'point' : 'points'}, ${down} down`,
+		noPoints: 'No data in this range yet',
+		events: 'Status history',
+		since: (at: string) => `Since ${at}`,
+		lastCheck: 'Last check',
+		never: 'Not checked yet',
+		related: 'Related',
+		beats: 'Latest checks',
+		beatsLegend: 'Full bar = up, short bar = down, outline = paused',
+		lasted: 'Lasted',
+		settings: 'Settings',
+		every: 'Check every',
+		timeout: 'Timeout',
+		retries: 'Failures before down',
+		resend: 'Repeat alert',
+		seconds: (n: number) => `${n} s`,
+		times: (n: number) => `${n}`,
+		everyChecks: (n: number) => (n ? (n === 1 ? 'Every check' : `Every ${n} checks`) : 'Never'),
+		tags: 'Tags',
+		noEvents: 'No status changes yet',
+		time: 'Time',
+		status: 'Status',
+		message: 'Message',
+		from: (s: string) => `was ${s}`,
+		more: 'Load more',
+		loadFailed: 'Could not load the data'
+	},
+	notify: {
+		title: 'Notifications',
+		add: 'Add channel',
+		newTitle: 'Add notification channel',
+		editTitle: 'Edit notification channel',
+		empty:
+			'No notification channels yet. Add Discord, Telegram, email or a webhook to get a message when a monitor goes down or comes back.',
+		name: 'Name',
+		namePlaceholder: (type: string) => `${type} team`,
+		type: 'Channel type',
+		webhookUrl: 'Discord webhook URL',
+		webhookHint:
+			'Discord: channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL',
+		webhookKeep: 'Leave empty to keep the current URL (hidden because it is a secret)',
+		secretKeep: 'Leave empty to keep the current value (hidden because it is a secret)',
+		typeLocked: 'The type cannot change after the channel is created',
+		types: {
+			discord: 'Discord',
+			telegram: 'Telegram',
+			email: 'Email',
+			webhook: 'Webhook',
+			line: 'LINE'
+		},
+		botToken: 'Bot token',
+		botTokenHint: 'Create a bot with @BotFather and copy its token, which looks like 123456:ABC…',
+		chatId: 'Chat ID',
+		chatIdHint:
+			'A number (groups start with -) or @channelname. First add the bot to the group, or send it a message.',
+		smtpHost: 'SMTP host',
+		smtpPort: 'Port',
+		security: 'Encryption',
+		securityOptions: {
+			starttls: 'STARTTLS (usually 587)',
+			tls: 'TLS (usually 465)',
+			none: 'No encryption'
+		},
+		username: 'SMTP username (optional)',
+		password: 'SMTP password',
+		from: 'From',
+		to: 'To',
+		toHint: 'Separate addresses with commas',
+		url: 'URL',
+		urlHint:
+			'Noct sends a JSON POST to this URL. Addresses on your LAN work. If sending fails you see only the HTTP status.',
+		secret: 'Signing secret (optional)',
+		secretHint: 'When set, requests carry the header X-Signature: sha256=<HMAC-SHA256 of the body>',
+		isDefault: 'Attach to new monitors automatically',
+		defaultBadge: 'Default',
+		test: 'Send test',
+		testing: 'Sending…',
+		testOk: 'Test message sent',
+		testFailed: (detail: string) => `Could not send: ${detail}`,
+		lastError: (msg: string, at: string) => `Last delivery failed ${at}: ${msg}`,
+		deleteTitle: (name: string) => `Delete ${name}`,
+		deleteBody:
+			'This deletes the channel and detaches it from every monitor. Messages still in the queue are not sent.',
+		actionsFor: (name: string) => `Manage ${name}`
+	},
+	containers: {
+		title: 'Containers',
+		search: 'Search name or image',
+		empty: 'No containers found',
+		count: (shown: number, total: number) =>
+			shown === total
+				? `${total} ${total === 1 ? 'container' : 'containers'}`
+				: `${shown} of ${total} containers`,
+		logs: 'View log',
+		logTitle: 'Log',
+		addMonitor: 'Add monitor',
+		addGroupMonitor: 'Add group monitor',
+		view: 'View',
+		grouped: 'Grouped',
+		separate: 'Separate',
+		noProject: 'No group',
+		upOf: (up: number, total: number) => `${up}/${total} up`,
+		selected: (n: number) => `${n} selected`,
+		searchPick: 'Search, or type a container name',
+		addTyped: (name: string) => `Add ${name}`,
+		selectGroup: (name: string) => `Select the whole group ${name}`,
+		replace: (n: number) => `Delete the separate monitors of these containers (${n})`,
+		replaceHint:
+			'This permanently deletes the old monitors and their history. It cannot be undone. If you leave it off, you keep both the separate monitors and the group monitor.',
+		actionsFor: (name: string) => `Actions for ${name}`,
+		states: {
+			running: 'Running',
+			exited: 'Stopped',
+			restarting: 'Restarting',
+			paused: 'Paused',
+			created: 'Created, not started',
+			dead: 'Dead'
+		},
+		health: { healthy: 'healthy', unhealthy: 'unhealthy', starting: 'health starting' },
+		offTitle: 'Docker is not connected',
+		offBody:
+			'Set DOCKER_HOST so Noct can read container status and logs. Connect through a read-only socket proxy. Do not mount /var/run/docker.sock directly: it gives root access to the server.',
+		error: 'Could not read the containers',
+		retry: 'Try again',
+		back: 'Back to containers',
+		filter: 'Filter lines',
+		tail: 'Load last',
+		lines: (n: number) => `${n} lines`,
+		follow: 'Follow new lines',
+		toBottom: 'Go to the latest line',
+		clear: 'Clear screen',
+		reconnect: 'Reconnect',
+		wrap: 'Wrap lines',
+		live: 'Receiving log',
+		connecting: 'Connecting',
+		ended: 'Log ended (the container stopped)',
+		someEnded: (names: string) => `Log ended: ${names}`,
+		lost: 'Connection lost',
+		noLines: 'No log lines yet',
+		noMatch: 'No lines match the filter',
+		trimmed: (n: number) => `Showing the latest ${n} lines. Older lines were removed.`,
+		logLabel: (name: string) => `Log of ${name}`
+	},
+	memory: {
+		title: 'Memory',
+		sampledAt: (at: string) => `Last read ${at} · every minute`,
+		waiting: 'Waiting for the first reading',
+		loadFailed: 'Could not load the memory data',
+		dockerError: 'The last read from Docker failed, so no containers are listed',
+		dockerOff: 'Docker is not connected, so only the RAM of the whole server is shown',
+		host: 'Server RAM',
+		of: (total: string) => `/ ${total}`,
+		noHost: 'Cannot read the server’s RAM because Noct is not running on Linux',
+		used: 'Used',
+		cache: 'Cache (can be freed)',
+		free: 'Free',
+		swap: (used: string, total: string) => `Swap ${used} / ${total}`,
+		containers: 'All containers',
+		running: (n: number) => `${n} running`,
+		other: 'Other on this server',
+		check: 'Needs a look',
+		checkUnit: 'total',
+		growing: 'Keeps growing',
+		nearLimit: 'Near its limit',
+		chartHost: 'Server RAM over time',
+		chartCompare: 'Compare container RAM',
+		chartHint: (max: number) =>
+			`Select a container below to compare it in the chart, up to ${max} at a time`,
+		history: 'RAM over time',
+		firstOnly: (n: number, total: number) => `The chart shows the first ${n} of ${total}`,
+		addAlert: 'Set up alert',
+		alertName: (names: string[]) =>
+			`RAM ${names[0] ?? 'server'}${names.length > 1 ? ` +${names.length - 1}` : ''}`,
+		showHost: 'Back to the whole server',
+		remove: (name: string) => `Remove ${name} from the chart`,
+		chartLabel: (names: string) => `RAM chart of ${names}`,
+		noPoints: 'No data in this range yet',
+		ranking: 'Most RAM used',
+		members: (n: number) => `${n}`,
+		perDay: (size: string) => `+${size}/day`,
+		growth: (size: string, since: string) => `up ${size} since ${since}`,
+		limit: (pct: number, size: string) => `${pct}% of its ${size} limit`,
+		noWarnings: 'No container keeps growing or is near its limit',
+		growthHint:
+			'Finding growth needs at least 24 h of data after a container starts. It is a hint to investigate, not proof of a memory leak.',
+		nothing: 'No containers to show yet'
+	},
+	settings: {
+		title: 'Settings',
+		keysTitle: 'API keys',
+		keysHint:
+			'Let scripts, CI or Prometheus call the API with the header Authorization: Bearer <key>. A key cannot manage other keys or change the password.',
+		keyName: 'Name',
+		keyNamePlaceholder: 'For example GitHub Actions',
+		expiry: 'Expires (optional)',
+		create: 'Create key',
+		nameRequired: 'Enter a name for the key',
+		expiryPast: 'The expiry date must be in the future',
+		createdOnce: (name: string) => `Created ${name}. Copy the key now: it is shown only once.`,
+		token: 'API key',
+		copy: 'Copy',
+		copied: 'Copied',
+		usage: 'It also works for /metrics, for example as bearer_token in Prometheus',
+		noKeys: 'No API keys yet',
+		lastUsed: (at: string) => `Last used ${at}`,
+		neverUsed: 'Never used',
+		expires: (at: string) => `Expires ${at}`,
+		noExpiry: 'Does not expire',
+		revoke: 'Revoke',
+		revokeTitle: (name: string) => `Revoke ${name}`,
+		revokeBody: 'Scripts that use this key lose access to the API at once. It cannot be undone.',
+		passwordTitle: 'Change password',
+		passwordHint: 'Every other device that is logged in is logged out. This one stays logged in.',
+		currentPassword: 'Current password',
+		newPassword: 'New password',
+		confirmPassword: 'Confirm new password',
+		changePassword: 'Change password',
+		wrongPassword: 'The current password is wrong',
+		passwordChanged: 'Password changed'
+	},
+	copyManual: 'Select the text and press Ctrl+C (Mac: ⌘+C) to copy',
+	errors: {
+		invalidCredentials: 'Wrong username or password',
+		tooManyAttempts: (secs: number) => `Too many attempts. Try again in ${secs} s.`,
+		passwordMismatch: 'The passwords do not match',
+		usernameLength: 'The username must be 3–64 characters long',
+		passwordLength: 'The password must be 8–128 characters long',
+		setupDone: 'An admin already exists. Log in instead.',
+		setupTokenWrong: 'Wrong setup token. Find the latest one in the server log.',
+		setupTokenMissing: 'Enter the setup token from the server log',
+		network: 'Cannot reach the server',
+		unknown: 'Something went wrong. Try again.'
+	}
+};
+
+// app.html has already chosen the language, before first paint.
+export const lang = document.documentElement.lang === 'th' ? 'th' : 'en';
+export const locale = lang === 'th' ? 'th-TH' : 'en-GB'; // dates and sorting
+export const t = { th, en }[lang];

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { components } from '#lib/api/schema.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 
 	type Beat = components['schemas']['MonitorSummary']['recent'][number];
 	let { beats }: { beats: Beat[] } = $props();
@@ -32,7 +32,7 @@
 						.join(', ')
 				)
 	);
-	const fmt = new Intl.DateTimeFormat('th-TH', { dateStyle: 'short', timeStyle: 'medium' });
+	const fmt = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'medium' });
 </script>
 
 <div bind:clientWidth={width} class="w-full min-w-0">
