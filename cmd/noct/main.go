@@ -125,6 +125,7 @@ func main() {
 		log.Error("load monitors", "err", err)
 		os.Exit(1)
 	}
+	go server.WatchHealth(ctx, 30*time.Second)
 	if autoMonitor {
 		go server.WatchContainers(ctx, time.Minute, byProject)
 	}
