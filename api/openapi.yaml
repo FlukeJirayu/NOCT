@@ -41,11 +41,13 @@ paths:
     get:
       tags: [system]
       operationId: getHealth
-      summary: Liveness check
+      summary: Health check
+      description: >
+        Answers from state the server already holds, so it is cheap to call often.
       security: []
       responses:
         "200":
-          description: Server is up
+          description: The database accepts writes and checks are running
           content:
             application/json:
               schema:
@@ -57,6 +59,13 @@ paths:
                   setupRequired:
                     type: boolean
                     description: true until the first admin is created via POST /auth/setup
+        "503":
+          description: >
+            Noct is not working. `detail` is `database` (writes to the database fail) or
+            `checks` (monitors are due but no check completes). The log has the cause.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 
   # ---------- auth ----------
   /auth/setup:

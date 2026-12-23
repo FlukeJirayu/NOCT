@@ -66,6 +66,10 @@ docker logs noct 2>&1 | grep setup_token
 
 Setup works only once, while no user exists. A restart before setup makes a new token.
 
+The image has a health check, so `docker ps` shows the container as `healthy` or
+`unhealthy`. See **Health check** under
+[API, metrics and automation](#api-metrics-and-automation).
+
 Keep the volume. Without it, the database is lost when the container is removed. To use
 a host directory (`-v /srv/noct:/data`) instead, give it to the image's user first:
 `sudo chown 65532:65532 /srv/noct`.
@@ -79,8 +83,23 @@ by `make build`.
 
 ### Backup
 
-Stop Noct, then copy the whole data directory (`/data` in the container, the `noct-data`
-volume above):
+`noct backup [-data DIR] <file>` writes a consistent copy of the database to a new file.
+Noct can keep running. The command reads `DATA_DIR` like the server does and refuses to
+overwrite an existing file.
+
+```bash
+f=noct-$(date +%Y%m%d-%H%M%S).db
+docker exec noct /noct backup /tmp/$f
+docker cp noct:/tmp/$f .
+```
+
+The copy in `/tmp` stays until the container is recreated. For scheduled backups, mount a
+host directory that uid 65532 can write to, and write the file there instead. A backup
+holds the same secrets as the database (see [Security model](#security-model)); Noct
+creates it with mode `0600`.
+
+You can also stop Noct and copy the whole data directory (`/data` in the container, the
+`noct-data` volume above):
 
 ```bash
 docker stop noct
@@ -92,9 +111,45 @@ Do not copy `monitor.db` alone while Noct is running. The database uses SQLite's
 write-ahead log, so recent writes live in `monitor.db-wal` until a checkpoint, and a
 copy of the main file alone can miss them or be inconsistent.
 
-To restore, stop Noct, replace the contents of the data directory with the backup, and
-start the same version that made it. Do not start an older version on a database that
-a newer one has already migrated.
+#### Automatic backup before an upgrade
+
+When a new version has to change the database schema, it first writes a backup to the data
+directory and logs its path:
+
+```
+monitor-before-upgrade-schema-<N>.db
+```
+
+`<N>` is the schema version before the upgrade. If the backup cannot be written, for
+example because the disk is full, Noct stops and does not upgrade the database. After a
+successful upgrade only the newest of these backups is kept. It is in the same directory
+as the database, so it does not replace backups that you store elsewhere.
+
+#### Restore
+
+Stop Noct, replace `monitor.db` with the backup, and delete `monitor.db-wal` and
+`monitor.db-shm` if they exist. SQLite would otherwise apply the old log to the restored
+file. With the image and volume above, for a backup `noct.db` in the current directory:
+
+```bash
+docker stop noct
+docker run --rm -v noct-data:/data -v "$PWD":/backup busybox sh -c \
+  'rm -f /data/monitor.db* && cp /backup/noct.db /data/monitor.db && chown 65532:65532 /data/monitor.db'
+docker start noct
+```
+
+To go back to the version you ran before an upgrade, restore
+`/data/monitor-before-upgrade-schema-<N>.db` in the same way, then start that version's
+image. Changes made after the upgrade are lost.
+
+A version of Noct does not open a database that a newer one has upgraded. It exits
+without changing any file and logs this error:
+
+```
+database /data/monitor.db was written by a newer Noct version: its schema version is 9, but this version supports only up to 8; run the newer Noct version, or restore a backup made by this version
+```
+
+Run the newer version again, or restore a backup from before the upgrade.
 
 ## Configuration
 
@@ -317,6 +372,25 @@ monitor changes. The overview and the monitor list use this same stream.
 **Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
 newest first. Filter with `since` and `status`, for example `?status=down` for outages.
 
+**Health check.** `GET /api/v1/healthz` needs no login. It answers `200` while Noct works,
+and `503` when it does not. The `detail` field of the `503` body gives the reason, and the
+log has the cause:
+
+| `detail` | Meaning |
+|---|---|
+| `database` | Noct cannot write to its database, for example because the disk is full. It tests this with a small write every 30 s. |
+| `checks` | A check is more than 3 minutes overdue and no check of any monitor has completed in that time. Paused monitors do not count. |
+
+A monitor that is down does not make Noct unhealthy. The web UI stays available during a
+`503`.
+
+`noct healthcheck` calls that URL on the local server. It exits with code 0 on `200`, and
+otherwise with code 1 and the reason on stderr. It reads `ADDR` and `PUBLIC_URL` like the
+server does, and `-addr` overrides `ADDR`. The image runs it every 30 s, and Docker marks the
+container `unhealthy` after 3 failures in a row. Docker does not restart an unhealthy
+container by itself. In a container, change the port with `ADDR` and not with an `-addr`
+argument, which the health check does not see.
+
 **Password reset.** Run the following on the host. It prints a new password and signs
 out every session:
 
@@ -393,7 +467,7 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
 
 | Path | Contents |
 |---|---|
-| `cmd/noct` | Entry point and the `reset-password` command |
+| `cmd/noct` | Entry point and the `reset-password`, `backup` and `healthcheck` commands |
 | `internal/api` | HTTP handlers, auth and CSRF middleware, SSE, container endpoints |
 | `internal/check` | One checker per monitor type |
 | `internal/monitor` | Status state machine |

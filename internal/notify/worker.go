@@ -22,7 +22,8 @@ const (
 )
 
 // Worker sends queued jobs from notify_jobs. Delivery is at least once: a crash after the
-// provider accepted a message but before the job row is deleted sends it again.
+// provider accepted a message but before the job row is deleted sends it again. While the
+// database refuses writes, outcomes are kept in memory, so only a restart sends it again.
 type Worker struct {
 	st     *store.Store
 	client *http.Client
@@ -30,13 +31,21 @@ type Worker struct {
 	wake   chan struct{}
 
 	mu       sync.Mutex
-	inflight map[int64]bool // notification id; one job per channel at a time keeps order
+	inflight map[int64]bool    // notification id; one job per channel at a time keeps order
+	unsaved  map[int64]outcome // job id; at most one per channel, as only its oldest job is ever due
+}
+
+// outcome is the result of a send that is not in the database yet.
+type outcome struct {
+	save     func(*store.Queries) error
+	attempts int64
+	next     time.Time // when to send again; zero means never
 }
 
 // New makes a worker. client is used for every provider call; tests pass one that reaches
 // a local server.
 func New(st *store.Store, client *http.Client, log *slog.Logger) *Worker {
-	return &Worker{st: st, client: client, log: log, wake: make(chan struct{}, 1), inflight: map[int64]bool{}}
+	return &Worker{st: st, client: client, log: log, wake: make(chan struct{}, 1), inflight: map[int64]bool{}, unsaved: map[int64]outcome{}}
 }
 
 // Wake makes Run look for due jobs now instead of at the next poll. Never blocks.
@@ -89,6 +98,7 @@ func (w *Worker) Run(ctx context.Context) {
 	tick := time.NewTicker(pollEvery)
 	defer tick.Stop()
 	for {
+		w.saveOutcomes(ctx)
 		// Channels busy before the query are skipped: a send that finishes between the
 		// query and the loop below would otherwise be dispatched again from a stale row.
 		w.mu.Lock()
@@ -103,11 +113,18 @@ func (w *Worker) Run(ctx context.Context) {
 				continue
 			}
 			w.mu.Lock()
-			busy := w.inflight[j.NotificationID]
-			w.inflight[j.NotificationID] = true
+			o, stale := w.unsaved[j.ID] // the row does not have the last outcome
+			skip := w.inflight[j.NotificationID] || stale && (o.next.IsZero() || time.Now().Before(o.next))
+			if !skip {
+				w.inflight[j.NotificationID] = true
+				delete(w.unsaved, j.ID) // deliver makes a new one
+			}
 			w.mu.Unlock()
-			if busy {
+			if skip {
 				continue
+			}
+			if stale {
+				j.Attempts = o.attempts
 			}
 			wg.Go(func() {
 				w.deliver(ctx, j)
@@ -126,12 +143,36 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
+// saveOutcomes tries again to store the outcomes the database refused.
+func (w *Worker) saveOutcomes(ctx context.Context) {
+	w.mu.Lock()
+	unsaved := maps.Clone(w.unsaved)
+	w.mu.Unlock()
+	for id, o := range unsaved {
+		if w.st.Tx(ctx, o.save) != nil {
+			return // logged when it first failed
+		}
+		w.mu.Lock()
+		delete(w.unsaved, id)
+		w.mu.Unlock()
+	}
+}
+
 func (w *Worker) deliver(ctx context.Context, j store.DueNotifyJobsRow) {
 	db := context.WithoutCancel(ctx)
+	// A channel deleted meanwhile cascades its jobs away; these writes then touch no rows.
+	finish := func(o outcome) {
+		if err := w.st.Tx(db, o.save); err != nil {
+			w.log.Error("save notify outcome, will retry", "notification", j.NotificationID, "job", j.ID, "err", err)
+			w.mu.Lock()
+			w.unsaved[j.ID] = o
+			w.mu.Unlock()
+		}
+	}
 	var e Event
 	if err := json.Unmarshal([]byte(j.Payload), &e); err != nil {
 		w.log.Error("drop unreadable notify job", "job", j.ID, "err", err)
-		_ = w.st.DeleteNotifyJob(db, j.ID)
+		finish(outcome{save: func(q *store.Queries) error { return q.DeleteNotifyJob(db, j.ID) }})
 		return
 	}
 	err := w.Send(ctx, j.Type, j.Config, e)
@@ -139,32 +180,25 @@ func (w *Worker) deliver(ctx context.Context, j store.DueNotifyJobsRow) {
 		return // cut by shutdown: not an attempt; the job stays due and is sent after restart
 	}
 	now := time.Now()
-	// A channel deleted meanwhile cascades its jobs away; these writes then touch no rows.
-	if err == nil {
-		if derr := w.st.DeleteNotifyJob(db, j.ID); derr != nil {
-			w.log.Error("delete sent notify job", "job", j.ID, "err", derr)
-		}
-		if derr := w.st.SetNotificationError(db, store.SetNotificationErrorParams{ID: j.NotificationID}); derr != nil {
-			w.log.Error("clear notification error", "notification", j.NotificationID, "err", derr)
-		}
-		return
-	}
-	attempts := int(j.Attempts) + 1
-	if attempts <= len(Backoff) {
+	attempts := j.Attempts + 1
+	if err != nil && attempts <= int64(len(Backoff)) {
 		w.log.Warn("notify failed, will retry", "notification", j.NotificationID, "job", j.ID, "attempt", attempts, "err", err)
-		if derr := w.st.RetryNotifyJob(db, store.RetryNotifyJobParams{
-			Attempts: int64(attempts), NextAttemptAt: now.Add(Backoff[attempts-1]).UnixMilli(), ID: j.ID,
-		}); derr != nil {
-			w.log.Error("reschedule notify job", "job", j.ID, "err", derr)
-		}
+		next := now.Add(Backoff[attempts-1])
+		finish(outcome{attempts: attempts, next: next, save: func(q *store.Queries) error {
+			return q.RetryNotifyJob(db, store.RetryNotifyJobParams{Attempts: attempts, NextAttemptAt: next.UnixMilli(), ID: j.ID})
+		}})
 		return
 	}
-	w.log.Error("notify gave up", "notification", j.NotificationID, "job", j.ID, "event", e.Event, "err", err)
-	msg, at := err.Error(), now.UnixMilli()
-	if derr := w.st.DeleteNotifyJob(db, j.ID); derr != nil {
-		w.log.Error("delete failed notify job", "job", j.ID, "err", derr)
+	result := store.SetNotificationErrorParams{ID: j.NotificationID} // sent: clears the error
+	if err != nil {
+		w.log.Error("notify gave up", "notification", j.NotificationID, "job", j.ID, "event", e.Event, "err", err)
+		msg, at := err.Error(), now.UnixMilli()
+		result.Error, result.At = &msg, &at
 	}
-	if derr := w.st.SetNotificationError(db, store.SetNotificationErrorParams{Error: &msg, At: &at, ID: j.NotificationID}); derr != nil {
-		w.log.Error("record notification error", "notification", j.NotificationID, "err", derr)
-	}
+	finish(outcome{save: func(q *store.Queries) error {
+		if err := q.DeleteNotifyJob(db, j.ID); err != nil {
+			return err
+		}
+		return q.SetNotificationError(db, result)
+	}})
 }
