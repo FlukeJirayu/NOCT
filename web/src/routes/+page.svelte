@@ -254,22 +254,22 @@
 											{t.typeShort[m.type]} · {m.target}
 										</span>
 									</span>
-									{#if causes.byId[m.id]}
+									{#if causes.of(m)}
 										<span
 											class="block break-words {m.status === 'down'
 												? 'text-status-down'
 												: 'text-status-pending'}"
 										>
-											{causeText(causes.byId[m.id].message ?? L.noReason)}
+											{causeText(causes.of(m)?.message ?? L.noReason)}
 										</span>
 									{/if}
 								</span>
 								<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
-									{#if causes.byId[m.id]}
+									{#if causes.of(m)}
 										{L.since(
 											t.status[m.status],
-											length(causes.byId[m.id].time),
-											dayClock.format(new Date(causes.byId[m.id].time))
+											length(causes.of(m)?.time ?? ''),
+											dayClock.format(new Date(causes.of(m)?.time ?? 0))
 										)}
 									{/if}
 								</span>

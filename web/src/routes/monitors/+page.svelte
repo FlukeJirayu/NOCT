@@ -200,7 +200,7 @@
 				{#each visible as m (m.id)}
 					<MonitorRow
 						{m}
-						cause={m.status === 'down' || m.status === 'pending' ? causes.byId[m.id] : undefined}
+						cause={causes.of(m)}
 						ontoggle={() => toggle(m.id, m.name, m.status === 'paused')}
 						ondelete={() => {
 							deleting = { id: m.id, name: m.name };

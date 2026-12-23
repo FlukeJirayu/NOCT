@@ -74,6 +74,13 @@
 	// A new beat refreshes stats and changes at most once per 30s, and the chart only for
 	// raw and 10m ranges: a 1h range would re-download thousands of points for one beat.
 	let lastRefresh = Date.now();
+	// A status change is refreshed at once: its reason and start time are in the changes.
+	let loaded = false; // the page load already has the first status's changes
+	$effect(() => {
+		void status;
+		if (loaded) untrack(() => void invalidate('app:monitor'));
+		loaded = true;
+	});
 	$effect(() => {
 		if (!live?.lastCheckedAt) return;
 		untrack(() => {
@@ -101,11 +108,14 @@
 		});
 	});
 
+	let loadingMore = false; // a second click must not append the same page twice
 	async function more() {
-		if (!nextBefore) return;
+		if (!nextBefore || loadingMore) return;
+		loadingMore = true;
 		const { data: d } = await api.GET('/monitors/{monitorId}/changes', {
 			params: { path: { monitorId: id }, query: { before: nextBefore, limit: 50 } }
 		});
+		loadingMore = false;
 		if (!d) return;
 		changes = [...changes, ...d.items];
 		nextBefore = d.nextBefore;
