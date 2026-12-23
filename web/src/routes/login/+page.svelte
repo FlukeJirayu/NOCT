@@ -15,8 +15,6 @@
 	}
 </script>
 
-<svelte:head><title>{t.login.title} · {t.appName}</title></svelte:head>
-
 <CredentialsForm
 	title={t.login.title}
 	description={t.login.description}

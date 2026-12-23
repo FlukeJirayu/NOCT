@@ -170,8 +170,6 @@
 	] as const);
 </script>
 
-<svelte:head><title>{data.monitor.name} · {t.appName}</title></svelte:head>
-
 <main>
 	<PageHeader
 		title={data.monitor.name}

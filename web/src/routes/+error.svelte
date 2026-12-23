@@ -23,8 +23,6 @@
 	}
 </script>
 
-<svelte:head><title>{title} · {t.appName}</title></svelte:head>
-
 <main class="grid justify-items-center gap-3 px-4 py-20 text-center">
 	<TriangleAlert class="size-8 text-status-pending" aria-hidden="true" />
 	<h1 class="text-lg font-semibold">{title}</h1>

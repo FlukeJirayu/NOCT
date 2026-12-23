@@ -27,6 +27,7 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
+	<title>NOCT</title>
 </svelte:head>
 
 {#if data.user}

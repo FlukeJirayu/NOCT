@@ -83,8 +83,6 @@
 	}
 </script>
 
-<svelte:head><title>{t.home.title} · {t.appName}</title></svelte:head>
-
 <main>
 	<PageHeader
 		title={t.home.title}
