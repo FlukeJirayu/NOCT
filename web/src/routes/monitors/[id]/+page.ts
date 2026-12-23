@@ -13,7 +13,7 @@ export const load: PageLoad = async ({ params, depends }) => {
 			params: { path: { monitorId }, query: { limit: 20 } }
 		})
 	]);
-	if (!m.data) error(404, 'monitor not found');
+	if (!m.data) error(m.response.status, 'monitor not loaded');
 	return {
 		monitor: m.data,
 		stats: stats.data ?? null,

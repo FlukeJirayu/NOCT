@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- Shown when the app cannot start because the API is down. <html lang> is set by app.html. -->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>%sveltekit.status% · Noct</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+			}
+			body {
+				font-family: system-ui, sans-serif;
+				max-width: 28rem;
+				margin: 20vh auto 0;
+				padding: 0 1rem;
+				text-align: center;
+			}
+			:root[lang='th'] .en,
+			:root:not([lang='th']) .th {
+				display: none;
+			}
+		</style>
+	</head>
+	<body>
+		<div class="en">
+			<h1>Cannot reach the server</h1>
+			<p>It may be restarting. Wait a moment and try again.</p>
+			<p><a href="">Try again</a></p>
+		</div>
+		<div class="th">
+			<h1>เชื่อมต่อ server ไม่ได้</h1>
+			<p>server อาจกำลังเริ่มใหม่ รอสักครู่แล้วลองใหม่</p>
+			<p><a href="">ลองใหม่</a></p>
+		</div>
+	</body>
+</html>
