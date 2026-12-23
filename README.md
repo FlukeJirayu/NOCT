@@ -306,6 +306,8 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
   of 50 workers runs the checks, and a panic in one check does not stop the loop.
 - **Writes.** All writes go through one SQLite connection (WAL mode). The stats writer
   batches heartbeats and rollups into short transactions. Readers use a separate pool.
+  If a transaction fails, the writer keeps up to 10,000 heartbeats in memory and retries
+  every second. Until they are written, pausing, resuming or resetting a monitor fails.
 - **Events after commit.** The writer publishes events only after the data is
   committed, so a client that refetches on an event reads the same state.
 - **Generated code.** Code generation keeps the layers in step:

@@ -218,12 +218,12 @@ func (r *Runner) Added(row store.Monitor) error {
 	return nil
 }
 
-// stop takes l out of the scheduler and waits until its queued beats are committed.
-// Call with l.mu held.
-func (r *Runner) stop(id int64, l *live) {
+// stop takes l out of the scheduler and commits its queued beats; an error means some are
+// still waiting to be written. Call with l.mu held.
+func (r *Runner) stop(id int64, l *live) error {
 	l.gen++
 	r.sched.Remove(r.ctx, id)
-	r.w.Sync()
+	return r.w.Sync()
 }
 
 // Pause stops checks and records paused. No-op if already paused.
@@ -278,15 +278,17 @@ func (r *Runner) transition(ctx context.Context, id int64, apply func(*live) (mo
 	if !ok {
 		return nil
 	}
-	r.stop(id, l)
+	err := r.stop(id, l)
 	ctx = context.WithoutCancel(ctx) // the row is already saved; a client hang-up must not skip this
 	now := time.Now()
-	err := r.st.Tx(ctx, func(q *store.Queries) error {
-		if err := q.SetMonitorStatus(ctx, store.SetMonitorStatusParams{Status: string(out.State.Status), ID: id}); err != nil {
-			return err
-		}
-		return stats.InsertChange(ctx, q, id, now, *out.Change, nil)
-	})
+	if err == nil { // else a beat retried later would overwrite the new status
+		err = r.st.Tx(ctx, func(q *store.Queries) error {
+			if err := q.SetMonitorStatus(ctx, store.SetMonitorStatusParams{Status: string(out.State.Status), ID: id}); err != nil {
+				return err
+			}
+			return stats.InsertChange(ctx, q, id, now, *out.Change, nil)
+		})
+	}
 	if err != nil {
 		if l.state.Status != monitor.Paused {
 			r.sched.Set(r.ctx, id, 0) // keep checking; the transition did not happen
@@ -313,5 +315,7 @@ func (r *Runner) Remove(id int64) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	r.stop(id, l)
+	// Beats still waiting may land after the row is gone: they queue no alert, and the purge
+	// job removes their rows.
+	_ = r.stop(id, l)
 }

@@ -57,7 +57,9 @@ func TestCertAlertFromConfig(t *testing.T) {
 		}
 		<-probed
 		time.Sleep(50 * time.Millisecond) // let record hand the beat to the writer
-		w.Sync()
+		if err := w.Sync(); err != nil {
+			t.Fatal(err)
+		}
 		var got int
 		_ = st.R.QueryRowContext(ctx, "SELECT count(*) FROM notify_jobs WHERE payload LIKE '%cert.expiring%'").Scan(&got)
 		if got != tc.want {

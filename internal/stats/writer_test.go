@@ -2,9 +2,11 @@ package stats
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -96,6 +98,92 @@ func TestBeatWritesStatusAndChange(t *testing.T) {
 	hb, err := st.LatestHeartbeat(ctx, m.ID)
 	if err != nil || hb.Retries != 2 || hb.ResponseMs != nil || hb.Time != now.UnixMilli() {
 		t.Errorf("heartbeat %+v err %v", hb, err)
+	}
+}
+
+// A failed transaction must not lose the outage alert, nor count its beats twice on retry.
+func TestFailedBatchIsRetried(t *testing.T) {
+	ctx := context.Background()
+	st := open(t, filepath.Join(t.TempDir(), "t.db"))
+	defer func() { _ = st.Close() }()
+	m, err := st.CreateMonitor(ctx, store.CreateMonitorParams{Name: "x", Type: "http", IntervalS: 60, TimeoutS: 10, Status: "up", Tags: "[]", Config: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := st.CreateNotification(ctx, store.CreateNotificationParams{Name: "d", Type: "discord", Config: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddMonitorNotification(ctx, store.AddMonitorNotificationParams{MonitorID: m.ID, NotificationID: n.ID}); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := st.W.ExecContext(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, want int, status string) {
+		t.Helper()
+		for _, sql := range []string{
+			"SELECT count(*) FROM heartbeats_raw",
+			"SELECT coalesce(sum(down), 0) FROM heartbeats_10m",
+			"SELECT coalesce(sum(down), 0) FROM heartbeats_1h",
+			"SELECT count(*) FROM status_changes WHERE status = 'down'",
+			"SELECT count(*) FROM notify_jobs WHERE payload LIKE '%monitor.down%'",
+		} {
+			var got int
+			if err := st.R.QueryRowContext(ctx, sql).Scan(&got); err != nil || got != want {
+				t.Errorf("%s: %s = %d err %v, want %d", when, sql, got, err, want)
+			}
+		}
+		if got, err := st.GetMonitor(ctx, m.ID); err != nil || got.Status != status {
+			t.Errorf("%s: monitor status %q err %v, want %q", when, got.Status, err, status)
+		}
+	}
+
+	committed := 0
+	w := NewWriter(st, quiet, func(b []Beat) { committed += len(b) })
+	go w.Run()
+	// The job is the beat's last write, so the rows before it must roll back.
+	exec("CREATE TRIGGER fail BEFORE INSERT ON notify_jobs BEGIN SELECT RAISE(ABORT, 'x'); END")
+	w.Add(Beat{MonitorID: m.ID, Time: time.Now(), Status: monitor.Down, StatusChanged: true,
+		Change: &monitor.Change{Status: monitor.Down, Previous: monitor.Up}, Alert: monitor.AlertDown})
+	if err := w.Sync(); !errors.Is(err, ErrPending) {
+		t.Errorf("sync while failing: %v, want ErrPending", err)
+	}
+	check("while failing", 0, "up")
+
+	exec("DROP TRIGGER fail")
+	if err := w.Sync(); err != nil {
+		t.Errorf("sync after recovery: %v", err)
+	}
+	check("after recovery", 1, "down")
+	w.Close()
+	check("after close", 1, "down")
+	if committed != 1 {
+		t.Errorf("onCommit got %d beats, want 1", committed)
+	}
+}
+
+// At the bound the oldest plain beats go first; status changes and alerts only when no
+// plain beat is left. Order is kept.
+func TestTrim(t *testing.T) {
+	w := NewWriter(nil, quiet, nil)
+	beats := []Beat{
+		{MonitorID: 1}, {MonitorID: 2, StatusChanged: true}, {MonitorID: 3},
+		{MonitorID: 4, Alert: monitor.AlertStillDown}, {MonitorID: 5}, {MonitorID: 6, Change: &monitor.Change{}},
+	}
+	for limit, want := range map[int][]int64{
+		6: {1, 2, 3, 4, 5, 6}, 5: {2, 3, 4, 5, 6}, 4: {2, 4, 5, 6}, 3: {2, 4, 6}, 2: {4, 6}, 0: nil,
+	} {
+		var got []int64
+		for _, b := range w.trim(beats, limit) {
+			got = append(got, b.MonitorID)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("limit %d: kept %v, want %v", limit, got, want)
+		}
 	}
 }
 

@@ -120,7 +120,9 @@ func TestPurgeMillionDoesNotBlockWriter(t *testing.T) {
 			}
 			t0 := time.Now()
 			w.Add(stats.Beat{MonitorID: live, Time: time.Now(), Status: monitor.Up})
-			w.Sync()
+			if err := w.Sync(); err != nil {
+				t.Error(err)
+			}
 			if d := time.Since(t0); d > max {
 				max = d
 			}

@@ -4,7 +4,9 @@ package stats
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/check"
@@ -19,6 +21,7 @@ const (
 
 	flushEvery = time.Second
 	flushSize  = 100
+	maxPending = 10_000 // beats kept for retry while the database fails
 )
 
 // Beat is one check result plus the status writes it caused. Writing them in one
@@ -44,28 +47,33 @@ type Beat struct {
 	CertAlert bool
 }
 
-// Writer batches beats: one transaction per second or per 100 beats.
+// ErrPending: the database is failing and beats are still waiting to be written.
+var ErrPending = errors.New("heartbeats not written yet")
+
+// Writer batches beats: one transaction per second or per 100 beats. Beats whose
+// transaction failed are kept, in order, and retried on the next tick.
 type Writer struct {
 	st       *store.Store
 	log      *slog.Logger
 	onCommit func([]Beat)
 	in       chan Beat
-	sync     chan chan struct{}
+	sync     chan chan error
 	done     chan struct{}
 }
 
 // NewWriter makes a writer. onCommit, if set, runs after each committed batch (for SSE);
 // it must not keep the slice.
 func NewWriter(st *store.Store, log *slog.Logger, onCommit func([]Beat)) *Writer {
-	return &Writer{st: st, log: log, onCommit: onCommit, in: make(chan Beat, 4*flushSize), sync: make(chan chan struct{}), done: make(chan struct{})}
+	return &Writer{st: st, log: log, onCommit: onCommit, in: make(chan Beat, 4*flushSize), sync: make(chan chan error), done: make(chan struct{})}
 }
 
-// Sync returns once every beat added before the call is committed. Pause, resume, reset and
-// delete call it so a queued beat cannot land after their own write.
-func (w *Writer) Sync() {
-	ack := make(chan struct{})
+// Sync tries to commit every beat added before the call, and returns ErrPending if some are
+// still waiting. Pause, resume, reset and delete call it so a queued beat cannot land after
+// their own write.
+func (w *Writer) Sync() error {
+	ack := make(chan error)
 	w.sync <- ack
-	<-ack
+	return <-ack
 }
 
 // Add queues b. It blocks only when the writer is far behind.
@@ -83,27 +91,38 @@ func (w *Writer) Run() {
 	tick := time.NewTicker(flushEvery)
 	defer tick.Stop()
 	batch := make([]Beat, 0, flushSize)
+	failed := false // the last write failed: wait for the tick instead of retrying on every beat
 	flush := func() {
-		if len(batch) == 0 {
-			return
+		failed = false
+		for len(batch) > 0 {
+			next := batch[:min(len(batch), flushSize)]
+			// A failed transaction rolls back as a whole, so retrying it cannot count a beat twice.
+			if err := w.st.Tx(context.Background(), func(q *store.Queries) error { return write(q, next) }); err != nil {
+				w.log.Error("write heartbeats, will retry", "beats", len(batch), "err", err)
+				failed = true
+				batch = w.trim(batch, maxPending)
+				return
+			}
+			if w.onCommit != nil {
+				w.onCommit(next)
+			}
+			batch = slices.Delete(batch, 0, len(next))
 		}
-		if err := w.st.Tx(context.Background(), func(q *store.Queries) error { return write(q, batch) }); err != nil {
-			w.log.Error("write heartbeats", "beats", len(batch), "err", err)
-		} else if w.onCommit != nil {
-			w.onCommit(batch)
+	}
+	add := func(b Beat) {
+		if batch = append(batch, b); len(batch) >= flushSize && !failed {
+			flush()
 		}
-		batch = batch[:0]
 	}
 	for {
 		select {
 		case b, ok := <-w.in:
 			if !ok {
 				flush()
+				w.trim(batch, 0) // no later retry: log what is lost
 				return
 			}
-			if batch = append(batch, b); len(batch) >= flushSize {
-				flush()
-			}
+			add(b)
 		case <-tick.C:
 			flush()
 		case ack := <-w.sync:
@@ -112,10 +131,7 @@ func (w *Writer) Run() {
 				select {
 				case b, ok := <-w.in:
 					if ok {
-						batch = append(batch, b)
-						if len(batch) >= flushSize {
-							flush()
-						}
+						add(b)
 					} else {
 						drained = true
 					}
@@ -124,9 +140,39 @@ func (w *Writer) Run() {
 				}
 			}
 			flush()
-			close(ack)
+			if failed {
+				ack <- ErrPending
+			} else {
+				ack <- nil
+			}
 		}
 	}
+}
+
+// trim drops beats until at most limit are left: the oldest plain ones first, then, with an
+// error for each, the oldest that carry a status change or an alert.
+func (w *Writer) trim(beats []Beat, limit int) []Beat {
+	excess := len(beats) - limit
+	if excess <= 0 {
+		return beats
+	}
+	kept, plain := make([]Beat, 0, limit), 0
+	for _, b := range beats {
+		// A cert alert counts as plain: the next check sees the same cert and queues it.
+		if plain < excess && !b.StatusChanged && b.Change == nil && b.Alert == monitor.NoAlert {
+			plain++
+			continue
+		}
+		kept = append(kept, b)
+	}
+	if plain > 0 {
+		w.log.Error("dropped heartbeats", "beats", plain)
+	}
+	lost := kept[:excess-plain]
+	for _, b := range lost {
+		w.log.Error("dropped status change", "monitor", b.MonitorID, "time", b.Time, "status", string(b.Status), "alert", string(b.Alert), "message", b.Message)
+	}
+	return slices.Delete(kept, 0, len(lost))
 }
 
 func write(q *store.Queries, beats []Beat) error {
