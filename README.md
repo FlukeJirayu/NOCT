@@ -295,6 +295,8 @@ docker exec noct /noct reset-password admin
   `X-Requested-With` header. Cross-site forms cannot set that header.
 - **Login rate limit.** Failed logins are limited per client IP: a burst of 5, then 1
   every 12 s. A wrong current password on password change counts toward the same limit.
+- **Request limits.** API request bodies may be at most 1 MiB (`413` above that), and a
+  request must arrive in full within 30 s.
 - **Revocation.** Logout, password change and key revocation also close the SSE and log
   streams opened with that credential, not only future requests.
 - **Secrets on disk.** Notification secrets (bot tokens, SMTP passwords, webhook keys)

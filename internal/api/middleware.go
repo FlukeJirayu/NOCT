@@ -5,6 +5,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -14,6 +15,10 @@ import (
 	"github.com/FlukeJirayu/NOCT/internal/auth"
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
+
+// maxBodyBytes caps a request body. The largest legitimate one is a monitor whose HTTP
+// check sends a custom body and headers, which the spec does not bound.
+const maxBodyBytes = 1 << 20
 
 // requireJSON answers 415 for a request body that is not application/json.
 func requireJSON(next http.Handler) http.Handler {
@@ -84,13 +89,22 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 			}
 		}
 
+		rr.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes) // validation buffers the whole body
 		err = openapi3filter.ValidateRequest(ctx, &openapi3filter.RequestValidationInput{
 			Request:    rr,
 			PathParams: params,
 			Route:      route,
 			Options:    &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, MultiError: true},
 		})
-		if err != nil {
+		var tooLarge *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooLarge):
+			writeProblem(w, http.StatusRequestEntityTooLarge, "Request body too large", "request body must be at most 1 MiB")
+			return
+		case errors.Is(err, os.ErrDeadlineExceeded): // the server's ReadTimeout
+			writeProblem(w, http.StatusRequestTimeout, "Request timeout", "request body was not received in time")
+			return
+		case err != nil:
 			writeProblemValue(w, validationProblem(err))
 			return
 		}
