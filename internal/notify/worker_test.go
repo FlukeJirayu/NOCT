@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -201,6 +202,97 @@ func TestGiveUpRecordsError(t *testing.T) {
 		n, _ := st.GetNotification(context.Background(), nid)
 		return n.LastError == nil
 	})
+}
+
+// readOnly makes every write to st fail, or work again. Reads keep working.
+func readOnly(t *testing.T, st *store.Store, on bool) {
+	t.Helper()
+	// The writer pool has one connection, so the pragma covers all writes.
+	if _, err := st.W.Exec(fmt.Sprintf("PRAGMA query_only = %t", on)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A sent alert is not sent again while its job cannot be deleted; the job goes, and the
+// channel's next alert is sent, once the database accepts writes again.
+func TestSentOnceWhenWritesFail(t *testing.T) {
+	st := openStore(t, filepath.Join(t.TempDir(), "db"))
+	defer func() { _ = st.Close() }()
+	mid, _ := setup(t, st)
+	enqueue(t, st, mid, "monitor.down")
+	enqueue(t, st, mid, "monitor.up")
+	readOnly(t, st, true)
+	p := &provider{fail: func(int) error { return nil }}
+	stop := start(st, p)
+	defer stop()
+	time.Sleep(2500 * time.Millisecond) // more than two polls
+	if n := len(p.sent()); n != 1 {
+		t.Fatalf("sent %d times while writes fail, want 1", n)
+	}
+
+	readOnly(t, st, false)
+	waitFor(t, "queue drained", func() bool { n, _ := jobs(t, st); return n == 0 })
+	if got := p.sent(); len(got) != 2 || !strings.Contains(got[0], "Down") || !strings.Contains(got[1], "Up") {
+		t.Errorf("sent = %v, want down, up", got)
+	}
+}
+
+// Retries stop after the usual number of attempts while they cannot be stored, and the
+// error is recorded once the database accepts writes again.
+func TestGiveUpWhenWritesFail(t *testing.T) {
+	fastBackoff(t)
+	st := openStore(t, filepath.Join(t.TempDir(), "db"))
+	defer func() { _ = st.Close() }()
+	mid, nid := setup(t, st)
+	enqueue(t, st, mid, "monitor.down")
+	readOnly(t, st, true)
+	p := &provider{fail: func(int) error { return errors.New("no route to host") }}
+	stop := start(st, p)
+	defer stop()
+	want := 1 + len(Backoff)
+	waitFor(t, "all attempts", func() bool { return len(p.sent()) >= want })
+	time.Sleep(2500 * time.Millisecond) // more than two polls
+	if n := len(p.sent()); n != want {
+		t.Fatalf("sent %d times while writes fail, want %d", n, want)
+	}
+
+	readOnly(t, st, false)
+	waitFor(t, "job dropped", func() bool { n, _ := jobs(t, st); return n == 0 })
+	n, err := st.GetNotification(context.Background(), nid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.LastError == nil || *n.LastError != "no route to host" {
+		t.Errorf("lastError = %v", n.LastError)
+	}
+	if n := len(p.sent()); n != want {
+		t.Errorf("sent %d times after recovery, want %d", n, want)
+	}
+}
+
+// The backoff holds while the new attempt time cannot be stored, and is stored later.
+func TestBackoffHoldsWhenWritesFail(t *testing.T) {
+	old := Backoff
+	Backoff = []time.Duration{time.Hour}
+	t.Cleanup(func() { Backoff = old })
+	st := openStore(t, filepath.Join(t.TempDir(), "db"))
+	defer func() { _ = st.Close() }()
+	mid, _ := setup(t, st)
+	enqueue(t, st, mid, "monitor.down")
+	readOnly(t, st, true)
+	p := &provider{fail: func(int) error { return errors.New("flaky") }}
+	stop := start(st, p)
+	defer stop()
+	time.Sleep(2500 * time.Millisecond) // more than two polls
+	if n := len(p.sent()); n != 1 {
+		t.Fatalf("sent %d times within the backoff, want 1", n)
+	}
+
+	readOnly(t, st, false)
+	waitFor(t, "attempt stored", func() bool { _, a := jobs(t, st); return a == 1 })
+	if n := len(p.sent()); n != 1 {
+		t.Errorf("sent %d times after recovery, want 1", n)
+	}
 }
 
 func TestDiscordURL(t *testing.T) {
