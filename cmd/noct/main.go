@@ -48,6 +48,7 @@ func main() {
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	slog.SetDefault(log) // store.Open logs its pre-upgrade backup there
 	cfg, err := auth.ParseConfig(os.Getenv("PUBLIC_URL"), os.Getenv("TRUSTED_PROXIES"))
 	if err != nil {
 		log.Error("config", "err", err)

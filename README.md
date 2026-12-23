@@ -92,9 +92,45 @@ Do not copy `monitor.db` alone while Noct is running. The database uses SQLite's
 write-ahead log, so recent writes live in `monitor.db-wal` until a checkpoint, and a
 copy of the main file alone can miss them or be inconsistent.
 
-To restore, stop Noct, replace the contents of the data directory with the backup, and
-start the same version that made it. Do not start an older version on a database that
-a newer one has already migrated.
+#### Automatic backup before an upgrade
+
+When a new version has to change the database schema, it first writes a backup to the data
+directory and logs its path:
+
+```
+monitor-before-upgrade-schema-<N>.db
+```
+
+`<N>` is the schema version before the upgrade. If the backup cannot be written, for
+example because the disk is full, Noct stops and does not upgrade the database. After a
+successful upgrade only the newest of these backups is kept. It is in the same directory
+as the database, so it does not replace backups that you store elsewhere.
+
+#### Restore
+
+Stop Noct, replace `monitor.db` with the backup, and delete `monitor.db-wal` and
+`monitor.db-shm` if they exist. SQLite would otherwise apply the old log to the restored
+file. With the image and volume above, for a backup `noct.db` in the current directory:
+
+```bash
+docker stop noct
+docker run --rm -v noct-data:/data -v "$PWD":/backup busybox sh -c \
+  'rm -f /data/monitor.db* && cp /backup/noct.db /data/monitor.db && chown 65532:65532 /data/monitor.db'
+docker start noct
+```
+
+To go back to the version you ran before an upgrade, restore
+`/data/monitor-before-upgrade-schema-<N>.db` in the same way, then start that version's
+image. Changes made after the upgrade are lost.
+
+A version of Noct does not open a database that a newer one has upgraded. It exits
+without changing any file and logs this error:
+
+```
+database /data/monitor.db was written by a newer Noct version: its schema version is 9, but this version supports only up to 8; run the newer Noct version, or restore a backup made by this version
+```
+
+Run the newer version again, or restore a backup from before the upgrade.
 
 ## Configuration
 

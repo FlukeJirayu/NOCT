@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"os"
 	"runtime"
@@ -29,8 +30,21 @@ type Store struct {
 }
 
 // Open creates the file with mode 0600 if needed (secrets are stored in
-// plaintext), opens both pools and runs pending migrations.
+// plaintext), opens both pools and runs pending migrations, after a backup if there is
+// data. It refuses a database that a newer version has migrated.
 func Open(ctx context.Context, path string) (*Store, error) {
+	latest, err := latestVersion()
+	if err != nil {
+		return nil, err
+	}
+	// An error here is not fatal: the file may be new, need a journal rollback, or be written
+	// by a live server at this moment. migrate checks again under SQLite's own locking.
+	if v, err := fileVersion(ctx, path); err == nil {
+		if err := checkNotNewer(path, v, latest); err != nil {
+			return nil, err
+		}
+	}
+
 	f, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("create db file: %w", err)
@@ -53,7 +67,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	r.SetMaxOpenConns(max(4, runtime.NumCPU()))
 
 	s := &Store{W: w, R: r, Queries: New(w)}
-	if err := s.migrate(ctx); err != nil {
+	if err := s.migrate(ctx, path); err != nil {
 		_ = s.Close()
 		return nil, err
 	}
@@ -80,7 +94,16 @@ func open(path, extra string, pragmas ...string) (*sql.DB, error) {
 	return db, nil
 }
 
-func (s *Store) migrate(ctx context.Context) error {
+// latestVersion is the newest migration in this binary.
+func latestVersion() (int64, error) {
+	files, err := fs.ReadDir(migrations, "migrations") // sorted by name, so by version
+	if err != nil {
+		return 0, err
+	}
+	return goose.NumericComponent(files[len(files)-1].Name())
+}
+
+func (s *Store) migrate(ctx context.Context, path string) error {
 	sub, err := fs.Sub(migrations, "migrations")
 	if err != nil {
 		return err
@@ -89,8 +112,27 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("migrations: %w", err)
 	}
+	current, latest, err := p.GetVersions(ctx)
+	if err != nil {
+		return fmt.Errorf("migrations: %w", err)
+	}
+	if err := checkNotNewer(path, current, latest); err != nil {
+		return err
+	}
+	var backup string
+	if current > 0 && current < latest { // 0 is a new database
+		if backup, err = backupBeforeMigrate(ctx, s.W, path, current); err != nil {
+			return fmt.Errorf("back up the database before upgrading it (nothing was upgraded): %w", err)
+		}
+		slog.Info("database backed up before upgrade", "path", backup, "schema", current, "new_schema", latest)
+	}
 	if _, err := p.Up(ctx); err != nil {
 		return fmt.Errorf("migrate: %w", err)
+	}
+	// Only now: if an upgrade stops halfway, the next start backs up the halfway schema, and
+	// the older backup is still the one the previous version can open.
+	if backup != "" {
+		removeOldBackups(path, backup)
 	}
 	return nil
 }
