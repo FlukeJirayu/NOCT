@@ -60,7 +60,13 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 		rr.URL.Path = strings.TrimPrefix(r.URL.Path, basePath)
 		route, params, err := router.FindRoute(rr)
 		if err != nil {
-			next.ServeHTTP(w, r.WithContext(ctx)) // unknown path or method: the mux answers 404/405
+			// Refuse here instead of passing the request on: the mux's "GET /x" patterns
+			// also match HEAD, which would reach handlers without authentication.
+			if errors.Is(err, routers.ErrMethodNotAllowed) {
+				writeProblem(w, http.StatusMethodNotAllowed, "Method not allowed", "")
+			} else {
+				writeProblem(w, http.StatusNotFound, "Not found", "")
+			}
 			return
 		}
 
