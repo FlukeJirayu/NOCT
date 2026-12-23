@@ -125,9 +125,14 @@ async function webComponents() {
 			entry.note = 'package.json declares no license; identified from its license file.';
 		else if (!entry.license.split(' AND ').includes(pkg.license))
 			throw new Error(`${key}: declares ${pkg.license}, license file says ${entry.license}`);
-		if (pkg.name === 'tailwind-variants')
+		if (pkg.name === 'tailwind-variants') {
+			// Its README credits MIT-licensed work from these two projects but ships no license
+			// text for them. The copies in upstream-licenses/ come from the projects' repositories.
 			entry.note =
-				'the package README credits "MIT-licensed work" from tailwind-merge\n(https://github.com/dcastil/tailwind-merge), clsx (listed here) and cnfast\n(https://github.com/aidenybai/cnfast). The package has no license text for tailwind-merge\nor cnfast, so their copyright notices could not be confirmed.';
+				'the package README credits "MIT-licensed work" from tailwind-merge\n(https://github.com/dcastil/tailwind-merge), clsx (listed here) and cnfast\n(https://github.com/aidenybai/cnfast). The licenses of tailwind-merge and cnfast follow the\npackage\'s own; they were copied from those repositories.';
+			for (const name of ['tailwind-merge', 'cnfast'])
+				entry.texts.push(read(path.join(import.meta.dirname, 'upstream-licenses', `${name}.txt`)));
+		}
 		found.set(key, entry);
 	}
 	return [...found.values()];
