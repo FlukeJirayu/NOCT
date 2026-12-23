@@ -8,51 +8,73 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// Limiter counts failed logins per client IP: 5 per minute, refilling one every 12s.
+// Limiter counts failed logins per client: 5 per minute, refilling one every 12s.
+// A client is an IPv4 address or an IPv6 /64, the smallest block usually given to one site.
 type Limiter struct {
 	mu sync.Mutex
-	m  map[netip.Addr]*rate.Limiter
+	m  map[netip.Addr]*bucket
 }
+
+type bucket struct {
+	failures *rate.Limiter
+	pending  int // attempts reserved but not released yet
+}
+
+// free is how many more attempts may start, counting pending ones as failures.
+func (b *bucket) free() float64 { return b.failures.Tokens() - float64(b.pending) }
 
 const (
 	failBurst = 5
 	failEvery = time.Minute / failBurst
-	// Above this many tracked IPs, drop the ones that have fully refilled.
+	// Above this many tracked clients, drop the ones that have fully refilled.
 	sweepAt = 1024
 )
 
-func (l *Limiter) get(ip netip.Addr) *rate.Limiter {
+func clientKey(ip netip.Addr) netip.Addr {
+	ip = ip.Unmap()
+	if ip.Is6() {
+		p, _ := ip.Prefix(64) // cannot fail: 64 is valid for every IPv6 address
+		ip = p.Addr()
+	}
+	return ip
+}
+
+// Reserve claims one attempt for ip before its password is checked, so parallel attempts
+// cannot pass together. When ok, the caller must call Release; otherwise retryAfter is how
+// long until ip may try again.
+func (l *Limiter) Reserve(ip netip.Addr) (retryAfter time.Duration, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.m == nil {
-		l.m = map[netip.Addr]*rate.Limiter{}
+		l.m = map[netip.Addr]*bucket{}
 	}
 	if len(l.m) >= sweepAt {
-		for k, v := range l.m {
-			if v.Tokens() >= failBurst {
+		for k, b := range l.m {
+			if b.free() >= failBurst {
 				delete(l.m, k)
 			}
 		}
 	}
-	r, ok := l.m[ip]
-	if !ok {
-		r = rate.NewLimiter(rate.Every(failEvery), failBurst)
-		l.m[ip] = r
+	key := clientKey(ip)
+	b, found := l.m[key]
+	if !found {
+		b = &bucket{failures: rate.NewLimiter(rate.Every(failEvery), failBurst)}
+		l.m[key] = b
 	}
-	return r
+	if free := b.free(); free < 1 {
+		return time.Duration((1 - free) * float64(failEvery)), false
+	}
+	b.pending++
+	return 0, true
 }
 
-// Blocked reports whether ip has used up its failures, and how long until it may try again.
-func (l *Limiter) Blocked(ip netip.Addr) (retryAfter time.Duration, blocked bool) {
-	r := l.get(ip)
-	if r.Tokens() >= 1 {
-		return 0, false
+// Release ends an attempt from Reserve. Only a failed one counts against ip.
+func (l *Limiter) Release(ip netip.Addr, failed bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b := l.m[clientKey(ip)] // never swept while an attempt is pending
+	b.pending--
+	if failed {
+		b.failures.Allow()
 	}
-	res := r.Reserve()
-	d := res.Delay()
-	res.Cancel()
-	return d, true
 }
-
-// Fail records one failed login from ip.
-func (l *Limiter) Fail(ip netip.Addr) { l.get(ip).Allow() }

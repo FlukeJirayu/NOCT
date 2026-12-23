@@ -44,7 +44,9 @@ func TestPushWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	status := func() string {
-		w.Sync()
+		if err := w.Sync(); err != nil {
+			t.Fatal(err)
+		}
 		m, err := st.GetMonitor(ctx, row.ID)
 		if err != nil {
 			t.Fatal(err)
