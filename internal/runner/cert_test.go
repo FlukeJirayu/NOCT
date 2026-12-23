@@ -51,7 +51,9 @@ func TestCertAlertFromConfig(t *testing.T) {
 		// The beat and its cert alert commit in one transaction, so once the beat is there
 		// the alert is too, or never comes.
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-			w.Sync()
+			if err := w.Sync(); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := store.New(st.R).LatestHeartbeat(ctx, row.ID); err == nil {
 				break
 			} else if time.Now().After(deadline) {

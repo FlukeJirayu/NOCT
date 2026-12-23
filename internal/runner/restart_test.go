@@ -102,7 +102,7 @@ func TestRestartResumesMonitors(t *testing.T) {
 		perMonitor := func(query string) map[string]string {
 			t.Helper()
 			synctest.Wait()
-			w.Sync()
+			_ = w.Sync() // an error shows up as a missing row below
 			got := map[string]string{}
 			for name, id := range ids {
 				var v string
