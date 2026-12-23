@@ -39,6 +39,7 @@ export const t = {
 	overview: {
 		title: 'ภาพรวม',
 		live: 'อัปเดตสด',
+		lastChecked: (at: string) => `เช็คล่าสุด ${at}`,
 		monitors: 'Monitor',
 		upOf: (total: number) => `/ ${total} ปกติ`,
 		none: 'ยังไม่มี monitor',
@@ -51,10 +52,27 @@ export const t = {
 		now: 'ตอนนี้',
 		noOutages: 'ไม่มี monitor ล่ม',
 		attention: 'ต้องดูตอนนี้',
+		items: (n: number) => `${n} รายการ`,
 		allGood: 'ทุกอย่างปกติ',
+		warn: 'เตือน',
+		// "ล่มมา 12 นาที ตั้งแต่ 14:20"; the status word comes from t.status.
+		since: (status: string, length: string, at: string) => `${status}มา ${length} ตั้งแต่ ${at}`,
+		minutes: (n: number) => `${n} นาที`,
+		hours: (n: number) => `${n} ชม.`,
+		days: (n: number) => `${n} วัน`,
+		noReason: 'ไม่มีข้อความจากการเช็ค',
+		container: (project: string) => (project ? `container · โปรเจกต์ ${project}` : 'container'),
+		nearLimit: (used: string, pct: number, limit: string) =>
+			`RAM ${used} คิดเป็น ${pct}% ของ limit ${limit}`,
+		growing: (perDay: string) => `RAM โตต่อเนื่อง ราว ${perDay} ต่อวัน`,
+		growingSince: (length: string) => `โตมา ${length}`,
+		seeCause: 'ดูสาเหตุ',
+		seeContainer: 'ดู container',
+		ramPct: (n: number) => `${n}%`,
+		ramOf: (used: string, total: string) => `${used} จาก ${total}`,
 		events: 'เหตุการณ์ล่าสุด',
 		noEvents: 'ยังไม่มีการเปลี่ยนสถานะ',
-		top: 'ใช้ RAM มากสุด',
+		top: 'Container ที่ใช้ RAM มากสุด',
 		seeAll: 'ดูทั้งหมด'
 	},
 	bar: {
@@ -79,7 +97,7 @@ export const t = {
 		down: 'ล่ม',
 		pending: 'รอผล',
 		maintenance: 'ปิดปรับปรุง',
-		paused: 'หยุดชั่วคราว'
+		paused: 'พักไว้'
 	},
 	monitor: {
 		add: 'เพิ่ม monitor',

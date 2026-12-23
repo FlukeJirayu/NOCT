@@ -6,10 +6,11 @@
 	type Props = {
 		title: string;
 		subtitle?: string;
+		meta?: Snippet; // in place of subtitle, when it needs markup
 		back?: { href: string; label: string };
 		children?: Snippet; // status and actions on the right
 	};
-	let { title, subtitle, back, children }: Props = $props();
+	let { title, subtitle, meta, back, children }: Props = $props();
 </script>
 
 <div class="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 sm:px-6">
@@ -27,7 +28,9 @@
 	{/if}
 	<div class="min-w-0 flex-1">
 		<h1 class="truncate text-lg font-semibold" {title}>{title}</h1>
-		{#if subtitle}<p class="truncate text-sm text-muted-foreground" title={subtitle}>
+		{#if meta}
+			<div class="text-[0.8125rem] text-muted-foreground">{@render meta()}</div>
+		{:else if subtitle}<p class="truncate text-sm text-muted-foreground" title={subtitle}>
 				{subtitle}
 			</p>{/if}
 	</div>

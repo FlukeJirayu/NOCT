@@ -22,10 +22,8 @@
 
 <!-- Down stands out; healthy rows stay quiet. -->
 <li
-	class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 pr-4 pl-3.5 sm:pr-6 sm:pl-5.5 md:grid-cols-[minmax(0,14rem)_6.5rem_minmax(0,1fr)_7rem_auto]
-		{m.status === 'down'
-		? 'border-l-2 border-l-status-down bg-status-down/10'
-		: 'border-l-2 border-l-transparent'}
+	class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6 md:grid-cols-[minmax(0,14rem)_6.5rem_minmax(0,1fr)_7rem_auto]
+		{m.status === 'down' ? 'bg-status-down/10' : ''}
 		{paused ? 'opacity-60' : ''}"
 >
 	<div class="min-w-0">

@@ -58,17 +58,17 @@
 >
 	<a
 		href={resolve('/')}
-		class="mx-6 my-6 self-start rounded-sm"
+		class="mx-5 my-5 self-start rounded-sm"
 		aria-label={t.appName}
 		onclick={onnavigate}
 	>
 		<AppLogo />
 	</a>
-	<nav aria-label={t.nav.main} class="grid gap-6 overflow-y-auto">
+	<nav aria-label={t.nav.main} class="grid gap-5 overflow-y-auto px-3">
 		{#each groups as g (g.label)}
 			<div>
-				<p class="px-6 pb-2 text-xs text-muted-foreground">{g.label}</p>
-				<ul>
+				<p class="px-2.5 pb-1.5 text-xs text-muted-foreground">{g.label}</p>
+				<ul class="grid gap-0.5">
 					{#each g.links as link (link.href)}
 						<li>
 							<a
@@ -77,7 +77,7 @@
 									? 'page'
 									: undefined}
 								onclick={onnavigate}
-								class="flex h-11 items-center gap-3 border-l-2 border-transparent px-[1.375rem] text-sm text-muted-foreground -outline-offset-2 hover:text-sidebar-foreground aria-[current=page]:border-sidebar-primary aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-foreground"
+								class="flex h-11 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-foreground"
 							>
 								<link.icon class="size-4.5" aria-hidden="true" />{link.label}
 							</a>
@@ -87,7 +87,7 @@
 			</div>
 		{/each}
 	</nav>
-	<div class="mt-auto flex items-center gap-1 border-t border-sidebar-border py-3 pr-3 pl-6">
+	<div class="mt-auto flex items-center gap-1 border-t border-sidebar-border py-3 pr-3 pl-5">
 		<p class="min-w-0 flex-1 truncate text-sm" title={t.loggedInAs(username)}>
 			<span class="sr-only">{t.loggedInAs('')}</span>{username}
 		</p>
