@@ -1,0 +1,31 @@
+# Noct from the published image. Start it with: docker compose up -d
+# The README explains setup, upgrades and every environment variable.
+name: noct
+
+services:
+  noct:
+    image: ghcr.io/flukejirayu/noct:v0.1.0
+    container_name: noct # the docker commands in the README use this name
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    volumes: ["noct-data:/data"]
+    environment:
+      TZ: Etc/UTC # time zone for times in alert messages
+      # Behind a reverse proxy, see "Reverse proxy and HTTPS" in the README:
+      # PUBLIC_URL: https://status.example.com
+      # TRUSTED_PROXIES: 192.0.2.1
+      # Optional Docker monitoring, part 1 of 2. Uncomment both parts.
+      # DOCKER_HOST: tcp://docker-proxy:2375
+      # DOCKER_AUTO_MONITOR: "true"
+
+  # Optional Docker monitoring, part 2 of 2: a read-only proxy, so Noct never gets the raw
+  # Docker socket. Do not publish its port.
+  # docker-proxy:
+  #   image: tecnativa/docker-socket-proxy
+  #   restart: unless-stopped
+  #   environment: { CONTAINERS: 1 } # GET /containers/* only; POST stays off
+  #   volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+
+volumes:
+  noct-data:
+    name: noct-data # without the project prefix, as in the README
