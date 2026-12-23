@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
+	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import Plus from '@lucide/svelte/icons/plus';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/client.js';
+	import { Causes, spanText } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
@@ -96,33 +98,13 @@
 	});
 	const busiest = $derived(Math.max(4, ...hours)); // one outage alone is a short bar
 
-	// Why and since when each troubled monitor has been in its state: its latest status change.
-	type Cause = { message: string | null; time: string };
-	let causes = $state<Record<number, Cause>>({});
+	const causes = new Causes();
 	const troubledKey = $derived(troubled.map((m) => `${m.id}:${m.status}`).join());
 	$effect(() => {
-		void troubledKey;
-		let stale = false;
-		for (const m of troubled) {
-			void api
-				.GET('/monitors/{monitorId}/changes', {
-					params: { path: { monitorId: m.id }, query: { limit: 1 } }
-				})
-				.then(({ data }) => {
-					const last = data?.items[0];
-					if (!stale && last?.status === m.status) causes[m.id] = last;
-				})
-				.catch(() => {});
-		}
-		return () => (stale = true);
+		void troubledKey; // not on every beat
+		return untrack(() => causes.load(troubled));
 	});
-
-	function length(from: string): string {
-		const ms = Math.max(0, end - Date.parse(from));
-		if (ms < HOUR) return L.minutes(Math.max(1, Math.floor(ms / MINUTE)));
-		if (ms < 48 * HOUR) return L.hours(Math.floor(ms / HOUR));
-		return L.days(Math.floor(ms / (24 * HOUR)));
-	}
+	const length = (from: string) => spanText(from, end);
 	const lastChecked = $derived(
 		monitors.items.reduce((max, m) => Math.max(max, Date.parse(m.lastCheckedAt ?? '') || 0), 0)
 	);
@@ -137,15 +119,6 @@
 
 	const pct = (n: number, of: number) => (of > 0 ? (n / of) * 100 : 0);
 	const hostPct = $derived(host ? Math.round(pct(host.usedBytes, host.totalBytes)) : 0);
-	const typeLabel: Record<components['schemas']['MonitorType'], string> = {
-		http: 'HTTP',
-		tcp: 'TCP',
-		ping: 'Ping',
-		dns: 'DNS',
-		push: 'Push',
-		docker: 'Docker',
-		memory: 'RAM'
-	};
 	const monitorUrl = (id: number) => resolve('/monitors/[id]', { id: String(id) });
 </script>
 
@@ -212,25 +185,25 @@
 								<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
 									<span class="font-semibold">{m.name}</span>
 									<span class="truncate text-[0.8125rem] text-muted-foreground">
-										{typeLabel[m.type]} · {m.target}
+										{t.typeShort[m.type]} · {m.target}
 									</span>
 								</span>
-								{#if causes[m.id]}
+								{#if causes.byId[m.id]}
 									<span
 										class="block break-words {m.status === 'down'
 											? 'text-status-down'
 											: 'text-status-pending'}"
 									>
-										{causes[m.id].message ?? L.noReason}
+										{causes.byId[m.id].message ?? L.noReason}
 									</span>
 								{/if}
 							</span>
 							<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
-								{#if causes[m.id]}
+								{#if causes.byId[m.id]}
 									{L.since(
 										t.status[m.status],
-										length(causes[m.id].time),
-										dayClock.format(new Date(causes[m.id].time))
+										length(causes.byId[m.id].time),
+										dayClock.format(new Date(causes.byId[m.id].time))
 									)}
 								{/if}
 							</span>

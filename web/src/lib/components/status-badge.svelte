@@ -7,7 +7,9 @@
 	import type { components } from '#lib/api/schema.js';
 	import { t } from '#lib/strings.js';
 
-	let { status }: { status: components['schemas']['MonitorStatus'] } = $props();
+	// text replaces the status word, e.g. "ล่มมา 12 นาที".
+	type Props = { status: components['schemas']['MonitorStatus']; text?: string };
+	let { status, text }: Props = $props();
 
 	// Colour always comes with an icon and text.
 	const look = {
@@ -23,5 +25,5 @@
 <span
 	class="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap {look[status].cls}"
 >
-	<Icon class="size-4" aria-hidden="true" />{t.status[status]}
+	<Icon class="size-4" aria-hidden="true" />{text ?? t.status[status]}
 </span>

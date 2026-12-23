@@ -2,9 +2,13 @@
 	import { invalidate } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
+	import Pause from '@lucide/svelte/icons/pause';
 	import Pencil from '@lucide/svelte/icons/pencil';
+	import Play from '@lucide/svelte/icons/play';
 	import { api } from '#lib/api/client.js';
+	import { spanText } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
+	import HeartbeatBar from '#lib/components/heartbeat-bar.svelte';
 	import MemoryHistory from '#lib/components/memory-history.svelte';
 	import LogViewer from '#lib/components/log-viewer.svelte';
 	import RangePicker from '#lib/components/range-picker.svelte';
@@ -105,7 +109,33 @@
 		nextBefore = d.nextBefore;
 	}
 
-	const fmt = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'medium' });
+	const fmt = new Intl.DateTimeFormat('th-TH', {
+		day: 'numeric',
+		month: 'short',
+		hour: '2-digit',
+		minute: '2-digit'
+	});
+	const clock = new Intl.DateTimeFormat('th-TH', { timeStyle: 'medium' });
+
+	// The newest change says why and since when the monitor is in its current state.
+	const current = $derived(changes[0]?.status === status ? changes[0] : null);
+	const tone = $derived(
+		status === 'down'
+			? 'text-status-down'
+			: status === 'pending'
+				? 'text-status-pending'
+				: 'text-muted-foreground'
+	);
+	// How long each state lasted: until the next newer change, or until now.
+	const lasted = (i: number) =>
+		spanText(changes[i].time, i === 0 ? Date.now() : Date.parse(changes[i - 1].time));
+
+	async function toggle() {
+		const path =
+			status === 'paused' ? '/monitors/{monitorId}/resume' : '/monitors/{monitorId}/pause';
+		await api.POST(path, { params: { path: { monitorId: id } } });
+		void invalidate('app:monitor');
+	}
 	const s = $derived(data.stats);
 	const certDays = $derived(
 		s?.certExpiresAt ? Math.floor((Date.parse(s.certExpiresAt) - Date.now()) / (24 * HOUR)) : null
@@ -123,14 +153,57 @@
 <main>
 	<PageHeader
 		title={data.monitor.name}
-		subtitle={live?.target}
+		subtitle="{t.typeShort[data.monitor.type]}{live?.target ? ` · ${live.target}` : ''}"
 		back={{ href: resolve('/monitors'), label: L.back }}
 	>
-		<StatusBadge {status} />
+		<Button variant="outline" size="sm" onclick={toggle}>
+			{#if status === 'paused'}<Play />{t.monitor.resume}{:else}<Pause />{t.monitor.pause}{/if}
+		</Button>
 		<Button variant="outline" size="sm" href={resolve('/monitors/[id]/edit', { id: String(id) })}>
 			<Pencil />{t.monitor.edit}
 		</Button>
 	</PageHeader>
+
+	<!-- First: the state, why, and since when. -->
+	<section
+		class="flex flex-wrap items-start gap-x-10 gap-y-4 border-b px-4 py-5 sm:px-6 {status === 'down'
+			? 'bg-status-down/10'
+			: 'bg-card'}"
+	>
+		<div class="min-w-0 flex-[1_1_20rem]">
+			<p class="text-lg">
+				<StatusBadge
+					{status}
+					text={current ? t.dashboard.forSpan(t.status[status], spanText(current.time)) : undefined}
+				/>
+			</p>
+			{#if current?.message}<p class="mt-1 text-base break-words {tone}">{current.message}</p>{/if}
+			{#if current}
+				<p class="mt-1 text-[0.8125rem] text-muted-foreground">
+					{L.since(fmt.format(new Date(current.time)))}
+				</p>
+			{/if}
+		</div>
+		<dl class="grid flex-[0_1_22rem] grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+			<dt class="text-muted-foreground">{L.lastCheck}</dt>
+			<dd class="tabular-nums">
+				{live?.lastCheckedAt ? clock.format(new Date(live.lastCheckedAt)) : L.never}
+			</dd>
+			{#if data.monitor.docker?.containers.length}
+				<dt class="text-muted-foreground">{L.related}</dt>
+				<dd class="flex flex-wrap gap-x-3 gap-y-1">
+					{#each data.monitor.docker.containers as name (name)}
+						<a
+							href={resolve('/containers/[name]', { name })}
+							class="font-mono text-[0.8125rem] break-all text-primary hover:underline"
+						>
+							{name}
+						</a>
+					{/each}
+				</dd>
+			{/if}
+		</dl>
+	</section>
 
 	<!-- Every cell draws its right and bottom line; the margin hides the outer ones. -->
 	<div class="overflow-hidden border-b">
@@ -143,28 +216,38 @@
 		>
 			{#each uptimes as [r, v] (r)}
 				<div class="border-r border-b px-4 py-4 sm:px-6">
-					<dt class="text-sm text-muted-foreground">{L.uptime(L.ranges[r])}</dt>
-					<dd class="mt-1 text-2xl tabular-nums">{v == null ? t.monitor.noData : `${v}%`}</dd>
+					<dt class="text-[0.8125rem] text-muted-foreground">{L.uptime(L.ranges[r])}</dt>
+					<dd class="mt-1 text-3xl tabular-nums">{v == null ? t.monitor.noData : `${v}%`}</dd>
 				</div>
 			{/each}
 			{#if !data.monitor.memory}
 				<div class="border-r border-b px-4 py-4 sm:px-6">
-					<dt class="text-sm text-muted-foreground">{L.avgResponse}</dt>
-					<dd class="mt-1 text-2xl tabular-nums">
+					<dt class="text-[0.8125rem] text-muted-foreground">{L.avgResponse}</dt>
+					<dd class="mt-1 text-3xl tabular-nums">
 						{s?.avgResponseMs24h == null ? t.monitor.noData : t.monitor.ms(s.avgResponseMs24h)}
 					</dd>
 				</div>
 			{/if}
 			{#if certDays !== null}
 				<div class="border-r border-b px-4 py-4 sm:px-6">
-					<dt class="text-sm text-muted-foreground">{L.cert}</dt>
-					<dd class="mt-1 text-2xl tabular-nums {certDays < 14 ? 'text-status-down' : ''}">
+					<dt class="text-[0.8125rem] text-muted-foreground">{L.cert}</dt>
+					<dd class="mt-1 text-3xl tabular-nums {certDays < 14 ? 'text-status-pending' : ''}">
 						{L.certDays(certDays)}
 					</dd>
 				</div>
 			{/if}
 		</dl>
 	</div>
+
+	{#if live?.recent.length}
+		<section class="border-b px-4 py-5 sm:px-6">
+			<div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+				<h2 class="font-medium">{L.beats}</h2>
+				<p class="text-[0.8125rem] text-muted-foreground">{L.beatsLegend}</p>
+			</div>
+			<HeartbeatBar beats={live.recent} />
+		</section>
+	{/if}
 
 	{#if data.monitor.memory}
 		<MemoryHistory
@@ -193,7 +276,9 @@
 					<tr>
 						<th class="py-2 pr-4 font-medium">{L.time}</th><th class="py-2 pr-4 font-medium">
 							{L.status}
-						</th><th class="py-2 font-medium">{L.message}</th>
+						</th><th class="py-2 pr-4 font-medium">{L.lasted}</th><th class="py-2 font-medium">
+							{L.message}
+						</th>
 					</tr>
 				</thead>
 				<tbody class="divide-y">
@@ -208,6 +293,7 @@
 										{L.from(t.status[c.previousStatus])}
 									</span>{/if}
 							</td>
+							<td class="py-2 pr-4 whitespace-nowrap tabular-nums">{lasted(i)}</td>
 							<td class="py-2 break-all text-muted-foreground">{c.message ?? ''}</td>
 						</tr>
 					{/each}
@@ -217,6 +303,42 @@
 				<Button variant="outline" size="sm" class="mt-3" onclick={more}>{L.more}</Button>
 			{/if}
 		{/if}
+	</section>
+
+	<section class="border-b px-4 py-5 sm:px-6">
+		<div class="mb-3 flex items-center justify-between gap-3">
+			<h2 class="font-medium">{L.settings}</h2>
+			<a
+				href={resolve('/monitors/[id]/edit', { id: String(id) })}
+				class="text-[0.8125rem] text-primary hover:underline"
+			>
+				{t.monitor.edit}
+			</a>
+		</div>
+		<dl class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3 xl:grid-cols-5">
+			<div>
+				<dt class="text-[0.8125rem] text-muted-foreground">{L.every}</dt>
+				<dd>{L.seconds(data.monitor.intervalSeconds)}</dd>
+			</div>
+			<div>
+				<dt class="text-[0.8125rem] text-muted-foreground">{L.timeout}</dt>
+				<dd>{L.seconds(data.monitor.timeoutSeconds)}</dd>
+			</div>
+			<div>
+				<dt class="text-[0.8125rem] text-muted-foreground">{L.retries}</dt>
+				<dd>{L.times(data.monitor.retries)}</dd>
+			</div>
+			<div>
+				<dt class="text-[0.8125rem] text-muted-foreground">{L.resend}</dt>
+				<dd>{L.everyChecks(data.monitor.resendEveryChecks)}</dd>
+			</div>
+			{#if data.monitor.tags.length}
+				<div>
+					<dt class="text-[0.8125rem] text-muted-foreground">{L.tags}</dt>
+					<dd>{data.monitor.tags.join(', ')}</dd>
+				</div>
+			{/if}
+		</dl>
 	</section>
 
 	{#if data.monitor.docker}

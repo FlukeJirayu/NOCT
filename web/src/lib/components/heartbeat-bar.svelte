@@ -6,7 +6,7 @@
 	let { beats }: { beats: Beat[] } = $props();
 
 	// One SVG per row instead of a div per bar.
-	// Non-up bars are shorter so the bar reads without colour.
+	// Non-up bars are shorter and paused ones are outlines, so the bar reads without colour.
 	const BAR = 6;
 	const GAP = 2;
 	const HEIGHT = 24;
@@ -54,7 +54,9 @@
 				width={BAR}
 				height={b.status === 'up' ? HEIGHT : HEIGHT * 0.7}
 				rx="2"
-				style="fill: var(--status-{b.status})"
+				style={b.status === 'paused'
+					? 'fill: none; stroke: var(--status-paused)'
+					: `fill: var(--status-${b.status})`}
 			>
 				<title>{fmt.format(new Date(b.time))} · {t.status[b.status]}</title>
 			</rect>
