@@ -3,9 +3,11 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,11 +17,15 @@ import (
 )
 
 type fakeList struct {
-	mu   sync.Mutex
-	list []map[string]any
+	mu     sync.Mutex
+	list   []map[string]any
+	hidden string // exists, but the list does not show it
+	broken bool   // every request fails
 }
 
 func (f *fakeList) set(cs ...map[string]any) { f.mu.Lock(); f.list = cs; f.mu.Unlock() }
+
+func (f *fakeList) breakDocker(b bool) { f.mu.Lock(); f.broken = b; f.mu.Unlock() }
 
 // start is when every container of ctr started.
 var start = time.Now().Truncate(time.Second)
@@ -34,12 +40,16 @@ func newWatch(t *testing.T, f *fakeList, byProject bool) (*client, *containerWat
 	eng := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if f.broken {
+			http.Error(w, "down", http.StatusInternalServerError)
+			return
+		}
 		if r.URL.Path == "/containers/json" {
 			_ = json.NewEncoder(w).Encode(f.list)
 			return
 		}
 		name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/containers"), "/json")
-		for _, c := range f.list {
+		for _, c := range append(f.list, ctr(f.hidden, "running", nil)) {
 			if c["Names"].([]string)[0] == name {
 				_ = json.NewEncoder(w).Encode(map[string]any{"Name": name, "State": map[string]any{"Status": c["State"], "StartedAt": c["started"]}})
 				return
@@ -54,7 +64,7 @@ func newWatch(t *testing.T, f *fakeList, byProject bool) (*client, *containerWat
 	c.do("POST", "/auth/setup", admin, nil)
 	v, _ := testServers.Load(srv.URL)
 	s := v.(*Server)
-	w := &containerWatch{s: s, byProject: byProject}
+	w := &containerWatch{s: s, byProject: byProject, missing: map[string]time.Time{}}
 	return c, w
 }
 
@@ -196,5 +206,168 @@ func TestAutoMonitorGroups(t *testing.T) {
 				t.Errorf("joining a group changed its interval to %d", m.IntervalSeconds)
 			}
 		}
+	}
+}
+
+// Only auto-created monitors nobody edited go, and only once Docker has said for goneAfter
+// that the container does not exist.
+func TestAutoMonitorGone(t *testing.T) {
+	f := &fakeList{}
+	c, w := newWatch(t, f, false)
+	now := start
+	poll := func(after time.Duration) {
+		t.Helper()
+		now = now.Add(after)
+		if err := w.poll(context.Background(), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(step string, names ...string) {
+		t.Helper()
+		got := slices.Sorted(maps.Keys(groups(t, c)))
+		if !slices.Equal(got, names) {
+			t.Fatalf("%s: monitors %v, want %v", step, got, names)
+		}
+	}
+	poll(0) // first run, no containers yet
+	if res := c.do("POST", "/monitors", map[string]any{"name": "mine", "type": "docker", "tags": []string{"docker", "auto"}, "docker": map[string]any{"containers": []string{"mine"}}}, nil); res.StatusCode != 201 {
+		t.Fatal(res.StatusCode)
+	}
+	f.set(ctr("ci-job-1", "running", nil), ctr("edited", "running", nil), ctr("linked", "running", nil), ctr("mine", "running", nil), ctr("web", "running", nil))
+	poll(minUptime)
+	want("created", "ci-job-1", "edited", "linked", "mine", "web")
+
+	var list struct{ Items []MonitorSummary }
+	c.do("GET", "/monitors", nil, &list)
+	for _, m := range list.Items {
+		if m.Name == "edited" {
+			if res := c.do("PUT", "/monitors/"+itoa(m.Id), map[string]any{"name": "edited", "type": "docker", "docker": map[string]any{"containers": []string{"edited"}}}, nil); res.StatusCode != 200 {
+				t.Fatal(res.StatusCode)
+			}
+		}
+	}
+
+	stopped := ctr("web", "exited", nil)
+	f.set(stopped)
+	f.mu.Lock()
+	f.hidden = "linked"
+	f.mu.Unlock()
+	poll(time.Minute)
+	poll(goneAfter - time.Second)
+	want("before the grace period ends", "ci-job-1", "edited", "linked", "mine", "web")
+
+	// Back for one poll: the grace period starts over.
+	f.set(stopped, ctr("ci-job-1", "running", nil))
+	poll(time.Second)
+	f.set(stopped)
+	poll(time.Minute)
+
+	// Docker unreachable: nothing goes, and the time without answers does not count.
+	f.breakDocker(true)
+	for range 3 {
+		now = now.Add(goneAfter)
+		if err := w.poll(context.Background(), now); err == nil {
+			t.Fatal("poll succeeded with Docker down")
+		}
+	}
+	want("Docker unreachable", "ci-job-1", "edited", "linked", "mine", "web")
+	f.breakDocker(false)
+	poll(time.Minute)
+	want("Docker back", "ci-job-1", "edited", "linked", "mine", "web")
+
+	poll(goneAfter)
+	want("gone", "edited", "linked", "mine", "web")
+
+	// The name is forgotten: a container that returns is monitored again.
+	f.set(stopped, ctr("ci-job-1", "running", nil))
+	poll(time.Minute)
+	want("returned", "ci-job-1", "edited", "linked", "mine", "web")
+}
+
+// A group the auto-monitor started loses the containers that are gone, and goes with the
+// last one. A group the user made loses only containers the auto-monitor added.
+func TestAutoMonitorGoneGroup(t *testing.T) {
+	in := func(name, p string) map[string]any {
+		return ctr(name, "running", map[string]string{"com.docker.compose.project": p})
+	}
+	f := &fakeList{}
+	c, w := newWatch(t, f, true)
+	now := start
+	poll := func(after time.Duration) {
+		t.Helper()
+		now = now.Add(after)
+		if err := w.poll(context.Background(), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(step string, want map[string]string) {
+		t.Helper()
+		if got := groups(t, c); !maps.Equal(got, want) {
+			t.Fatalf("%s:\n got %v\nwant %v", step, got, want)
+		}
+	}
+	poll(0)
+	if res := c.do("POST", "/monitors", map[string]any{"name": "my blog", "type": "docker", "docker": map[string]any{"containers": []string{"blog-web", "blog-db"}}}, nil); res.StatusCode != 201 {
+		t.Fatal(res.StatusCode)
+	}
+	f.set(in("shop-web", "shop"), in("shop-db", "shop"), in("shop-job", "shop"), in("blog-web", "blog"), in("blog-job", "blog"))
+	poll(minUptime)
+	want("started", map[string]string{"my blog": "container blog-web, blog-db, blog-job", "shop": "container shop-web, shop-db, shop-job"})
+
+	f.set(in("shop-web", "shop"), in("shop-db", "shop"))
+	poll(0)
+	poll(goneAfter)
+	want("one gone", map[string]string{"my blog": "container blog-web, blog-db", "shop": "container shop-web, shop-db"})
+
+	f.set()
+	poll(0)
+	poll(goneAfter)
+	want("all gone", map[string]string{"my blog": "container blog-web, blog-db"})
+}
+
+// A user's edit that lands while the watcher is adding a container to the group survives,
+// and a container the user then keeps in a PUT stays when it is gone.
+func TestAutoMonitorJoinKeepsEdit(t *testing.T) {
+	labels := map[string]string{"com.docker.compose.project": "shop"}
+	f := &fakeList{}
+	c, w := newWatch(t, f, false)
+	poll := func(now time.Time) {
+		t.Helper()
+		if err := w.poll(context.Background(), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	poll(start)
+	body := map[string]any{"name": "my shop", "type": "docker", "docker": map[string]any{"containers": []string{"shop-web", "shop-db"}}}
+	var m Monitor
+	if res := c.do("POST", "/monitors", body, &m); res.StatusCode != 201 {
+		t.Fatal(res.StatusCode)
+	}
+	f.set(ctr("shop-web", "running", labels), ctr("shop-job", "running", labels))
+
+	w.s.editMu.Lock() // a PUT is in progress
+	done := make(chan error)
+	go func() { done <- w.poll(context.Background(), start.Add(minUptime)) }()
+	time.Sleep(100 * time.Millisecond) // the watcher gets as far as it can
+	in := MonitorInput{Name: "renamed", Type: Docker, Docker: &DockerConfig{Containers: []string{"shop-web", "shop-db"}}, IntervalSeconds: new(120), TimeoutSeconds: new(10)}
+	_, err := w.s.updateMonitor(context.Background(), UpdateMonitorRequestObject{MonitorId: m.Id, Body: &in}, nil)
+	w.s.editMu.Unlock()
+	if err := errors.Join(err, <-done); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"renamed": "container shop-web, shop-db, shop-job"}
+	if got := groups(t, c); !maps.Equal(got, want) {
+		t.Fatalf("after the join: %v, want %v", got, want)
+	}
+
+	body["name"], body["docker"] = "renamed", map[string]any{"containers": []string{"shop-web", "shop-db", "shop-job"}}
+	if res := c.do("PUT", "/monitors/"+itoa(m.Id), body, nil); res.StatusCode != 200 {
+		t.Fatal(res.StatusCode)
+	}
+	f.set(ctr("shop-web", "running", labels))
+	poll(start.Add(minUptime))
+	poll(start.Add(minUptime + goneAfter))
+	if got := groups(t, c); !maps.Equal(got, want) {
+		t.Errorf("after the user's PUT: %v, want %v", got, want)
 	}
 }

@@ -23,6 +23,15 @@ func (q *Queries) AddDockerSeen(ctx context.Context, arg AddDockerSeenParams) er
 	return err
 }
 
+const deleteDockerSeen = `-- name: DeleteDockerSeen :exec
+DELETE FROM docker_seen WHERE name = ?
+`
+
+func (q *Queries) DeleteDockerSeen(ctx context.Context, name string) error {
+	_, err := q.db.ExecContext(ctx, deleteDockerSeen, name)
+	return err
+}
+
 const listDockerSeen = `-- name: ListDockerSeen :many
 SELECT name FROM docker_seen
 `

@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/FlukeJirayu/NOCT/internal/docker"
@@ -43,6 +44,7 @@ type Server struct {
 	Log        *slog.Logger
 
 	logStreams atomic.Int32
+	editMu     sync.Mutex // keeps a PUT and the auto-monitor from changing monitors at the same time
 }
 
 // NewHandler returns the /api/v1 handler. Middleware order, outermost first:
