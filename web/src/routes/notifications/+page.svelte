@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Send from '@lucide/svelte/icons/send';
@@ -7,6 +8,7 @@
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
+	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import NotificationDialog from '#lib/components/notification-dialog.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -23,6 +25,7 @@
 	let editing = $state<Notification | null>(null);
 	let deleting = $state<Notification | null>(null);
 	let deleteOpen = $state(false);
+	let deleteFailed = $state(false);
 	// Result of the last test send per channel.
 	let tests = $state<Record<number, { busy?: boolean; ok?: boolean; detail?: string }>>({});
 
@@ -44,9 +47,13 @@
 
 	async function remove() {
 		if (!deleting) return;
-		await api.DELETE('/notifications/{notificationId}', {
-			params: { path: { notificationId: deleting.id } }
-		});
+		const res = await api
+			.DELETE('/notifications/{notificationId}', {
+				params: { path: { notificationId: deleting.id } }
+			})
+			.catch(() => null);
+		deleteFailed = !res?.response.ok && res?.response.status !== 404;
+		if (deleteFailed) return;
 		deleteOpen = false;
 		await refresh();
 	}
@@ -66,9 +73,26 @@
 		</Button>
 	</PageHeader>
 
-	{#if data.items.length === 0}
-		<p class="px-4 py-16 text-center text-muted-foreground">{L.empty}</p>
+	{#if !data.items}
+		<LoadFailed text={L.loadFailed} onretry={refresh} />
+	{:else if data.items.length === 0}
+		<div class="px-4 py-16 text-center">
+			<p class="mb-4 text-muted-foreground">{L.empty}</p>
+			<Button
+				variant="outline"
+				onclick={() => {
+					editing = null;
+					formOpen = true;
+				}}
+			>
+				<Plus />{L.add}
+			</Button>
+		</div>
 	{:else}
+		<p class="border-b px-4 py-3 text-sm text-muted-foreground sm:px-6">
+			{L.attachHint}
+			<a href={resolve('/monitors')} class="text-primary underline">{L.openMonitors}</a>
+		</p>
 		<ul class="divide-y border-b">
 			{#each data.items as n (n.id)}
 				<li class="grid gap-2 px-4 py-3 sm:px-6">
@@ -105,6 +129,7 @@
 								title={t.monitor.delete}
 								onclick={() => {
 									deleting = n;
+									deleteFailed = false;
 									deleteOpen = true;
 								}}
 							>
@@ -142,6 +167,9 @@
 			<Dialog.Title>{L.deleteTitle(deleting?.name ?? '')}</Dialog.Title>
 			<Dialog.Description>{L.deleteBody}</Dialog.Description>
 		</Dialog.Header>
+		{#if deleteFailed}
+			<p role="alert" class="text-sm text-destructive">{t.monitor.deleteFailed}</p>
+		{/if}
 		<Dialog.Footer>
 			<Button variant="outline" onclick={() => (deleteOpen = false)}>{t.monitor.cancel}</Button>
 			<Button variant="destructive" onclick={remove}>{t.monitor.delete}</Button>

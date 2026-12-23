@@ -3,12 +3,14 @@
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import Circle from '@lucide/svelte/icons/circle';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import Plus from '@lucide/svelte/icons/plus';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/client.js';
-	import { Causes, spanText } from '#lib/causes.svelte.js';
+	import { Causes, causeText, spanText } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
+	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -115,7 +117,28 @@
 	const containers = $derived(memory?.containers ?? []);
 	const heavy = $derived(containers.filter((c) => c.growth || nearLimit(c)));
 	const downCount = $derived(troubled.filter((m) => m.status === 'down').length);
-	const warnCount = $derived(troubled.length - downCount + heavy.length);
+	const noMonitors = $derived(monitors.loaded && monitors.items.length === 0);
+	const noChannel = $derived(!noMonitors && data.channels?.length === 0);
+	const problems = $derived(troubled.length + heavy.length + (noChannel ? 1 : 0));
+	const warnCount = $derived(problems - downCount);
+
+	// Shown while there are no monitors, so nothing can be attached yet. done is undefined
+	// when the channels could not be loaded.
+	const steps = $derived([
+		{
+			href: resolve('/monitors/new'),
+			title: L.start.monitor,
+			body: L.start.monitorBody,
+			done: false
+		},
+		{
+			href: resolve('/notifications'),
+			title: L.start.channel,
+			body: L.start.channelBody,
+			done: data.channels ? data.channels.length > 0 : undefined
+		},
+		{ href: resolve('/monitors'), title: L.start.attach, body: L.start.attachBody, done: false }
+	]);
 
 	const pct = (n: number, of: number) => (of > 0 ? (n / of) * 100 : 0);
 	const hostPct = $derived(host ? Math.round(pct(host.usedBytes, host.totalBytes)) : 0);
@@ -145,112 +168,181 @@
 		<Button href={resolve('/monitors/new')}><Plus />{t.monitor.add}</Button>
 	</PageHeader>
 
-	<!-- First on the page: what is wrong, why, and since when. One line when nothing is. -->
-	<section aria-labelledby="attention" class="border-b bg-card">
-		{#if !monitors.loaded}
-			<h2 id="attention" class="px-4 py-4 font-semibold sm:px-6">{L.attention}</h2>
-			<p class="px-4 pb-4 text-sm text-muted-foreground sm:px-6">{t.home.loading}</p>
-		{:else if troubled.length + heavy.length === 0}
-			<h2 id="attention" class="sr-only">{L.attention}</h2>
-			<p class="flex items-center gap-2 px-4 py-4 text-sm sm:px-6">
-				<CircleCheck class="size-4 text-status-up" aria-hidden="true" />{L.allGood}
-			</p>
-		{:else}
-			<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-6">
-				<h2 id="attention" class="font-semibold">
-					{L.attention}
-					<span class="font-normal text-muted-foreground">
-						{L.items(troubled.length + heavy.length)}
-					</span>
-				</h2>
-				<p class="flex gap-4">
-					{#if downCount}
-						<span class="inline-flex items-center gap-1 text-sm font-medium text-status-down">
-							{t.status.down}
-							{downCount}
-						</span>
-					{/if}
-					{#if warnCount}{@render warn(`${L.warn} ${warnCount}`)}{/if}
-				</p>
-			</div>
-			<ul>
-				{#each troubled as m (m.id)}
+	{#if noMonitors}
+		<section aria-labelledby="start" class="border-b bg-card">
+			<h2 id="start" class="px-4 py-4 font-semibold sm:px-6">{L.start.title}</h2>
+			<ol>
+				{#each steps as step, i (step.href)}
 					<li class="border-t">
 						<a
-							href={monitorUrl(m.id)}
-							class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-accent/50 sm:px-6"
+							href={step.href}
+							class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 hover:bg-accent/50 sm:px-6"
 						>
-							<span class="w-24 shrink-0"><StatusBadge status={m.status} /></span>
-							<span class="min-w-0 flex-[1_1_18rem]">
-								<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-									<span class="font-semibold">{m.name}</span>
-									<span class="truncate text-[0.8125rem] text-muted-foreground">
-										{t.typeShort[m.type]} · {m.target}
-									</span>
+							<span class="min-w-0 flex-[1_1_16rem]">
+								<span class="block font-semibold">{i + 1}. {step.title}</span>
+								<span class="block text-sm text-muted-foreground">{step.body}</span>
+							</span>
+							{#if step.done !== undefined}
+								<span
+									class="inline-flex items-center gap-1 text-sm {step.done
+										? 'font-medium text-status-up'
+										: 'text-muted-foreground'}"
+								>
+									{#if step.done}<CircleCheck class="size-4" aria-hidden="true" />{L.start.done}
+									{:else}<Circle class="size-4" aria-hidden="true" />{L.start.todo}{/if}
 								</span>
-								{#if causes.byId[m.id]}
-									<span
-										class="block break-words {m.status === 'down'
-											? 'text-status-down'
-											: 'text-status-pending'}"
-									>
-										{causes.byId[m.id].message ?? L.noReason}
-									</span>
-								{/if}
-							</span>
-							<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
-								{#if causes.byId[m.id]}
-									{L.since(
-										t.status[m.status],
-										length(causes.byId[m.id].time),
-										dayClock.format(new Date(causes.byId[m.id].time))
-									)}
-								{/if}
-							</span>
-							<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary">
-								{L.seeCause}<ArrowRight class="size-3.5" aria-hidden="true" />
-							</span>
+							{/if}
+							<ArrowRight class="size-4 text-primary" aria-hidden="true" />
 						</a>
 					</li>
 				{/each}
-				{#each heavy as c (c.name)}
-					<li class="border-t">
-						<a
-							href={resolve('/containers/[name]', { name: c.name })}
-							class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-accent/50 sm:px-6"
-						>
-							<span class="w-24 shrink-0">{@render warn(L.warn)}</span>
-							<span class="min-w-0 flex-[1_1_18rem]">
-								<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-									<span class="font-mono text-[0.84375rem] font-semibold break-all">{c.name}</span>
-									<span class="text-[0.8125rem] text-muted-foreground">
-										{L.container(c.project)}
+			</ol>
+		</section>
+	{/if}
+
+	<!-- First on the page: what is wrong, why, and since when. One line when nothing is. -->
+	{#if !noMonitors || problems}
+		<section aria-labelledby="attention" class="border-b bg-card">
+			{#if !monitors.loaded && monitors.failed}
+				<h2 id="attention" class="sr-only">{L.attention}</h2>
+				<LoadFailed
+					text={t.home.loadFailed}
+					detail={t.errors.pageFailedBody}
+					onretry={() => monitors.refetch()}
+				/>
+			{:else if !monitors.loaded}
+				<h2 id="attention" class="px-4 py-4 font-semibold sm:px-6">{L.attention}</h2>
+				<p class="px-4 pb-4 text-sm text-muted-foreground sm:px-6">{t.home.loading}</p>
+			{:else if problems === 0 && !monitors.connected}
+				<h2 id="attention" class="sr-only">{L.attention}</h2>
+				<p class="px-4 py-4 sm:px-6">{@render warn(t.home.stale)}</p>
+			{:else if problems === 0}
+				<h2 id="attention" class="sr-only">{L.attention}</h2>
+				<p class="flex items-center gap-2 px-4 py-4 text-sm sm:px-6">
+					<CircleCheck class="size-4 text-status-up" aria-hidden="true" />{L.allGood}
+				</p>
+			{:else}
+				<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-6">
+					<h2 id="attention" class="font-semibold">
+						{L.attention}
+						<span class="font-normal text-muted-foreground">
+							{L.items(problems)}
+						</span>
+					</h2>
+					<p class="flex gap-4">
+						{#if downCount}
+							<span class="inline-flex items-center gap-1 text-sm font-medium text-status-down">
+								{t.status.down}
+								{downCount}
+							</span>
+						{/if}
+						{#if warnCount}{@render warn(`${L.warn} ${warnCount}`)}{/if}
+					</p>
+				</div>
+				<ul>
+					{#each troubled as m (m.id)}
+						<li class="border-t">
+							<a
+								href={monitorUrl(m.id)}
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-accent/50 sm:px-6"
+							>
+								<span class="w-24 shrink-0"><StatusBadge status={m.status} /></span>
+								<span class="min-w-0 flex-[1_1_18rem]">
+									<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+										<span class="font-semibold">{m.name}</span>
+										<span class="truncate text-[0.8125rem] text-muted-foreground">
+											{t.typeShort[m.type]} · {m.target}
+										</span>
 									</span>
-								</span>
-								<span class="block text-status-pending">
-									{#if nearLimit(c) && c.limitBytes}
-										{L.nearLimit(
-											formatBytes(c.usedBytes),
-											Math.round(pct(c.usedBytes, c.limitBytes)),
-											formatBytes(c.limitBytes)
-										)}
-									{:else if c.growth}
-										{L.growing(formatBytes(c.growth.bytesPerDay))}
+									{#if causes.byId[m.id]}
+										<span
+											class="block break-words {m.status === 'down'
+												? 'text-status-down'
+												: 'text-status-pending'}"
+										>
+											{causeText(causes.byId[m.id].message ?? L.noReason)}
+										</span>
 									{/if}
 								</span>
-							</span>
-							<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
-								{#if c.growth}{L.growingSince(length(c.growth.since))}{/if}
-							</span>
-							<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary">
-								{L.seeContainer}<ArrowRight class="size-3.5" aria-hidden="true" />
-							</span>
-						</a>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</section>
+								<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
+									{#if causes.byId[m.id]}
+										{L.since(
+											t.status[m.status],
+											length(causes.byId[m.id].time),
+											dayClock.format(new Date(causes.byId[m.id].time))
+										)}
+									{/if}
+								</span>
+								<span
+									class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary"
+								>
+									{L.seeCause}<ArrowRight class="size-3.5" aria-hidden="true" />
+								</span>
+							</a>
+						</li>
+					{/each}
+					{#if noChannel}
+						<li class="border-t">
+							<a
+								href={resolve('/notifications')}
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-accent/50 sm:px-6"
+							>
+								<span class="w-24 shrink-0">{@render warn(L.warn)}</span>
+								<span class="min-w-0 flex-[1_1_18rem]">
+									<span class="block font-semibold">{L.noChannel}</span>
+									<span class="block text-status-pending">{L.noChannelBody}</span>
+								</span>
+								<span
+									class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary"
+								>
+									{t.notify.add}<ArrowRight class="size-3.5" aria-hidden="true" />
+								</span>
+							</a>
+						</li>
+					{/if}
+					{#each heavy as c (c.name)}
+						<li class="border-t">
+							<a
+								href={resolve('/containers/[name]', { name: c.name })}
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-accent/50 sm:px-6"
+							>
+								<span class="w-24 shrink-0">{@render warn(L.warn)}</span>
+								<span class="min-w-0 flex-[1_1_18rem]">
+									<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+										<span class="font-mono text-[0.84375rem] font-semibold break-all">
+											{c.name}
+										</span>
+										<span class="text-[0.8125rem] text-muted-foreground">
+											{L.container(c.project)}
+										</span>
+									</span>
+									<span class="block text-status-pending">
+										{#if nearLimit(c) && c.limitBytes}
+											{L.nearLimit(
+												formatBytes(c.usedBytes),
+												Math.round(pct(c.usedBytes, c.limitBytes)),
+												formatBytes(c.limitBytes)
+											)}
+										{:else if c.growth}
+											{L.growing(formatBytes(c.growth.bytesPerDay))}
+										{/if}
+									</span>
+								</span>
+								<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
+									{#if c.growth}{L.growingSince(length(c.growth.since))}{/if}
+								</span>
+								<span
+									class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary"
+								>
+									{L.seeContainer}<ArrowRight class="size-3.5" aria-hidden="true" />
+								</span>
+							</a>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
+	{/if}
 
 	<div class="grid grid-cols-1 border-b max-sm:divide-y sm:grid-cols-3 sm:divide-x">
 		<section class="px-4 py-[1.125rem] sm:px-6">
@@ -363,7 +455,9 @@
 								</span>
 								<span class="min-w-0 flex-[1_1_12rem] break-words">
 									<span class="font-medium">{c.monitorName}</span>
-									{#if c.message}<span class="text-muted-foreground">{c.message}</span>{/if}
+									{#if c.message}<span class="text-muted-foreground">
+											{causeText(c.message)}
+										</span>{/if}
 								</span>
 							</a>
 						</li>
@@ -373,6 +467,11 @@
 				<p class="text-sm text-muted-foreground">
 					{recent ? L.noEvents : changesFailed ? t.detail.loadFailed : t.home.loading}
 				</p>
+				{#if !recent && changesFailed}
+					<Button variant="outline" size="sm" class="mt-3" onclick={loadChanges}>
+						{t.containers.retry}
+					</Button>
+				{/if}
 			{/if}
 		</section>
 
@@ -407,8 +506,17 @@
 				</ul>
 			{:else}
 				<p class="text-sm text-muted-foreground">
-					{memory?.docker === 'off' ? t.memory.dockerOff : t.memory.nothing}
+					{!memory
+						? t.memory.loadFailed
+						: memory.docker === 'off'
+							? t.memory.dockerOff
+							: t.memory.nothing}
 				</p>
+				{#if !memory}
+					<Button variant="outline" size="sm" class="mt-3" onclick={() => invalidate('app:memory')}>
+						{t.containers.retry}
+					</Button>
+				{/if}
 			{/if}
 		</section>
 	</div>

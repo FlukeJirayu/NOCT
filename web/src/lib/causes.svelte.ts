@@ -16,6 +16,14 @@ export function spanText(from: string | number, now = Date.now()): string {
 	return t.span.days(Math.floor(ms / (24 * HOUR)));
 }
 
+// What the server says when a docker monitor's only container does not exist. A group
+// monitor's message names the missing one instead, so it never equals this.
+export const CONTAINER_GONE = 'container not found';
+
+// A check message as shown to people; other messages stay as the server sends them.
+export const causeText = (message: string) =>
+	message === CONTAINER_GONE ? t.monitor.gone : message;
+
 // Why and since when a monitor has been in its state: its latest status change.
 // The monitor list has no message, so each troubled monitor costs one small request.
 export class Causes {

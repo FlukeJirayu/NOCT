@@ -18,6 +18,7 @@ class MonitorStore {
 	items = $state<Summary[]>([]);
 	loaded = $state(false);
 	connected = $state(false);
+	failed = $state(false); // the last fetch, or the stream, failed
 
 	#source: EventSource | null = null;
 	#retry: ReturnType<typeof setTimeout> | undefined;
@@ -38,7 +39,8 @@ class MonitorStore {
 		try {
 			do {
 				this.#dirty = false;
-				const { data } = await api.GET('/monitors');
+				const { data } = await api.GET('/monitors').catch(() => ({ data: undefined }));
+				this.failed = !data;
 				if (data) {
 					this.items = data.items;
 					this.loaded = true;
@@ -74,6 +76,7 @@ class MonitorStore {
 		};
 		es.onerror = () => {
 			this.connected = false;
+			this.failed = true;
 			// The browser retries by itself unless the response was not 200 (e.g. 401 after
 			// the session expired); then it gives up, so try again later.
 			if (es.readyState === EventSource.CLOSED && this.#source === es) {
@@ -123,3 +126,19 @@ class MonitorStore {
 }
 
 export const monitors = new MonitorStore();
+
+// Both return whether the server did it.
+export async function setPaused(monitorId: number, paused: boolean): Promise<boolean> {
+	const path = paused ? '/monitors/{monitorId}/pause' : '/monitors/{monitorId}/resume';
+	return api.POST(path, { params: { path: { monitorId } } }).then(
+		({ response }) => response.ok,
+		() => false
+	);
+}
+
+export async function deleteMonitor(monitorId: number): Promise<boolean> {
+	return api.DELETE('/monitors/{monitorId}', { params: { path: { monitorId } } }).then(
+		({ response }) => response.ok || response.status === 404, // already gone
+		() => false
+	);
+}

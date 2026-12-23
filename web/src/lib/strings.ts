@@ -37,7 +37,9 @@ const th = {
 		empty: 'ยังไม่มี monitor',
 		title: 'Monitor ทั้งหมด',
 		loading: 'กำลังโหลด…',
-		reconnecting: 'ขาดการเชื่อมต่อแบบ realtime กำลังเชื่อมต่อใหม่…'
+		reconnecting: 'ขาดการเชื่อมต่อแบบ realtime กำลังเชื่อมต่อใหม่…',
+		stale: 'กำลังเชื่อมต่อใหม่ ข้อมูลที่เห็นอาจไม่ล่าสุด',
+		loadFailed: 'โหลดรายการ monitor ไม่สำเร็จ'
 	},
 	overview: {
 		title: 'ภาพรวม',
@@ -61,6 +63,19 @@ const th = {
 		// "ล่มมา 12 นาที ตั้งแต่ 14:20"; the status word comes from t.status.
 		since: (status: string, length: string, at: string) => `${status}มา ${length} ตั้งแต่ ${at}`,
 		noReason: 'ไม่มีข้อความจากการเช็ค',
+		noChannel: 'ยังไม่มีช่องทางแจ้งเตือน',
+		noChannelBody: 'ถ้า monitor ล่ม จะไม่มีใครได้รับข้อความ',
+		start: {
+			title: 'เริ่มใช้งานใน 3 ขั้น',
+			done: 'เสร็จแล้ว',
+			todo: 'ยังไม่ได้ทำ',
+			monitor: 'เพิ่ม monitor',
+			monitorBody: 'เลือกเว็บ, API หรือ container ที่อยากให้ Noct เฝ้าดู',
+			channel: 'เพิ่มช่องทางแจ้งเตือน',
+			channelBody: 'เลือกว่าจะรับข้อความทางไหน เช่น Discord, Telegram หรือ Email',
+			attach: 'ผูกช่องทางกับ monitor',
+			attachBody: 'เปิด monitor กดแก้ไข แล้วเลือกช่องทางในหัวข้อ “ส่งแจ้งเตือนไปที่”'
+		},
 		container: (project: string) => (project ? `container · โปรเจกต์ ${project}` : 'container'),
 		nearLimit: (used: string, pct: number, limit: string) =>
 			`RAM ${used} คิดเป็น ${pct}% ของ limit ${limit}`,
@@ -131,6 +146,12 @@ const th = {
 		noData: 'ยังไม่มีข้อมูล',
 		ms: (n: number) => `${n} ms`,
 		notFound: 'ไม่พบ monitor นี้',
+		updateFailed: (name: string) => `เปลี่ยนสถานะของ ${name} ไม่สำเร็จ ลองใหม่อีกครั้ง`,
+		deleteFailed: 'ลบไม่สำเร็จ ลองใหม่อีกครั้ง',
+		gone: 'container นี้ถูกลบหรือเปลี่ยนชื่อแล้ว',
+		goneHint: 'ถ้าไม่ใช้แล้ว ให้ลบ monitor นี้ ถ้ายังใช้อยู่ ให้แก้ไขแล้วเลือก container ตัวอื่น',
+		pickContainer: 'เลือก container อื่น',
+		deleteThis: 'ลบ monitor นี้',
 		sections: {
 			basic: 'ทั่วไป',
 			check: 'การเช็ค',
@@ -294,13 +315,20 @@ const th = {
 		testFailed: (detail: string) => `ส่งไม่สำเร็จ: ${detail}`,
 		lastError: (msg: string, at: string) => `ส่งไม่ถึงล่าสุด ${at}: ${msg}`,
 		deleteTitle: (name: string) => `ลบ ${name}`,
+		loadFailed: 'โหลดช่องทางแจ้งเตือนไม่สำเร็จ',
+		attachHint: 'ช่องทางจะได้รับข้อความจาก monitor ที่ผูกไว้เท่านั้น ผูกได้ในหน้าแก้ไขของแต่ละ monitor',
+		openMonitors: 'ไปที่ Monitor',
 		deleteBody: 'ลบช่องทางนี้และเลิกผูกกับทุก monitor ข้อความที่ค้างในคิวจะไม่ถูกส่ง',
 		actionsFor: (name: string) => `จัดการ ${name}`
 	},
 	containers: {
 		title: 'Container',
 		search: 'ค้นหาชื่อหรือ image',
-		empty: 'ไม่พบ container',
+		empty: 'Docker ยังไม่มี container',
+		noSearchMatch: 'ไม่มี container ที่ตรงกับคำค้น',
+		clearSearch: 'ล้างคำค้น',
+		gone: (names: string) => `ไม่พบ ${names} แล้ว container อาจถูกลบหรือเปลี่ยนชื่อ`,
+		editMonitor: 'แก้ไข monitor',
 		count: (shown: number, total: number) =>
 			shown === total ? `${total} container` : `${shown} จาก ${total} container`,
 		logs: 'ดู log',
@@ -362,6 +390,7 @@ const th = {
 		loadFailed: 'โหลดข้อมูลหน่วยความจำไม่สำเร็จ',
 		dockerError: 'อ่านข้อมูลจาก Docker รอบล่าสุดไม่ได้ จึงไม่มีรายการ container',
 		dockerOff: 'ยังไม่ได้เชื่อม Docker จึงดูได้เฉพาะ RAM ของทั้งเครื่อง',
+		dockerHow: 'ดูวิธีเชื่อม Docker',
 		host: 'RAM ของเซิร์ฟเวอร์',
 		of: (total: string) => `/ ${total}`,
 		noHost: 'อ่าน RAM ของเครื่องไม่ได้ เพราะ Noct ไม่ได้รันบน Linux',
@@ -415,6 +444,8 @@ const th = {
 		copied: 'คัดลอกแล้ว',
 		usage: 'ใช้กับ /metrics ได้ด้วย เช่นตั้ง bearer_token ใน Prometheus',
 		noKeys: 'ยังไม่มี API key',
+		loadFailed: 'โหลดรายการ API key ไม่สำเร็จ',
+		revokeFailed: 'เพิกถอนไม่สำเร็จ key นี้ยังใช้ได้อยู่ ลองใหม่อีกครั้ง',
 		lastUsed: (at: string) => `ใช้ล่าสุด ${at}`,
 		neverUsed: 'ยังไม่เคยใช้',
 		expires: (at: string) => `หมดอายุ ${at}`,
@@ -441,6 +472,11 @@ const th = {
 		setupDone: 'มีผู้ดูแลอยู่แล้ว ให้เข้าสู่ระบบแทน',
 		setupTokenWrong: 'Setup token ไม่ถูกต้อง ดูค่าล่าสุดใน log ของ server',
 		setupTokenMissing: 'กรอก setup token จาก log ของ server',
+		pageNotFound: 'ไม่พบหน้านี้',
+		notFoundBody: 'อาจถูกลบไปแล้ว หรือลิงก์ไม่ถูกต้อง',
+		toOverview: 'กลับไปหน้าภาพรวม',
+		pageFailed: 'โหลดหน้านี้ไม่สำเร็จ',
+		pageFailedBody: 'เชื่อมต่อ server ไม่ได้ หรือ server กำลังเริ่มใหม่ รอสักครู่แล้วลองใหม่',
 		network: 'เชื่อมต่อ server ไม่ได้',
 		unknown: 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง'
 	}
@@ -485,7 +521,9 @@ const en: typeof th = {
 		empty: 'No monitors yet',
 		title: 'All monitors',
 		loading: 'Loading…',
-		reconnecting: 'Live updates lost. Reconnecting…'
+		reconnecting: 'Live updates lost. Reconnecting…',
+		stale: 'Reconnecting. What you see may be out of date.',
+		loadFailed: 'Could not load the monitors'
 	},
 	overview: {
 		title: 'Overview',
@@ -510,6 +548,19 @@ const en: typeof th = {
 		// "Down for 12 min, since 14:20"; the status word comes from t.status.
 		since: (status: string, length: string, at: string) => `${status} for ${length}, since ${at}`,
 		noReason: 'The check gave no message',
+		noChannel: 'No notification channels',
+		noChannelBody: 'If a monitor goes down, nobody gets a message',
+		start: {
+			title: 'Get started in 3 steps',
+			done: 'Done',
+			todo: 'To do',
+			monitor: 'Add a monitor',
+			monitorBody: 'Pick a website, API or container for Noct to watch',
+			channel: 'Add a notification channel',
+			channelBody: 'Choose where messages go, for example Discord, Telegram or email',
+			attach: 'Attach the channel to the monitor',
+			attachBody: 'Open the monitor, choose Edit, then pick the channel under “Send alerts to”'
+		},
 		container: (project: string) => (project ? `container · project ${project}` : 'container'),
 		nearLimit: (used: string, pct: number, limit: string) =>
 			`Uses ${used} of RAM, ${pct}% of its ${limit} limit`,
@@ -582,6 +633,13 @@ const en: typeof th = {
 		noData: 'No data yet',
 		ms: (n: number) => `${n} ms`,
 		notFound: 'Monitor not found',
+		updateFailed: (name: string) => `Could not change ${name}. Try again.`,
+		deleteFailed: 'Could not delete it. Try again.',
+		gone: 'This container was removed or renamed',
+		goneHint:
+			'If you no longer need it, delete this monitor. Otherwise edit the monitor and pick another container.',
+		pickContainer: 'Pick another container',
+		deleteThis: 'Delete this monitor',
 		sections: {
 			basic: 'General',
 			check: 'Check',
@@ -760,6 +818,10 @@ const en: typeof th = {
 		testFailed: (detail: string) => `Could not send: ${detail}`,
 		lastError: (msg: string, at: string) => `Last delivery failed ${at}: ${msg}`,
 		deleteTitle: (name: string) => `Delete ${name}`,
+		loadFailed: 'Could not load the notification channels',
+		attachHint:
+			'A channel gets messages only from monitors it is attached to. Attach it on the edit page of each monitor.',
+		openMonitors: 'Go to monitors',
 		deleteBody:
 			'This deletes the channel and detaches it from every monitor. Messages still in the queue are not sent.',
 		actionsFor: (name: string) => `Manage ${name}`
@@ -767,7 +829,11 @@ const en: typeof th = {
 	containers: {
 		title: 'Containers',
 		search: 'Search name or image',
-		empty: 'No containers found',
+		empty: 'Docker has no containers yet',
+		noSearchMatch: 'No containers match the search',
+		clearSearch: 'Clear search',
+		gone: (names: string) => `Not found: ${names}. It may have been removed or renamed.`,
+		editMonitor: 'Edit monitor',
 		count: (shown: number, total: number) =>
 			shown === total
 				? `${total} ${total === 1 ? 'container' : 'containers'}`
@@ -829,6 +895,7 @@ const en: typeof th = {
 		loadFailed: 'Could not load the memory data',
 		dockerError: 'The last read from Docker failed, so no containers are listed',
 		dockerOff: 'Docker is not connected, so only the RAM of the whole server is shown',
+		dockerHow: 'How to connect Docker',
 		host: 'Server RAM',
 		of: (total: string) => `/ ${total}`,
 		noHost: 'Cannot read the server’s RAM because Noct is not running on Linux',
@@ -883,6 +950,8 @@ const en: typeof th = {
 		copied: 'Copied',
 		usage: 'It also works for /metrics, for example as bearer_token in Prometheus',
 		noKeys: 'No API keys yet',
+		loadFailed: 'Could not load the API keys',
+		revokeFailed: 'Could not revoke it. The key still works. Try again.',
 		lastUsed: (at: string) => `Last used ${at}`,
 		neverUsed: 'Never used',
 		expires: (at: string) => `Expires ${at}`,
@@ -909,6 +978,11 @@ const en: typeof th = {
 		setupDone: 'An admin already exists. Log in instead.',
 		setupTokenWrong: 'Wrong setup token. Find the latest one in the server log.',
 		setupTokenMissing: 'Enter the setup token from the server log',
+		pageNotFound: 'Page not found',
+		notFoundBody: 'It may have been deleted, or the link is wrong',
+		toOverview: 'Back to overview',
+		pageFailed: 'Could not load this page',
+		pageFailedBody: 'The server cannot be reached or is restarting. Wait a moment and try again.',
 		network: 'Cannot reach the server',
 		unknown: 'Something went wrong. Try again.'
 	}

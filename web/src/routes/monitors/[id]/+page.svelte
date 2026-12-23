@@ -1,13 +1,15 @@
 <script lang="ts">
-	import { invalidate } from '$app/navigation';
+	import { goto, invalidate } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import Pause from '@lucide/svelte/icons/pause';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Play from '@lucide/svelte/icons/play';
+	import Trash from '@lucide/svelte/icons/trash-2';
 	import { api } from '#lib/api/client.js';
-	import { spanText } from '#lib/causes.svelte.js';
+	import { CONTAINER_GONE, causeText, spanText } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
+	import DeleteMonitorDialog from '#lib/components/delete-monitor-dialog.svelte';
 	import HeartbeatBar from '#lib/components/heartbeat-bar.svelte';
 	import MemoryHistory from '#lib/components/memory-history.svelte';
 	import LogViewer from '#lib/components/log-viewer.svelte';
@@ -16,7 +18,7 @@
 	import ResponseChart from '#lib/components/response-chart.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { monitors } from '#lib/monitors.svelte.js';
+	import { deleteMonitor, monitors, setPaused } from '#lib/monitors.svelte.js';
 	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
@@ -130,11 +132,21 @@
 	const lasted = (i: number) =>
 		spanText(changes[i].time, i === 0 ? Date.now() : Date.parse(changes[i - 1].time));
 
+	const gone = $derived(
+		data.monitor.type === 'docker' && status === 'down' && current?.message === CONTAINER_GONE
+	);
+	const editUrl = $derived(resolve('/monitors/[id]/edit', { id: String(id) }));
+	let deleteOpen = $state(false);
+	let toggleFailed = $state(false);
+
 	async function toggle() {
-		const path =
-			status === 'paused' ? '/monitors/{monitorId}/resume' : '/monitors/{monitorId}/pause';
-		await api.POST(path, { params: { path: { monitorId: id } } });
-		void invalidate('app:monitor');
+		toggleFailed = !(await setPaused(id, status !== 'paused'));
+		if (!toggleFailed) void invalidate('app:monitor');
+	}
+	async function remove() {
+		const ok = await deleteMonitor(id);
+		if (ok) await goto(resolve('/monitors'));
+		return ok;
 	}
 	const s = $derived(data.stats);
 	const certDays = $derived(
@@ -159,10 +171,16 @@
 		<Button variant="outline" size="sm" onclick={toggle}>
 			{#if status === 'paused'}<Play />{t.monitor.resume}{:else}<Pause />{t.monitor.pause}{/if}
 		</Button>
-		<Button variant="outline" size="sm" href={resolve('/monitors/[id]/edit', { id: String(id) })}>
+		<Button variant="outline" size="sm" href={editUrl}>
 			<Pencil />{t.monitor.edit}
 		</Button>
 	</PageHeader>
+
+	{#if toggleFailed}
+		<p role="alert" class="border-b px-4 py-3 text-sm break-words text-destructive sm:px-6">
+			{t.monitor.updateFailed(data.monitor.name)}
+		</p>
+	{/if}
 
 	<!-- First: the state, why, and since when. -->
 	<section
@@ -177,11 +195,24 @@
 					text={current ? t.dashboard.forSpan(t.status[status], spanText(current.time)) : undefined}
 				/>
 			</p>
-			{#if current?.message}<p class="mt-1 text-base break-words {tone}">{current.message}</p>{/if}
+			{#if current?.message}<p class="mt-1 text-base break-words {tone}">
+					{causeText(current.message)}
+				</p>{/if}
 			{#if current}
 				<p class="mt-1 text-[0.8125rem] text-muted-foreground">
 					{L.since(fmt.format(new Date(current.time)))}
 				</p>
+			{/if}
+			{#if gone}
+				<p class="mt-3 text-sm">{t.monitor.goneHint}</p>
+				<div class="mt-3 flex flex-wrap gap-2">
+					<Button variant="outline" size="sm" href={editUrl}>
+						<Pencil />{t.monitor.pickContainer}
+					</Button>
+					<Button variant="outline" size="sm" onclick={() => (deleteOpen = true)}>
+						<Trash />{t.monitor.deleteThis}
+					</Button>
+				</div>
 			{/if}
 		</div>
 		<dl class="grid flex-[0_1_22rem] grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
@@ -308,10 +339,7 @@
 	<section class="border-b px-4 py-5 sm:px-6">
 		<div class="mb-3 flex items-center justify-between gap-3">
 			<h2 class="font-medium">{L.settings}</h2>
-			<a
-				href={resolve('/monitors/[id]/edit', { id: String(id) })}
-				class="text-[0.8125rem] text-primary hover:underline"
-			>
+			<a href={editUrl} class="text-[0.8125rem] text-primary hover:underline">
 				{t.monitor.edit}
 			</a>
 		</div>
@@ -345,8 +373,10 @@
 		<section class="border-b px-4 py-5 sm:px-6">
 			<h2 class="mb-4 font-medium">{t.containers.logTitle}</h2>
 			<div class="h-[36rem]">
-				<LogViewer names={data.monitor.docker.containers} />
+				<LogViewer names={data.monitor.docker.containers} editHref={editUrl} />
 			</div>
 		</section>
 	{/if}
 </main>
+
+<DeleteMonitorDialog name={data.monitor.name} bind:open={deleteOpen} ondelete={remove} />

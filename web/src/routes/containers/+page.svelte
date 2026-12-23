@@ -7,9 +7,9 @@
 	import Clock from '@lucide/svelte/icons/clock';
 	import ScrollText from '@lucide/svelte/icons/scroll-text';
 	import Plus from '@lucide/svelte/icons/plus';
-	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { formatBytes } from '#lib/memory.js';
 	import { groupByProject } from '#lib/containers.js';
@@ -118,18 +118,16 @@
 			<h2 class="font-semibold">{L.offTitle}</h2>
 			<p class="text-sm text-muted-foreground">{L.offBody}</p>
 			<pre class="overflow-x-auto rounded-md bg-muted p-3 text-xs">{dockerHostExample}</pre>
-		</div>
-	{:else if data.error}
-		<div class="flex flex-wrap items-center gap-3 border-b px-4 py-6 sm:px-6">
-			<TriangleAlert class="size-5 shrink-0 text-destructive" aria-hidden="true" />
-			<div class="grid gap-0.5">
-				<p class="font-medium">{L.error}</p>
-				<p class="text-sm break-all text-muted-foreground">{data.error}</p>
-			</div>
-			<Button variant="outline" class="ml-auto" onclick={() => invalidate('app:containers')}>
+			<Button
+				variant="outline"
+				class="justify-self-start"
+				onclick={() => invalidate('app:containers')}
+			>
 				{L.retry}
 			</Button>
 		</div>
+	{:else if data.error !== null}
+		<LoadFailed text={L.error} detail={data.error} onretry={() => invalidate('app:containers')} />
 	{:else}
 		<div class="flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:px-6">
 			<Input
@@ -162,9 +160,15 @@
 			</p>
 		</div>
 		{#if shown.length === 0}
-			<p class="px-4 py-16 text-center text-muted-foreground">
-				{L.empty}
-			</p>
+			<div class="px-4 py-16 text-center">
+				{#if data.containers.length}
+					<p class="mb-3 text-muted-foreground">{L.noSearchMatch}</p>
+					<Button variant="outline" onclick={() => (q = '')}>{L.clearSearch}</Button>
+				{:else}
+					<p class="mb-3 text-muted-foreground">{L.empty}</p>
+					<Button variant="outline" onclick={() => invalidate('app:containers')}>{L.retry}</Button>
+				{/if}
+			</div>
 		{:else}
 			{#if grouped}
 				<div>
