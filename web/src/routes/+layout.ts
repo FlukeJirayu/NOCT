@@ -18,9 +18,10 @@ export const load: LayoutLoad = async ({ url }) => {
 	const login = resolve('/login');
 
 	const health = await api.GET('/healthz').catch(() => null);
-	if (!health?.data) return unavailable();
+	// 503: Noct runs but is unhealthy (say, a full disk). The pages still load, and are needed then.
+	if (!health?.data && health?.response.status !== 503) return unavailable();
 
-	if (health.data.setupRequired) {
+	if (health.data?.setupRequired) {
 		if (url.pathname !== setup) redirect(307, setup);
 		return { user: null };
 	}
