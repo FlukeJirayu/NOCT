@@ -744,3 +744,8 @@ distribute it, commercially or not, provided that you:
 The license also grants a patent license from each contributor. That patent license
 ends for anyone who sues over patents in this work. The software is provided "as is",
 without warranty.
+
+Licenses of the third-party software in the binary are in
+`licenses/THIRD-PARTY-NOTICES.txt` (in the image: `/licenses/THIRD-PARTY-NOTICES.txt`).
+Run `make notices` after you change a Go or web dependency; CI fails when the file is out
+of date.
