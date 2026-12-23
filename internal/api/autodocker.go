@@ -22,6 +22,8 @@ const maxContainers = 50 // DockerConfig.containers maxItems
 const (
 	minUptime = 10 * time.Minute // a new container runs this long before it gets a monitor
 	goneAfter = 10 * time.Minute // a container is missing this long before its monitor goes
+
+	pollTimeout = 30 * time.Second // a Docker that accepts but never answers must not stop the loop
 )
 
 // WatchContainers creates a docker monitor for each new container and deletes it once the
@@ -44,7 +46,7 @@ const (
 //   - A new container of a Compose project that already has a group monitor joins it.
 //     With byProject, the first new container of a project starts such a group.
 func (s *Server) WatchContainers(ctx context.Context, interval time.Duration, byProject bool) {
-	w := &containerWatch{s: s, byProject: byProject, missing: map[string]time.Time{}}
+	w := &containerWatch{s: s, byProject: byProject, timeout: pollTimeout, missing: map[string]time.Time{}}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -62,10 +64,13 @@ func (s *Server) WatchContainers(ctx context.Context, interval time.Duration, by
 type containerWatch struct {
 	s         *Server
 	byProject bool
+	timeout   time.Duration        // of one poll
 	missing   map[string]time.Time // auto_containers not in the list, since when
 }
 
 func (w *containerWatch) poll(ctx context.Context, now time.Time) error {
+	ctx, cancel := context.WithTimeout(ctx, w.timeout)
+	defer cancel()
 	s := w.s
 	list, err := s.Docker.List(ctx)
 	if err != nil {

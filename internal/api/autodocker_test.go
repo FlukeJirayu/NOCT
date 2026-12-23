@@ -64,7 +64,7 @@ func newWatch(t *testing.T, f *fakeList, byProject bool) (*client, *containerWat
 	c.do("POST", "/auth/setup", admin, nil)
 	v, _ := testServers.Load(srv.URL)
 	s := v.(*Server)
-	w := &containerWatch{s: s, byProject: byProject, missing: map[string]time.Time{}}
+	w := &containerWatch{s: s, byProject: byProject, timeout: pollTimeout, missing: map[string]time.Time{}}
 	return c, w
 }
 
@@ -369,5 +369,25 @@ func TestAutoMonitorJoinKeepsEdit(t *testing.T) {
 	poll(start.Add(minUptime + goneAfter))
 	if got := groups(t, c); !maps.Equal(got, want) {
 		t.Errorf("after the user's PUT: %v, want %v", got, want)
+	}
+}
+
+// A Docker proxy that accepts the request but never answers must not hang the watcher.
+func TestAutoMonitorPollTimeout(t *testing.T) {
+	stop := make(chan struct{})
+	eng := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
+	defer eng.Close()
+	defer close(stop)
+	dc, _ := docker.New("tcp://" + strings.TrimPrefix(eng.URL, "http://"))
+	w := &containerWatch{s: &Server{Docker: dc}, timeout: 50 * time.Millisecond}
+	done := make(chan error, 1)
+	go func() { done <- w.poll(context.Background(), start) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("poll error %v, want deadline exceeded", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("poll still waiting for Docker")
 	}
 }
