@@ -35,8 +35,9 @@ type Runner struct {
 	log   *slog.Logger
 	ctx   context.Context // server lifetime; never a request context
 
-	mu   sync.Mutex
-	live map[int64]*live
+	mu        sync.Mutex
+	live      map[int64]*live
+	lastCheck time.Time // when a check last completed, for any monitor
 
 	done chan struct{} // closed when the scheduler has stopped
 }
@@ -52,14 +53,21 @@ type live struct {
 	// lastPush is the last signal of a push monitor. It starts at load, resume or reset time,
 	// so a server that was down does not mark every push monitor down on start.
 	lastPush time.Time
+	// due is when the next check should start, zero while none is scheduled. Guarded by
+	// Runner.mu, not mu, which stays locked while the writer is stuck.
+	due time.Time
 }
 
 const workers = 50 // concurrent checks
 
+// stallAfter is how late a check may be before Stalled. A check may take its timeout, at
+// most 60 s, and the rest is slack.
+const stallAfter = 3 * time.Minute
+
 // New makes a runner that lives until ctx ends. Call Start before any other method.
 func New(ctx context.Context, st *store.Store, w *stats.Writer, probe Probe, log *slog.Logger) *Runner {
 	r := &Runner{ctx: ctx, st: st, w: w, probe: probe, log: log, live: map[int64]*live{}, done: make(chan struct{})}
-	r.sched = scheduler.New(r.job, workers, r.fallback, log)
+	r.sched = scheduler.New(r.run, workers, r.fallback, log)
 	return r
 }
 
@@ -89,7 +97,7 @@ func (r *Runner) Start() error {
 			if row.Type == "push" {
 				delay = interval(row) // a full window from now, see live.lastPush
 			}
-			r.sched.Set(ctx, row.ID, delay)
+			r.schedule(row.ID, delay)
 		}
 	}
 	return nil
@@ -130,6 +138,46 @@ func (r *Runner) fallback(id int64) time.Duration {
 		return interval(l.row)
 	}
 	return time.Minute
+}
+
+// schedule sets the next check of a loaded monitor.
+func (r *Runner) schedule(id int64, delay time.Duration) {
+	r.mu.Lock()
+	if l := r.live[id]; l != nil {
+		l.due = time.Now().Add(delay)
+	}
+	r.mu.Unlock()
+	r.sched.Set(r.ctx, id, delay)
+}
+
+// run is job plus the bookkeeping for Stalled. A check that panics does not count as completed.
+func (r *Runner) run(ctx context.Context, id int64) time.Duration {
+	next := r.job(ctx, id)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lastCheck = time.Now()
+	if l := r.live[id]; l != nil && !l.due.IsZero() { // zero: paused during the check
+		l.due = r.lastCheck.Add(next)
+	}
+	return next
+}
+
+// Stalled reports that checking has stopped: a monitor is long overdue and no check of any
+// monitor has completed in the meantime. One slow monitor, or a full worker pool that still
+// makes progress, is not a stall.
+func (r *Runner) Stalled() bool {
+	limit := time.Now().Add(-stallAfter)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.lastCheck.After(limit) {
+		return false
+	}
+	for _, l := range r.live {
+		if !l.due.IsZero() && l.due.Before(limit) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Runner) job(ctx context.Context, id int64) time.Duration {
@@ -214,7 +262,7 @@ func (r *Runner) Added(row store.Monitor) error {
 	r.mu.Lock()
 	r.live[row.ID] = l
 	r.mu.Unlock()
-	r.sched.Set(r.ctx, row.ID, firstDelay(row))
+	r.schedule(row.ID, firstDelay(row))
 	return nil
 }
 
@@ -222,6 +270,9 @@ func (r *Runner) Added(row store.Monitor) error {
 // still waiting to be written. Call with l.mu held.
 func (r *Runner) stop(id int64, l *live) error {
 	l.gen++
+	r.mu.Lock()
+	l.due = time.Time{}
+	r.mu.Unlock()
 	r.sched.Remove(r.ctx, id)
 	return r.w.Sync()
 }
@@ -291,7 +342,7 @@ func (r *Runner) transition(ctx context.Context, id int64, apply func(*live) (mo
 	}
 	if err != nil {
 		if l.state.Status != monitor.Paused {
-			r.sched.Set(r.ctx, id, 0) // keep checking; the transition did not happen
+			r.schedule(id, 0) // keep checking; the transition did not happen
 		}
 		return err
 	}
@@ -299,7 +350,7 @@ func (r *Runner) transition(ctx context.Context, id int64, apply func(*live) (mo
 	l.row.Status = string(out.State.Status)
 	if schedule {
 		l.lastPush = now // a resumed or reset push monitor gets a fresh window
-		r.sched.Set(r.ctx, id, firstDelay(l.row))
+		r.schedule(id, firstDelay(l.row))
 	}
 	return nil
 }

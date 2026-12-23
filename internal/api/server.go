@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/docker"
 
@@ -44,7 +45,8 @@ type Server struct {
 	Log        *slog.Logger
 
 	logStreams atomic.Int32
-	editMu     sync.Mutex // keeps a PUT and the auto-monitor from changing monitors at the same time
+	lastWrite  atomic.Pointer[time.Time] // see WatchHealth; nil until it runs
+	editMu     sync.Mutex                // keeps a PUT and the auto-monitor from changing monitors at the same time
 }
 
 // NewHandler returns the /api/v1 handler. Middleware order, outermost first:
@@ -178,12 +180,4 @@ func writeProblemValue(w http.ResponseWriter, p Problem) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(p.Status)
 	_ = json.NewEncoder(w).Encode(p)
-}
-
-func (s *Server) GetHealth(ctx context.Context, _ GetHealthRequestObject) (GetHealthResponseObject, error) {
-	n, err := store.New(s.Store.R).CountUsers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return GetHealth200JSONResponse{Status: "ok", Version: s.Version, SetupRequired: n == 0}, nil
 }

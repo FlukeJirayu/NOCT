@@ -66,6 +66,10 @@ docker logs noct 2>&1 | grep setup_token
 
 Setup works only once, while no user exists. A restart before setup makes a new token.
 
+The image has a health check, so `docker ps` shows the container as `healthy` or
+`unhealthy`. See **Health check** under
+[API, metrics and automation](#api-metrics-and-automation).
+
 Keep the volume. Without it, the database is lost when the container is removed. To use
 a host directory (`-v /srv/noct:/data`) instead, give it to the image's user first:
 `sudo chown 65532:65532 /srv/noct`.
@@ -364,6 +368,25 @@ monitor changes. The overview and the monitor list use this same stream.
 **Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
 newest first. Filter with `since` and `status`, for example `?status=down` for outages.
 
+**Health check.** `GET /api/v1/healthz` needs no login. It answers `200` while Noct works,
+and `503` when it does not. The `detail` field of the `503` body gives the reason, and the
+log has the cause:
+
+| `detail` | Meaning |
+|---|---|
+| `database` | Noct cannot write to its database, for example because the disk is full. It tests this with a small write every 30 s. |
+| `checks` | A check is more than 3 minutes overdue and no check of any monitor has completed in that time. Paused monitors do not count. |
+
+A monitor that is down does not make Noct unhealthy. The web UI stays available during a
+`503`.
+
+`noct healthcheck` calls that URL on the local server. It exits with code 0 on `200`, and
+otherwise with code 1 and the reason on stderr. It reads `ADDR` and `PUBLIC_URL` like the
+server does, and `-addr` overrides `ADDR`. The image runs it every 30 s, and Docker marks the
+container `unhealthy` after 3 failures in a row. Docker does not restart an unhealthy
+container by itself. In a container, change the port with `ADDR` and not with an `-addr`
+argument, which the health check does not see.
+
 **Password reset.** Run the following on the host. It prints a new password and signs
 out every session:
 
@@ -440,7 +463,7 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
 
 | Path | Contents |
 |---|---|
-| `cmd/noct` | Entry point and the `reset-password` and `backup` commands |
+| `cmd/noct` | Entry point and the `reset-password`, `backup` and `healthcheck` commands |
 | `internal/api` | HTTP handlers, auth and CSRF middleware, SSE, container endpoints |
 | `internal/check` | One checker per monitor type |
 | `internal/monitor` | Status state machine |
