@@ -131,7 +131,9 @@ func main() {
 		log.Info("web UI not embedded (build with -tags embed); serving the API only")
 	}
 
-	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	// No WriteTimeout: it would cut the /events and /containers/logs streams. ReadTimeout does
+	// not, because net/http clears the read deadline once the request has been read.
+	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	srv.RegisterOnShutdown(hub.Close) // SSE streams would otherwise hold Shutdown open
 
 	go func() {
