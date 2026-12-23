@@ -23,6 +23,9 @@ const (
 	minUptime = 10 * time.Minute // a new container runs this long before it gets a monitor
 	goneAfter = 10 * time.Minute // a container is missing this long before its monitor goes
 
+	establishedAge = time.Hour      // a monitor older than this is no one-off job's
+	goneAfterLong  = 24 * time.Hour // goneAfter for such a monitor: its history outlives maintenance
+
 	pollTimeout = 30 * time.Second // a Docker that accepts but never answers must not stop the loop
 )
 
@@ -38,10 +41,11 @@ const (
 //     restart, so CI jobs and other one-off containers are skipped.
 //   - A name is handled once (store table docker_seen): deleting an auto-created monitor
 //     does not bring it back, and a container that already has a monitor is left alone.
-//   - A container missing from every list for goneAfter leaves the monitor the watcher put
-//     it in; a monitor with none left is deleted. The name is then forgotten, so a
-//     container that comes back later is new again. A stopped container still exists and
-//     stays down. Containers a user chose, or kept in a PUT, are never taken out.
+//   - A container missing from every list for goneAfter (goneAfterLong once the monitor is
+//     older than establishedAge) leaves the monitor the watcher put it in; a monitor with
+//     none left is deleted. The name is then forgotten, so a container that comes back
+//     later is new again. A stopped container still exists and stays down. Containers
+//     a user chose, or kept in a PUT, are never taken out.
 //   - The label noct.monitor=false opts a container out.
 //   - A new container of a Compose project that already has a group monitor joins it.
 //     With byProject, the first new container of a project starts such a group.
@@ -135,8 +139,9 @@ func (w *containerWatch) poll(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// removeGone takes containers that have been missing for goneAfter out of the monitors the
-// watcher put them in, and deletes the monitors that have none left. list is a successful Docker list.
+// removeGone takes containers that have been missing for goneAfter, or goneAfterLong in an
+// established monitor, out of the monitors the watcher put them in, and deletes the
+// monitors that have none left. list is a successful Docker list.
 func (w *containerWatch) removeGone(ctx context.Context, list []docker.Container, now time.Time) error {
 	rows, err := store.New(w.s.Store.R).ListMonitors(ctx)
 	if err != nil {
@@ -156,13 +161,17 @@ func (w *containerWatch) removeGone(ctx context.Context, list []docker.Container
 		if err != nil {
 			continue
 		}
+		wait := goneAfter
+		if now.Sub(time.UnixMilli(r.CreatedAt)) > establishedAge {
+			wait = goneAfterLong
+		}
 		var keep, gone []string
 		for _, name := range cfg.Docker.Containers {
 			own := exists[name] || !slices.Contains(auto, name)
 			if _, ok := w.missing[name]; !ok && !own {
 				w.missing[name] = now
 			}
-			if own || now.Sub(w.missing[name]) < goneAfter {
+			if own || now.Sub(w.missing[name]) < wait {
 				keep = append(keep, name)
 				continue
 			}
