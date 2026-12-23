@@ -334,6 +334,7 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
 Requirements: Go 1.26+, Node 26 and pnpm 11.
 
 ```bash
+(cd web && pnpm install)   # once, and after web/pnpm-lock.yaml changes
 make dev      # API on :8080 plus the Vite dev server
 make gen      # regenerate sqlc, oapi-codegen and TypeScript types; commit the result
 make build    # bin/noct with the web UI embedded (-tags embed)
@@ -343,16 +344,16 @@ make docker   # image noct:dev for this machine (ARCH=amd64 for another)
 To change the API, edit `api/openapi.yaml`, run `make gen`, then implement the new
 method on `internal/api.Server`. The build fails until every operation has a handler.
 
-Tests:
+Checks, the same ones CI runs:
 
 ```bash
-go test -race ./...
+make lint     # go vet, golangci-lint (version pinned in the Makefile), pnpm lint
+make test     # go test -race, pnpm check
 PURGE_1M=1 go test -run Million ./internal/purge   # 1M-row purge benchmark
-cd web && pnpm check && pnpm lint
 ```
 
-CI runs codegen and fails if the generated code differs from what is committed. It also
-runs `go vet`, `golangci-lint`, the Go tests and the web checks.
+CI runs `make gen` and fails if that changes or adds a file. It then runs `make lint`,
+`make test` and `make build`. The race detector needs cgo and a C compiler.
 
 Releases for Linux, macOS and Windows (amd64 and arm64), and the multi-arch image, are
 built with GoReleaser (`.goreleaser.yaml`).

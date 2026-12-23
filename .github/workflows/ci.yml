@@ -5,21 +5,25 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 11.19.0
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 26
           cache: pnpm
@@ -31,17 +35,15 @@ jobs:
       - name: Codegen is up to date
         run: |
           make gen
-          git diff --exit-code || (echo "::error::Run 'make gen' and commit the result" && exit 1)
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --short
+            git diff
+            echo "::error::Run 'make gen' and commit the result"
+            exit 1
+          fi
 
-      - run: go vet ./...
+      - run: make lint
 
-      - uses: golangci/golangci-lint-action@v8
-        with:
-          version: latest
-
-      - run: go test ./...
-
-      - run: pnpm lint && pnpm check
-        working-directory: web
+      - run: make test
 
       - run: make build
