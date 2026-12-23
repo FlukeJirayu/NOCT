@@ -8,18 +8,19 @@
 	import type { components } from '#lib/api/schema.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormSection from '#lib/components/form-section.svelte';
+	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
 	type ApiKey = components['schemas']['ApiKey'];
 	let { data }: PageProps = $props();
 	const L = t.settings;
-	const fmt = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
-	const day = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium' });
+	const fmt = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+	const day = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
 
 	// ---- password ----
 	let current = $state('');
@@ -76,6 +77,7 @@
 	let tokenField = $state<HTMLInputElement | null>(null);
 	let revoking = $state<ApiKey | null>(null);
 	let revokeOpen = $state(false);
+	let revokeFailed = $state(false);
 	const refresh = () => invalidate('app:api-keys');
 
 	async function createKey(e: SubmitEvent) {
@@ -117,7 +119,11 @@
 
 	async function revoke() {
 		if (!revoking) return;
-		await api.DELETE('/api-keys/{apiKeyId}', { params: { path: { apiKeyId: revoking.id } } });
+		const res = await api
+			.DELETE('/api-keys/{apiKeyId}', { params: { path: { apiKeyId: revoking.id } } })
+			.catch(() => null);
+		revokeFailed = !res?.response.ok && res?.response.status !== 404;
+		if (revokeFailed) return;
 		revokeOpen = false;
 		await refresh();
 	}
@@ -174,7 +180,9 @@
 					</p>{/if}
 			</form>
 
-			{#if data.keys.length === 0}
+			{#if !data.keys}
+				<LoadFailed text={L.loadFailed} onretry={refresh} />
+			{:else if data.keys.length === 0}
 				<p class="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
 					{L.noKeys}
 				</p>
@@ -196,6 +204,7 @@
 								aria-label={L.revokeTitle(k.name)}
 								onclick={() => {
 									revoking = k;
+									revokeFailed = false;
 									revokeOpen = true;
 								}}
 							>
@@ -267,6 +276,7 @@
 			<Dialog.Title>{revoking ? L.revokeTitle(revoking.name) : ''}</Dialog.Title>
 			<Dialog.Description>{L.revokeBody}</Dialog.Description>
 		</Dialog.Header>
+		{#if revokeFailed}<p role="alert" class="text-sm text-destructive">{L.revokeFailed}</p>{/if}
 		<Dialog.Footer>
 			<Button variant="outline" onclick={() => (revokeOpen = false)}>{t.monitor.cancel}</Button>
 			<Button variant="destructive" onclick={revoke}>{L.revoke}</Button>

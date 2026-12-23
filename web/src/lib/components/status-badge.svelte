@@ -7,7 +7,7 @@
 	import type { components } from '#lib/api/schema.js';
 	import { t } from '#lib/strings.js';
 
-	// text replaces the status word, e.g. "ล่มมา 12 นาที".
+	// text replaces the status word, e.g. "Down for 12 min".
 	type Props = { status: components['schemas']['MonitorStatus']; text?: string };
 	let { status, text }: Props = $props();
 

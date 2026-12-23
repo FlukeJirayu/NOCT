@@ -4,17 +4,17 @@
 	import { page } from '$app/state';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
-	import { api } from '#lib/api/client.js';
 	import { Causes } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import DeleteMonitorDialog from '#lib/components/delete-monitor-dialog.svelte';
+	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import MonitorRow from '#lib/components/monitor-row.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { monitors } from '#lib/monitors.svelte.js';
-	import { t } from '#lib/strings.js';
+	import { deleteMonitor, monitors, setPaused } from '#lib/monitors.svelte.js';
+	import { locale, t } from '#lib/strings.js';
 
 	type Status = components['schemas']['MonitorStatus'];
 
@@ -52,7 +52,7 @@
 			)
 			.toSorted(
 				(a, b) =>
-					rank[a.status] - rank[b.status] || a.name.localeCompare(b.name, 'th', { numeric: true })
+					rank[a.status] - rank[b.status] || a.name.localeCompare(b.name, locale, { numeric: true })
 			);
 	});
 	const causes = new Causes();
@@ -70,14 +70,10 @@
 	});
 	const filtered = $derived(!!(query.trim() || status || tag));
 
-	async function toggle(id: number, paused: boolean) {
-		const path = paused ? '/monitors/{monitorId}/resume' : '/monitors/{monitorId}/pause';
-		await api.POST(path, { params: { path: { monitorId: id } } });
-	}
-
-	async function remove() {
-		if (!deleting) return;
-		await api.DELETE('/monitors/{monitorId}', { params: { path: { monitorId: deleting.id } } });
+	let actionError = $state('');
+	async function toggle(id: number, name: string, paused: boolean) {
+		actionError = '';
+		if (!(await setPaused(id, !paused))) actionError = t.monitor.updateFailed(name);
 	}
 
 	function clear() {
@@ -102,7 +98,22 @@
 		<Button href={resolve('/monitors/new')}><Plus />{t.monitor.add}</Button>
 	</PageHeader>
 
-	{#if !monitors.loaded}
+	{#if actionError}
+		<p
+			role="alert"
+			class="sticky top-0 z-10 border-b bg-card px-4 py-3 text-sm break-words text-destructive sm:px-6"
+		>
+			{actionError}
+		</p>
+	{/if}
+
+	{#if !monitors.loaded && monitors.failed}
+		<LoadFailed
+			text={t.home.loadFailed}
+			detail={t.errors.pageFailedBody}
+			onretry={() => monitors.refetch()}
+		/>
+	{:else if !monitors.loaded}
 		<div class="divide-y border-b" aria-busy="true" aria-label={t.home.loading}>
 			{#each { length: 6 }, i (i)}
 				<div class="flex items-center gap-4 px-4 py-4 sm:px-6">
@@ -113,7 +124,9 @@
 	{:else if monitors.items.length === 0}
 		<div class="px-4 py-20 text-center">
 			<p class="mb-4 text-muted-foreground">{t.dashboard.emptyHint}</p>
-			<Button href={resolve('/monitors/new')}><Plus />{t.dashboard.addFirst}</Button>
+			<Button variant="outline" href={resolve('/monitors/new')}>
+				<Plus />{t.dashboard.addFirst}
+			</Button>
 		</div>
 	{:else}
 		<div class="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-6">
@@ -187,8 +200,8 @@
 				{#each visible as m (m.id)}
 					<MonitorRow
 						{m}
-						cause={m.status === 'down' || m.status === 'pending' ? causes.byId[m.id] : undefined}
-						ontoggle={() => toggle(m.id, m.status === 'paused')}
+						cause={causes.of(m)}
+						ontoggle={() => toggle(m.id, m.name, m.status === 'paused')}
 						ondelete={() => {
 							deleting = { id: m.id, name: m.name };
 							deleteOpen = true;
@@ -201,5 +214,6 @@
 </main>
 
 {#if deleting}
-	<DeleteMonitorDialog name={deleting.name} bind:open={deleteOpen} ondelete={remove} />
+	{const { id, name } = $derived(deleting)}
+	<DeleteMonitorDialog {name} bind:open={deleteOpen} ondelete={() => deleteMonitor(id)} />
 {/if}

@@ -20,7 +20,7 @@
 		type ContainerMemory,
 		type MemoryRange
 	} from '#lib/memory.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
 	type Point = components['schemas']['MemoryPoint'];
@@ -29,8 +29,8 @@
 	let { data }: PageProps = $props();
 	const L = t.memory;
 	const MINUTE = 60_000;
-	const clock = new Intl.DateTimeFormat('th-TH', { timeStyle: 'short' });
-	const date = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short' });
+	const clock = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
+	const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
 
 	const memory = $derived(data.memory);
 	const host = $derived(memory?.host ?? null);
@@ -144,7 +144,7 @@
 						aria-label={L.growing}
 					/>{/if}
 				{#if nearLimit(c)}<Gauge
-						class="size-4 shrink-0 text-status-down"
+						class="size-4 shrink-0 text-status-pending"
 						aria-label={L.nearLimit}
 					/>{/if}
 			</span>
@@ -188,6 +188,9 @@
 		{#if memory.docker !== 'ok'}
 			<p role="status" class="border-b px-4 py-3 text-sm text-status-pending sm:px-6">
 				{memory.docker === 'off' ? L.dockerOff : L.dockerError}
+				{#if memory.docker === 'off'}
+					<a href={resolve('/containers')} class="underline">{L.dockerHow}</a>
+				{/if}
 			</p>
 		{/if}
 
@@ -274,7 +277,7 @@
 						{/each}
 						{#each near as c (c.name)}
 							<li class="flex items-start gap-2">
-								<Gauge class="mt-0.5 size-4 shrink-0 text-status-down" aria-hidden="true" />
+								<Gauge class="mt-0.5 size-4 shrink-0 text-status-pending" aria-hidden="true" />
 								<div class="min-w-0">
 									<a
 										href={resolve('/containers/[name]', { name: c.name })}
@@ -356,7 +359,12 @@
 				</div>
 			</div>
 			{#if containers.length === 0}
-				<p class="px-4 py-10 text-center text-sm text-muted-foreground">{L.nothing}</p>
+				<div class="px-4 py-10 text-center">
+					<p class="mb-3 text-sm text-muted-foreground">{L.nothing}</p>
+					<Button variant="outline" size="sm" onclick={() => invalidate('app:memory')}>
+						{t.containers.retry}
+					</Button>
+				</div>
 			{:else if grouped}
 				<ul class="divide-y border-t">
 					{#each groups as g (g.project)}

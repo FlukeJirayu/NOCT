@@ -1,18 +1,21 @@
 <script lang="ts">
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
-	import { apiBase } from '#lib/api/client.js';
+	import { resolve } from '$app/paths';
+	import { api, apiBase } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 
 	type Line = components['schemas']['ContainerLogLine'] & { id: number; at: string };
 	// The logs of all names, merged by time. With several, each line shows its container
 	// in that container's colour.
-	let { names }: { names: string[] } = $props();
+	// editHref: the monitor whose containers these are, when there is one.
+	let { names, editHref }: { names: string[]; editHref?: string } = $props();
 	const L = t.containers;
 	const MAX_LINES = 5000; // kept in memory; older lines are dropped
 	// Compared by value: a parent that reloads its data passes an equal new array, which
@@ -41,18 +44,19 @@
 	let follow = $state(true);
 	let wrap = $state(true);
 	let ended = $state<string[]>([]); // containers whose log ended while others go on
+	let gone = $state<string[]>([]); // containers that no longer exist
 	let status = $state<'connecting' | 'live' | 'ended' | 'lost'>('connecting');
 	let box = $state<HTMLDivElement | null>(null);
 	let source: EventSource | null = null;
 	let nextId = 0;
 
-	const time = new Intl.DateTimeFormat('th-TH', {
+	const time = new Intl.DateTimeFormat(locale, {
 		hour: '2-digit',
 		minute: '2-digit',
 		second: '2-digit',
 		hour12: false
 	});
-	const dayTime = new Intl.DateTimeFormat('th-TH', {
+	const dayTime = new Intl.DateTimeFormat(locale, {
 		day: 'numeric',
 		month: 'short',
 		hour: '2-digit',
@@ -101,6 +105,13 @@
 		lines = next;
 	}
 
+	// A log that stops may belong to a container that is gone, where reconnecting cannot help.
+	async function findGone(es: EventSource) {
+		const { data } = await api.GET('/containers').catch(() => ({ data: undefined }));
+		if (!data || es !== source) return; // Docker unreachable, or a newer stream
+		gone = list.filter((n) => !data.items.some((c) => c.name === n));
+	}
+
 	function connect() {
 		source?.close();
 		cancelAnimationFrame(frame);
@@ -109,6 +120,7 @@
 		lines = [];
 		trimmed = false;
 		ended = [];
+		gone = [];
 		lastAt = {};
 		status = 'connecting';
 		const query = list.map((n) => `name=${encodeURIComponent(n)}&`).join('');
@@ -124,6 +136,7 @@
 		});
 		es.addEventListener('ended', (e) => {
 			ended = [...ended, (JSON.parse(e.data as string) as { container: string }).container];
+			void findGone(es);
 		});
 		es.addEventListener('end', () => {
 			es.close();
@@ -134,6 +147,7 @@
 		es.onerror = () => {
 			es.close();
 			if (status !== 'ended') status = 'lost';
+			void findGone(es);
 		};
 	}
 
@@ -180,7 +194,16 @@
 		{#if merged && status === 'live' && ended.length}
 			<p class="text-sm text-muted-foreground">{L.someEnded(ended.join(', '))}</p>
 		{/if}
-		{#if status === 'lost' || status === 'ended' || ended.length}
+		{#if gone.length}
+			<p role="alert" class="min-w-0 text-sm break-words text-status-pending">
+				<TriangleAlert class="inline size-4" aria-hidden="true" />
+				{L.gone(gone.join(', '))}
+			</p>
+			<Button variant="outline" size="sm" href={editHref ?? resolve('/containers')}>
+				{editHref ? L.editMonitor : L.back}
+			</Button>
+		{/if}
+		{#if gone.length < list.length && (status === 'lost' || status === 'ended' || ended.length)}
 			<Button variant="outline" size="sm" onclick={connect}>{L.reconnect}</Button>
 		{/if}
 	</div>

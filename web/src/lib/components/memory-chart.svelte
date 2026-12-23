@@ -3,7 +3,7 @@
 	import 'uplot/dist/uPlot.min.css';
 	import type { components } from '#lib/api/schema.js';
 	import { formatBytes } from '#lib/memory.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 
 	type Series = {
 		name: string;
@@ -18,13 +18,13 @@
 	let width = $state(0);
 	const HEIGHT = 260;
 	const DAY = 86_400_000;
-	const hm = new Intl.DateTimeFormat('th-TH', {
+	const hm = new Intl.DateTimeFormat(locale, {
 		hour: '2-digit',
 		minute: '2-digit',
 		hour12: false
 	});
-	const dm = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short' });
-	const full = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
+	const dm = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
+	const full = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 	const empty = $derived(series.every((s) => s.points.length === 0));
 
 	function css(name: string) {

@@ -9,6 +9,7 @@
 	import AppNav from '#lib/components/app-nav.svelte';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import LanguageToggle from '#lib/components/language-toggle.svelte';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { t } from '#lib/strings.js';
 	import type { LayoutProps } from './$types';
@@ -60,6 +61,6 @@
 		</Dialog.Content>
 	</Dialog.Root>
 {:else}
-	<div class="fixed top-3 right-3"><ThemeToggle /></div>
+	<div class="fixed top-3 right-3 flex gap-1"><LanguageToggle /><ThemeToggle /></div>
 	{@render children()}
 {/if}

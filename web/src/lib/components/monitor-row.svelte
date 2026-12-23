@@ -6,7 +6,7 @@
 	import Play from '@lucide/svelte/icons/play';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Trash from '@lucide/svelte/icons/trash-2';
-	import { spanText, type Cause } from '#lib/causes.svelte.js';
+	import { causeText, spanText, type Cause } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import HeartbeatBar from '#lib/components/heartbeat-bar.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
@@ -60,7 +60,7 @@
 						? 'text-status-down'
 						: 'text-status-pending'}"
 				>
-					{cause.message}
+					{causeText(cause.message)}
 				</span>
 			{/if}
 		</span>
@@ -70,7 +70,7 @@
 					? 'text-status-down'
 					: 'text-status-pending'}"
 			>
-				{cause.message}
+				{causeText(cause.message)}
 			</span>
 		{/if}
 		<span class="col-span-2 lg:col-span-1"><HeartbeatBar beats={m.recent} /></span>

@@ -2,7 +2,7 @@
 	import uPlot from 'uplot';
 	import 'uplot/dist/uPlot.min.css';
 	import type { components } from '#lib/api/schema.js';
-	import { t } from '#lib/strings.js';
+	import { locale, t } from '#lib/strings.js';
 
 	type Point = components['schemas']['HeartbeatPoint'];
 	let { points, from, to }: { points: Point[]; from: number; to: number } = $props();
@@ -11,12 +11,12 @@
 	let width = $state(0);
 	const HEIGHT = 220;
 	const DAY = 86_400_000;
-	const hm = new Intl.DateTimeFormat('th-TH', {
+	const hm = new Intl.DateTimeFormat(locale, {
 		hour: '2-digit',
 		minute: '2-digit',
 		hour12: false
 	});
-	const dm = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short' });
+	const dm = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
 
 	const downCount = $derived(points.filter((p) => p.status === 'down').length);
 
@@ -47,7 +47,7 @@
 						stroke: fg,
 						grid: { stroke: grid, width: 1, dash: [4, 4] },
 						ticks: { stroke: grid },
-						// Thai 24h clock for short ranges, day and month for long ones.
+						// 24h clock for short ranges, day and month for long ones.
 						values: (_u, splits) =>
 							splits.map((v) => (to - from <= 2 * DAY ? hm : dm).format(v * 1000))
 					},
@@ -59,7 +59,7 @@
 					}
 				],
 				series: [
-					{},
+					{ label: t.detail.time },
 					{
 						label: 'ms',
 						stroke: css('--status-up'),
