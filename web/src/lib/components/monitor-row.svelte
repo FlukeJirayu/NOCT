@@ -36,7 +36,10 @@
 		<p class="truncate text-xs text-muted-foreground">{m.target}</p>
 		{#if m.tags.length}
 			<div class="mt-1 flex flex-wrap gap-1">
-				{#each m.tags as tag (tag)}<Badge variant="secondary" class="px-1.5 py-0 text-[11px]">
+				{#each [...new Set(m.tags)] as tag (tag)}<Badge
+						variant="secondary"
+						class="px-1.5 py-0 text-[11px]"
+					>
 						{tag}
 					</Badge>{/each}
 			</div>
