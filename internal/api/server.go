@@ -33,12 +33,14 @@ type Server struct {
 	Store    *store.Store
 	Sessions *auth.Sessions
 	Limiter  *auth.Limiter
-	Runner   *runner.Runner
-	Hub      *realtime.Hub
-	Notifier *notify.Worker
-	Docker   *docker.Client // nil when DOCKER_HOST is unset
-	Memory   *memory.Collector
-	Log      *slog.Logger
+	// SetupToken is what Setup requires while no user exists. Empty refuses every setup.
+	SetupToken string
+	Runner     *runner.Runner
+	Hub        *realtime.Hub
+	Notifier   *notify.Worker
+	Docker     *docker.Client // nil when DOCKER_HOST is unset
+	Memory     *memory.Collector
+	Log        *slog.Logger
 
 	logStreams atomic.Int32
 }

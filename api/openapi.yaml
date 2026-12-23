@@ -64,12 +64,15 @@ paths:
       tags: [auth]
       operationId: setup
       summary: Create the first admin (only allowed while no user exists)
+      description: >
+        Needs the setup token that the server writes to its log when it starts with no
+        user. A wrong token counts toward the login rate limit.
       security: []
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/Credentials" }
+            schema: { $ref: "#/components/schemas/SetupInput" }
       responses:
         "201":
           description: Admin created and logged in
@@ -78,12 +81,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
+        "403":
+          description: Wrong setup token
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
         "409":
           description: Setup already done
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
 
   /auth/login:
     post:
@@ -844,6 +853,18 @@ components:
       properties:
         username: { type: string, minLength: 3, maxLength: 64 }
         password: { type: string, minLength: 8, maxLength: 128, format: password }
+
+    SetupInput:
+      type: object
+      required: [username, password, setupToken]
+      properties:
+        username: { type: string, minLength: 3, maxLength: 64 }
+        password: { type: string, minLength: 8, maxLength: 128, format: password }
+        setupToken:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The token from the server log (`setup token` line).
 
     User:
       type: object

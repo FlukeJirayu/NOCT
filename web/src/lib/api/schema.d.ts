@@ -30,7 +30,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create the first admin (only allowed while no user exists) */
+        /**
+         * Create the first admin (only allowed while no user exists)
+         * @description Needs the setup token that the server writes to its log when it starts with no user. A wrong token counts toward the login rate limit.
+         */
         post: operations["setup"];
         delete?: never;
         options?: never;
@@ -507,6 +510,13 @@ export interface components {
             username: string;
             /** Format: password */
             password: string;
+        };
+        SetupInput: {
+            username: string;
+            /** Format: password */
+            password: string;
+            /** @description The token from the server log (`setup token` line). */
+            setupToken: string;
         };
         User: {
             /** Format: int64 */
@@ -1084,7 +1094,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Credentials"];
+                "application/json": components["schemas"]["SetupInput"];
             };
         };
         responses: {
@@ -1098,6 +1108,15 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
+            /** @description Wrong setup token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Setup already done */
             409: {
                 headers: {
@@ -1108,6 +1127,7 @@ export interface operations {
                 };
             };
             422: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     login: {

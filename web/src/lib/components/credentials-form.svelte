@@ -11,14 +11,17 @@
 		description: string;
 		submitLabel: string;
 		confirm?: boolean;
+		/** Ask for the setup token from the server log. */
+		token?: boolean;
 		autocomplete: 'current-password' | 'new-password';
-		onsubmit: (username: string, password: string) => Promise<FormErrors | null>;
+		onsubmit: (username: string, password: string, token: string) => Promise<FormErrors | null>;
 	};
 	let {
 		title,
 		description,
 		submitLabel,
 		confirm = false,
+		token = false,
 		autocomplete,
 		onsubmit
 	}: Props = $props();
@@ -26,6 +29,7 @@
 	let username = $state('');
 	let password = $state('');
 	let confirmValue = $state('');
+	let tokenValue = $state('');
 	let errors = $state<FormErrors>({});
 	let busy = $state(false);
 
@@ -37,7 +41,7 @@
 		}
 		busy = true;
 		try {
-			errors = (await onsubmit(username, password)) ?? {};
+			errors = (await onsubmit(username, password, tokenValue.trim())) ?? {};
 		} catch {
 			errors = { form: t.errors.network };
 		} finally {
@@ -65,6 +69,29 @@
 			<form class="grid gap-4" onsubmit={submit} novalidate>
 				{#if errors.form}
 					<p role="alert" class="text-sm text-destructive">{errors.form}</p>
+				{/if}
+				{#if token}
+					<div class="grid gap-2">
+						<Label for="setup-token">{t.setup.token}</Label>
+						<Input
+							id="setup-token"
+							bind:value={tokenValue}
+							autocomplete="off"
+							autocapitalize="off"
+							spellcheck={false}
+							required
+							class="font-mono"
+							aria-invalid={!!errors.setupToken}
+							aria-describedby={errors.setupToken ? 'setup-token-error' : 'setup-token-hint'}
+						/>
+						{#if errors.setupToken}
+							<p id="setup-token-error" class="text-sm text-destructive">{errors.setupToken}</p>
+						{:else}
+							<p id="setup-token-hint" class="text-sm text-muted-foreground">
+								{t.setup.tokenHint}
+							</p>
+						{/if}
+					</div>
 				{/if}
 				<div class="grid gap-2">
 					<Label for="username">{t.username}</Label>

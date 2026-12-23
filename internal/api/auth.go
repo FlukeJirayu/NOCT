@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"math"
@@ -28,6 +29,25 @@ func (s *Server) Setup(ctx context.Context, req SetupRequestObject) (SetupRespon
 	}
 	if n > 0 {
 		return setupDone, nil
+	}
+	// Until setup is done anyone who can reach the server could become its admin, so the
+	// caller must prove they can read the server's log. Guesses are rate limited like logins.
+	ip := clientIPFrom(ctx)
+	wait, ok := s.Limiter.Reserve(ip)
+	if !ok {
+		secs := int(math.Ceil(wait.Seconds()))
+		detail := "too many failed attempts"
+		return Setup429ApplicationProblemPlusJSONResponse{TooManyRequestsApplicationProblemPlusJSONResponse{
+			Body:    Problem{Title: "Too many requests", Status: http.StatusTooManyRequests, Detail: &detail},
+			Headers: TooManyRequestsResponseHeaders{RetryAfter: &secs},
+		}}, nil
+	}
+	failed := false
+	defer func() { s.Limiter.Release(ip, failed) }()
+	if s.SetupToken == "" || subtle.ConstantTimeCompare([]byte(req.Body.SetupToken), []byte(s.SetupToken)) != 1 {
+		failed = true
+		detail := "wrong setup token; it is in the server log"
+		return Setup403ApplicationProblemPlusJSONResponse{Title: "Forbidden", Status: http.StatusForbidden, Detail: &detail}, nil
 	}
 	hash, err := auth.HashPassword(req.Body.Password)
 	if err != nil {
