@@ -48,15 +48,16 @@ func newTestServerDocker(t *testing.T, publicURL string, tls bool, dc *docker.Cl
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
-		Version:  "test",
-		Store:    st,
-		Sessions: &auth.Sessions{Store: st, Config: cfg},
-		Limiter:  &auth.Limiter{},
-		Hub:      realtime.NewHub(),
-		Notifier: notify.New(st, &http.Client{Transport: discord}, log),
-		Docker:   dc,
-		Memory:   memory.NewCollector(st, dc, log),
-		Log:      log,
+		Version:    "test",
+		Store:      st,
+		Sessions:   &auth.Sessions{Store: st, Config: cfg},
+		Limiter:    &auth.Limiter{},
+		SetupToken: testSetupToken,
+		Hub:        realtime.NewHub(),
+		Notifier:   notify.New(st, &http.Client{Transport: discord}, log),
+		Docker:     dc,
+		Memory:     memory.NewCollector(st, dc, log),
+		Log:        log,
 	}
 	go s.Notifier.Run(ctx)
 	w := stats.NewWriter(st, log, func(b []stats.Beat) { s.PublishBeats(b); s.Notifier.Wake() })
@@ -135,7 +136,10 @@ func (c *client) do(method, path string, body any, out any) *http.Response {
 	return res
 }
 
-var admin = map[string]string{"username": "admin", "password": "correct horse"}
+// admin is the setup body. Login takes it too and ignores the token.
+var admin = map[string]string{"username": "admin", "password": "correct horse", "setupToken": testSetupToken}
+
+const testSetupToken = "test-setup-token"
 
 func TestSetupLoginLogout(t *testing.T) {
 	c := newClient(t, newTestServer(t, "", false))
@@ -287,11 +291,11 @@ func TestPasswordOver72Bytes(t *testing.T) {
 	longest := strings.Repeat("a", 72)
 
 	var p Problem
-	res := c.do("POST", "/auth/setup", map[string]string{"username": "admin", "password": thai}, &p)
+	res := c.do("POST", "/auth/setup", map[string]string{"username": "admin", "password": thai, "setupToken": testSetupToken}, &p)
 	if res.StatusCode != 422 || p.Errors == nil || len(*p.Errors) != 1 || (*p.Errors)[0].Field != "password" {
 		t.Errorf("setup = %d %+v, want 422 on password", res.StatusCode, p)
 	}
-	if res := c.do("POST", "/auth/setup", map[string]string{"username": "admin", "password": longest}, nil); res.StatusCode != 201 {
+	if res := c.do("POST", "/auth/setup", map[string]string{"username": "admin", "password": longest, "setupToken": testSetupToken}, nil); res.StatusCode != 201 {
 		t.Fatalf("setup with 72 bytes = %d, want 201", res.StatusCode)
 	}
 
@@ -340,7 +344,7 @@ func TestRequestGuards(t *testing.T) {
 	}
 
 	var p Problem
-	if res := c.do("POST", "/auth/setup", map[string]string{"username": "ab", "password": "short"}, &p); res.StatusCode != 422 {
+	if res := c.do("POST", "/auth/setup", map[string]string{"username": "ab", "password": "short", "setupToken": testSetupToken}, &p); res.StatusCode != 422 {
 		t.Fatalf("invalid setup = %d, want 422", res.StatusCode)
 	}
 	got := map[string]bool{}

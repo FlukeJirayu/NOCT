@@ -55,8 +55,15 @@ docker run -d --name noct --restart unless-stopped \
   -p 8080:8080 -v noct-data:/data noct:dev
 ```
 
-Open `http://SERVER:8080` and create the admin account. Setup works only once, while no
-user exists.
+Open `http://SERVER:8080` and create the admin account. Setup asks for a setup token,
+so that a stranger who reaches the page first cannot become the admin. Noct writes the
+token to its log each time it starts with no user:
+
+```bash
+docker logs noct 2>&1 | grep setup_token
+```
+
+Setup works only once, while no user exists. A restart before setup makes a new token.
 
 Keep the volume. Without it, the database is lost when the container is removed. To use
 a host directory (`-v /srv/noct:/data`) instead, give it to the image's user first:
@@ -293,6 +300,9 @@ docker exec noct /noct reset-password admin
   `HttpOnly`, `SameSite=Lax` session cookie.
 - **CSRF protection.** Every cookie-authenticated write must carry the
   `X-Requested-With` header. Cross-site forms cannot set that header.
+- **Setup token.** While no user exists, setup needs a random token that Noct writes to
+  its log at startup and keeps only in memory. Wrong tokens count toward the login rate
+  limit. `POST /api/v1/auth/setup` takes it as `setupToken`.
 - **Login rate limit.** Failed logins are limited per client: a burst of 5, then 1 every
   12 s. A client is one IPv4 address or one IPv6 /64 network. A wrong current password on
   password change counts toward the same limit. Attempts still being checked count too, so

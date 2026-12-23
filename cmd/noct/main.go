@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
@@ -98,6 +99,15 @@ func main() {
 	go purge.New(st, log).Run(ctx)
 	hub := realtime.NewHub()
 	server := &api.Server{Version: version, Store: st, Sessions: sessions, Limiter: &auth.Limiter{}, Hub: hub, Docker: dc, Memory: memory.NewCollector(st, dc, log), Log: log}
+	if n, err := store.New(st.R).CountUsers(ctx); err != nil {
+		log.Error("count users", "err", err)
+		os.Exit(1)
+	} else if n == 0 {
+		// Whoever reaches setup first becomes the admin, so setup asks for this token:
+		// only someone who can read the log has it. A restart makes a new one.
+		server.SetupToken = rand.Text()
+		log.Warn("no admin account yet: open the web UI and enter this setup token", "setup_token", server.SetupToken)
+	}
 	memoryDone := make(chan struct{})
 	go func() { server.Memory.Run(ctx, time.Minute); close(memoryDone) }()
 

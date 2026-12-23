@@ -21,7 +21,9 @@ export const t = {
 	setup: {
 		title: 'สร้างบัญชีผู้ดูแล',
 		description: 'ตั้งชื่อผู้ใช้และรหัสผ่านของผู้ดูแลคนแรก ทำได้ครั้งเดียว',
-		submit: 'สร้างบัญชี'
+		submit: 'สร้างบัญชี',
+		token: 'Setup token',
+		tokenHint: 'อยู่ใน log ของ server บรรทัดที่มี setup_token เช่น docker logs noct'
 	},
 	login: {
 		title: 'เข้าสู่ระบบ',
@@ -384,6 +386,8 @@ export const t = {
 		usernameLength: 'ชื่อผู้ใช้ต้องยาว 3–64 ตัวอักษร',
 		passwordLength: 'รหัสผ่านต้องยาว 8–128 ตัวอักษร',
 		setupDone: 'มีผู้ดูแลอยู่แล้ว ให้เข้าสู่ระบบแทน',
+		setupTokenWrong: 'Setup token ไม่ถูกต้อง ดูค่าล่าสุดใน log ของ server',
+		setupTokenMissing: 'กรอก setup token จาก log ของ server',
 		network: 'เชื่อมต่อ server ไม่ได้',
 		unknown: 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง'
 	}
