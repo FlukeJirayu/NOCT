@@ -34,7 +34,7 @@ func sendNtfy(ctx context.Context, c *http.Client, cfg NtfyConfig, e Event) erro
 	if cfg.Topic == "" || cfg.Auth == "token" && cfg.Token == "" || cfg.Auth == "basic" && cfg.Password == "" {
 		return ErrSecretMissing
 	}
-	priority, tag := ntfyDefaultPriority, "bell"
+	priority, tag, title := ntfyDefaultPriority, "bell", e.Monitor.Name
 	switch e.Event {
 	case "monitor.down", "monitor.still_down":
 		priority, tag = cfg.Priority, "rotating_light"
@@ -42,13 +42,15 @@ func sendNtfy(ctx context.Context, c *http.Client, cfg NtfyConfig, e Event) erro
 		tag = "white_check_mark"
 	case "cert.expiring":
 		tag = "warning"
+	case "domain.expiring":
+		tag, title = "warning", e.Domain
 	}
 	text := Text(e)
 	if len(text) > ntfyMaxBytes {
 		// ToValidUTF8 drops the character that the cut split.
 		text = strings.ToValidUTF8(text[:ntfyMaxBytes-len("…")], "") + "…"
 	}
-	msg := map[string]any{"topic": cfg.Topic, "title": e.Monitor.Name, "message": text, "priority": priority, "tags": []string{tag}}
+	msg := map[string]any{"topic": cfg.Topic, "title": title, "message": text, "priority": priority, "tags": []string{tag}}
 	if e.URL != "" {
 		msg["click"] = e.URL
 	}
@@ -72,10 +74,10 @@ func sendNtfy(ctx context.Context, c *http.Client, cfg NtfyConfig, e Event) erro
 	nc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := nc.Do(req)
 	if err != nil {
-		return clientError(err)
+		return ClientError(err)
 	}
 	_ = resp.Body.Close()
-	status := statusText(resp.StatusCode)
+	status := StatusText(resp.StatusCode)
 	switch {
 	case resp.StatusCode/100 == 2:
 		return nil

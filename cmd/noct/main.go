@@ -21,6 +21,7 @@ import (
 	"github.com/FlukeJirayu/NOCT/internal/auth"
 	"github.com/FlukeJirayu/NOCT/internal/check"
 	"github.com/FlukeJirayu/NOCT/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/domain"
 	"github.com/FlukeJirayu/NOCT/internal/memory"
 	"github.com/FlukeJirayu/NOCT/internal/notify"
 	"github.com/FlukeJirayu/NOCT/internal/purge"
@@ -113,6 +114,12 @@ func main() {
 		log.Info("docker monitors enabled", "docker_host", os.Getenv("DOCKER_HOST"), "auto_monitor", autoMonitor, "by_project", byProject)
 	}
 
+	rdap, err := domain.NewClient(envOr("RDAP_BOOTSTRAP_URL", domain.DefaultBootstrapURL), *dataDir, version)
+	if err != nil {
+		log.Error("config", "err", err)
+		os.Exit(1)
+	}
+
 	sessions := &auth.Sessions{Store: st, Config: cfg}
 	go sessions.Cleanup(ctx)
 	go purge.New(st, log).Run(ctx)
@@ -145,6 +152,8 @@ func main() {
 		log.Error("load monitors", "err", err)
 		os.Exit(1)
 	}
+	domainsDone := make(chan struct{})
+	go func() { domain.NewJob(st, rdap, log).Run(ctx); close(domainsDone) }()
 	go server.WatchHealth(ctx, 30*time.Second)
 	if autoMonitor {
 		go server.WatchContainers(ctx, time.Minute, byProject)
@@ -192,6 +201,7 @@ func main() {
 	server.Runner.Wait()
 	writer.Close()
 	<-memoryDone
+	<-domainsDone
 	<-notifyDone // sends in progress finish or stay queued for the next start
 }
 

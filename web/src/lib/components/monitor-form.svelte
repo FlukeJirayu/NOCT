@@ -165,11 +165,12 @@
 {/snippet}
 
 {#snippet check(
-	key: 'invertKeyword' | 'ignoreTls' | 'certExpiryAlert' | 'upsideDown',
-	label: string
+	key: 'invertKeyword' | 'ignoreTls' | 'certExpiryAlert' | 'domainExpiryAlert' | 'upsideDown',
+	label: string,
+	hint?: string // id of a hint shown elsewhere
 )}
 	<div class="flex items-center gap-2">
-		<Checkbox id={key} bind:checked={f[key]} />
+		<Checkbox id={key} bind:checked={f[key]} aria-describedby={hint} />
 		<Label for={key} class="font-normal">{label}</Label>
 	</div>
 {/snippet}
@@ -574,6 +575,10 @@
 					{@render check('invertKeyword', L.invertKeyword)}
 					{@render check('ignoreTls', L.ignoreTls)}
 					{@render check('certExpiryAlert', L.certExpiryAlert)}
+					<div class="grid gap-1">
+						{@render check('domainExpiryAlert', L.domainExpiryAlert, 'domain-hint')}
+						<p id="domain-hint" class="text-xs text-muted-foreground">{L.domainExpiryHint}</p>
+					</div>
 				</div>
 			</FormSection>
 		{/if}

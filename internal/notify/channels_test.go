@@ -189,6 +189,7 @@ func TestSendLink(t *testing.T) {
 	test := Event{Event: "test", Monitor: Monitor{Name: "channel"}}
 	down := testEvent
 	down.Monitor.ID = 42
+	domain := Event{Event: "domain.expiring", Monitor: Monitor{ID: 42, Name: "site"}, Domain: "example.com", Message: "โดเมน example.com จะหมดอายุในอีก 14 วัน (2027-01-04)\nmonitor ที่ใช้: site"}
 	for _, tc := range []struct {
 		base string
 		e    Event
@@ -196,6 +197,7 @@ func TestSendLink(t *testing.T) {
 	}{
 		{"https://example.com", down, "https://example.com/monitors/42"},
 		{"https://example.com/noct", down, "https://example.com/noct/monitors/42"},
+		{"https://example.com/noct", domain, "https://example.com/noct/monitors/42"},
 		{"https://example.com/noct", test, "https://example.com/noct/notifications"},
 		{"", down, ""},
 		{"", test, ""},
@@ -233,6 +235,9 @@ func TestSendLink(t *testing.T) {
 		send("webhook", `{"url":"http://hook.test"}`)
 		if got, _ := field("url").(string); got != tc.want || strings.Contains(string(rt.body), `"url"`) != (tc.want != "") {
 			t.Errorf("webhook, base %q: %s, want url %q", tc.base, rt.body, tc.want)
+		}
+		if got, _ := field("domain").(string); got != tc.e.Domain || strings.Contains(string(rt.body), `"domain":`) != (tc.e.Domain != "") {
+			t.Errorf("webhook: %s, want domain %q", rt.body, tc.e.Domain)
 		}
 		port, data := fakeSMTP(t)
 		cfg, _ := json.Marshal(EmailConfig{SMTPHost: "127.0.0.1", SMTPPort: port, Security: "none", From: "mon@example.test", To: []string{"ops@example.test"}})

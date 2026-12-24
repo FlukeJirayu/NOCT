@@ -551,6 +551,9 @@ func (r *importRun) monitors(ctx context.Context, items []ConfigurationMonitor) 
 			return err
 		}
 		input.NotificationIds = nil // ids of the other machine
+		if input.Http != nil && input.Http.DomainExpiryAlert == nil {
+			input.Http.DomainExpiryAlert = new(false) // the file is from before the option existed
+		}
 		if _, errs := validateMonitor(input, nil, r.s.Docker != nil); errs != nil {
 			r.fail(ImportKindMonitor, m.Name, ImportFailureReasonInvalid, errs...)
 			continue
