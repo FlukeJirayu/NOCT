@@ -376,19 +376,25 @@ with the same settings, or for adding them to a Noct that already has others.
 | Notification channels, and which monitor uses which | The admin account, sessions and API keys |
 | | Settings from environment variables, such as `PUBLIC_URL` |
 
-**Secrets.** Without the option, the file has nothing that a
-[read-only API key](#api-metrics-and-automation) cannot see. These are left out, and `secrets`
-of each item lists them:
-- header values and the body of an `http` monitor, and the token of a `push` monitor
-- everything in the URL of an `http` or `metric` monitor and of a webhook channel except the
-  scheme, host and port. A path can be a secret, so this includes a harmless one like `/health`
+**Secrets.** Without the option, these are left out, and `secrets` of each item lists them:
+- URLs are kept without passwords and query strings: the URL of an `http` or `metric` monitor
+  keeps its scheme, host, port and path, and loses the user, password, query string and
+  fragment. A Noct push URL also loses its path, which has the token. If the path of another URL
+  is a secret, it is in the file.
+- the values of request headers (their names stay) and the body of an `http` monitor, and the
+  token of a `push` monitor
+- everything in the URL of a webhook channel except the scheme, host and port
 - Discord webhook URLs, Telegram bot tokens, SMTP passwords and webhook signing secrets
+
+A [read-only API key](#api-metrics-and-automation) gets less: only the scheme, host and port of
+every URL, as in its other answers.
 
 With the option, the file has all of them in plain text. Keep it in a safe place and delete it
 after the import.
 
 **What an import does with a missing secret:**
-- A monitor that lacks a URL, header or body is created paused. Enter the value, then resume it.
+- A monitor that lacks a part of its URL, a header value or the body is created paused. Enter the
+  value, then resume it. The other monitors run.
 - A channel is created and linked, but shows an error and cannot send until you enter the
   missing value. Then send a test message, which clears the error. Without only its signing
   secret, a webhook still sends, unsigned.
@@ -397,7 +403,8 @@ after the import.
 
 **Importing twice** creates nothing twice. Monitors are matched by name, and channels by type
 and name; one that exists is skipped. A name that occurs twice, in the file or in Noct, is
-reported and not imported, so rename one first. An import never deletes anything.
+reported and not imported, so rename one first. An import never changes or deletes what is
+already there: updating existing monitors and channels from a file is not supported.
 
 **After the import** the monitors run at once, without a restart. A monitor that is down on the
 new machine sends a normal alert after its retries. Stop the old Noct first if you do not want
@@ -960,14 +967,10 @@ curl -X POST 'https://new.example.com/api/v1/import?dryRun=true' \
 ```
 
 - `dryRun=true` answers what would happen and writes nothing.
-- `mode=update` overwrites monitors and channels that exist, instead of skipping them. A secret
-  that the file does not have keeps its stored value, unless the address changes too: then the
-  item is refused with `address_differs`, because the secret would go to another host. Links to
-  channels are added and never removed.
-- The answer has `created` and `updated` (counts), `skipped`, `failed` (with a `reason`),
-  `needsSecrets` and `unlinked` (channels that could not be linked). One item that fails does not
-  stop the others, so check `failed` also when the answer is `200`. A `422` means that the file
-  itself is invalid and nothing was changed.
+- The answer has `created` (counts), `skipped`, `failed` (with a `reason`), `needsSecrets` and
+  `unlinked` (channels that could not be linked). One item that fails does not stop the others,
+  so check `failed` also when the answer is `200`. A `422` means that the file itself is invalid
+  and nothing was changed.
 - Unknown fields in the file are ignored. A file with an unknown `noct.format` is refused.
 - When `PUBLIC_URL` is https, both requests must arrive over https, as a login must.
 
