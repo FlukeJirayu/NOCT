@@ -114,7 +114,7 @@ INSERT INTO monitors (
     name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every,
     upside_down, status, tags, config, push_token, created_at, updated_at, auto_containers
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers
+RETURNING id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers, pinned
 `
 
 type CreateMonitorParams struct {
@@ -173,6 +173,7 @@ func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (M
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AutoContainers,
+		&i.Pinned,
 	)
 	return i, err
 }
@@ -191,7 +192,7 @@ func (q *Queries) DeleteMonitor(ctx context.Context, id int64) (int64, error) {
 }
 
 const getMonitor = `-- name: GetMonitor :one
-SELECT id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers FROM monitors WHERE id = ?
+SELECT id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers, pinned FROM monitors WHERE id = ?
 `
 
 func (q *Queries) GetMonitor(ctx context.Context, id int64) (Monitor, error) {
@@ -216,12 +217,13 @@ func (q *Queries) GetMonitor(ctx context.Context, id int64) (Monitor, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AutoContainers,
+		&i.Pinned,
 	)
 	return i, err
 }
 
 const getMonitorByPushToken = `-- name: GetMonitorByPushToken :one
-SELECT id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers FROM monitors WHERE push_token = ?
+SELECT id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers, pinned FROM monitors WHERE push_token = ?
 `
 
 func (q *Queries) GetMonitorByPushToken(ctx context.Context, pushToken *string) (Monitor, error) {
@@ -246,6 +248,7 @@ func (q *Queries) GetMonitorByPushToken(ctx context.Context, pushToken *string) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AutoContainers,
+		&i.Pinned,
 	)
 	return i, err
 }
@@ -310,7 +313,7 @@ func (q *Queries) ListMonitorNotificationIDs(ctx context.Context, monitorID int6
 }
 
 const listMonitors = `-- name: ListMonitors :many
-SELECT id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers FROM monitors ORDER BY id
+SELECT id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers, pinned FROM monitors ORDER BY id
 `
 
 func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
@@ -341,6 +344,7 @@ func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.AutoContainers,
+			&i.Pinned,
 		); err != nil {
 			return nil, err
 		}
@@ -403,6 +407,24 @@ func (q *Queries) SetMonitorCert(ctx context.Context, arg SetMonitorCertParams) 
 	return err
 }
 
+const setMonitorPinned = `-- name: SetMonitorPinned :execrows
+UPDATE monitors SET pinned = ? WHERE id = ?
+`
+
+type SetMonitorPinnedParams struct {
+	Pinned int64
+	ID     int64
+}
+
+// Leaves updated_at alone: pinning is not an edit.
+func (q *Queries) SetMonitorPinned(ctx context.Context, arg SetMonitorPinnedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setMonitorPinned, arg.Pinned, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setMonitorStatus = `-- name: SetMonitorStatus :exec
 UPDATE monitors SET status = ? WHERE id = ?
 `
@@ -423,7 +445,7 @@ UPDATE monitors SET
     resend_every = ?, upside_down = ?, tags = ?, config = ?, updated_at = ?,
     auto_containers = ?
 WHERE id = ?
-RETURNING id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers
+RETURNING id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers, pinned
 `
 
 type UpdateMonitorParams struct {
@@ -476,6 +498,7 @@ func (q *Queries) UpdateMonitor(ctx context.Context, arg UpdateMonitorParams) (M
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AutoContainers,
+		&i.Pinned,
 	)
 	return i, err
 }

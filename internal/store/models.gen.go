@@ -116,6 +116,7 @@ type Monitor struct {
 	CreatedAt      int64
 	UpdatedAt      int64
 	AutoContainers *string
+	Pinned         int64
 }
 
 type MonitorNotification struct {

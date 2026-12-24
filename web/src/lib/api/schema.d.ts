@@ -140,7 +140,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Pause, resume, delete or attach notifications to many monitors
+         * Pause, resume, pin, unpin, delete or attach notifications to many monitors
          * @description Does the same to each monitor as the request for one monitor. One monitor that
          *     fails does not stop the others: the answer is 200 and names those that failed.
          *     `attach` keeps the notifications a monitor already has and writes all links in one
@@ -213,6 +213,33 @@ export interface paths {
         put?: never;
         post: operations["resumeMonitor"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/monitors/{monitorId}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                monitorId: components["parameters"]["MonitorId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pin a monitor
+         * @description Changes only `pinned`: the status, the schedule and the history stay as they are.
+         *     A monitor that is already pinned stays pinned.
+         */
+        put: operations["pinMonitor"];
+        post?: never;
+        /**
+         * Unpin a monitor
+         * @description Changes only `pinned`. A monitor that is not pinned stays so.
+         */
+        delete: operations["unpinMonitor"];
         options?: never;
         head?: never;
         patch?: never;
@@ -703,7 +730,7 @@ export interface components {
             /** @description Monitor ids */
             ids: number[];
             /** @enum {string} */
-            action: "pause" | "resume" | "delete" | "attach";
+            action: "pause" | "resume" | "delete" | "attach" | "pin" | "unpin";
             /** @description The notifications to attach. Required for `attach`, refused for any other action */
             notificationIds?: number[];
         };
@@ -992,6 +1019,8 @@ export interface components {
             /** Format: int64 */
             id: number;
             status: components["schemas"]["MonitorStatus"];
+            /** @description Changed with `/monitors/{monitorId}/pin` */
+            pinned: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -1035,6 +1064,7 @@ export interface components {
                 time: string;
             }[];
             alerts: components["schemas"]["AlertDelivery"];
+            pinned: boolean;
         };
         /**
          * @description uptime = up / (up + down) * 100, 2 decimals; pending counts as down,
@@ -1846,6 +1876,50 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Monitor"];
                 };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    pinMonitor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                monitorId: components["parameters"]["MonitorId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pinned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    unpinMonitor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                monitorId: components["parameters"]["MonitorId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Not pinned any more */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];

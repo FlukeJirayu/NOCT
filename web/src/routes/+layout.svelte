@@ -73,7 +73,7 @@
 	</div>
 	<Dialog.Root bind:open={menuOpen}>
 		<Dialog.Content
-			class="top-0 left-0 h-dvh w-64 max-w-none translate-x-0 translate-y-0 gap-0 rounded-none p-0 sm:max-w-none data-open:zoom-in-100 data-open:slide-in-from-left data-closed:zoom-out-100 data-closed:slide-out-to-left"
+			class="top-0 left-0 h-dvh w-64 max-w-none translate-x-0 translate-y-0 grid-rows-[minmax(0,1fr)] gap-0 rounded-none p-0 sm:max-w-none data-open:zoom-in-100 data-open:slide-in-from-left data-closed:zoom-out-100 data-closed:slide-out-to-left"
 		>
 			<Dialog.Title class="sr-only">{t.nav.main}</Dialog.Title>
 			<AppNav

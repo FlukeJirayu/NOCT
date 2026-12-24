@@ -240,6 +240,9 @@ func TestAutoMonitorGone(t *testing.T) {
 	var list struct{ Items []MonitorSummary }
 	c.do("GET", "/monitors", nil, &list)
 	for _, m := range list.Items {
+		if m.Name == "ci-job-1" { // a pin does not keep a monitor whose container is gone
+			c.do("PUT", "/monitors/"+itoa(m.Id)+"/pin", nil, nil)
+		}
 		if m.Name == "edited" {
 			if res := c.do("PUT", "/monitors/"+itoa(m.Id), map[string]any{"name": "edited", "type": "docker", "docker": map[string]any{"containers": []string{"edited"}}}, nil); res.StatusCode != 200 {
 				t.Fatal(res.StatusCode)
@@ -282,6 +285,11 @@ func TestAutoMonitorGone(t *testing.T) {
 	f.set(stopped, ctr("ci-job-1", "running", nil))
 	poll(time.Minute)
 	want("returned", "ci-job-1", "edited", "linked", "mine", "web")
+	for _, m := range c.list() {
+		if m.Pinned {
+			t.Errorf("%s is pinned, want a new monitor without the old pin", m.Name)
+		}
+	}
 }
 
 // A group the auto-monitor started loses the containers that are gone, and goes with the

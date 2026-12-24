@@ -4,6 +4,8 @@
 	import { resolve } from '$app/paths';
 	import Pause from '@lucide/svelte/icons/pause';
 	import Pencil from '@lucide/svelte/icons/pencil';
+	import Pin from '@lucide/svelte/icons/pin';
+	import PinOff from '@lucide/svelte/icons/pin-off';
 	import Play from '@lucide/svelte/icons/play';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { api } from '#lib/api/client.js';
@@ -19,7 +21,7 @@
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { hideUserInfo } from '#lib/monitor-form.js';
-	import { deleteMonitor, monitors, setPaused } from '#lib/monitors.svelte.js';
+	import { deleteMonitor, monitors, setPaused, setPinned } from '#lib/monitors.svelte.js';
 	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
@@ -51,6 +53,7 @@
 	// Live status and the last check come from the shared SSE store.
 	const live = $derived(monitors.items.find((m) => m.id === id));
 	const status = $derived(live?.status ?? data.monitor.status);
+	const pinned = $derived(live?.pinned ?? data.monitor.pinned);
 
 	async function loadPoints(r: Range) {
 		const to = Date.now();
@@ -183,11 +186,16 @@
 	);
 	const editUrl = $derived(resolve('/monitors/[id]/edit', { id: String(id) }));
 	let deleteOpen = $state(false);
-	let toggleFailed = $state(false);
+	let actionError = $state('');
 
 	async function toggle() {
-		toggleFailed = !(await setPaused(id, status !== 'paused'));
-		if (!toggleFailed) void invalidate('app:monitor');
+		const ok = await setPaused(id, status !== 'paused');
+		actionError = ok ? '' : t.monitor.updateFailed(data.monitor.name);
+		if (ok) void invalidate('app:monitor');
+	}
+	async function togglePin() {
+		const ok = await setPinned(id, !pinned);
+		actionError = ok ? '' : t.monitor.pinFailed(data.monitor.name);
 	}
 	async function remove() {
 		const ok = await deleteMonitor(id);
@@ -212,17 +220,23 @@
 		subtitle="{t.typeShort[data.monitor.type]}{live?.target ? ` · ${live.target}` : ''}"
 		back={{ href: resolve('/monitors'), label: L.back }}
 	>
-		<Button variant="outline" size="sm" onclick={toggle}>
-			{#if status === 'paused'}<Play />{t.monitor.resume}{:else}<Pause />{t.monitor.pause}{/if}
-		</Button>
-		<Button variant="outline" size="sm" href={editUrl}>
-			<Pencil />{t.monitor.edit}
-		</Button>
+		<!-- One group, so that a narrow header moves them below the title together. -->
+		<div class="flex flex-wrap items-center gap-2">
+			<Button variant="outline" size="sm" onclick={toggle}>
+				{#if status === 'paused'}<Play />{t.monitor.resume}{:else}<Pause />{t.monitor.pause}{/if}
+			</Button>
+			<Button variant="outline" size="sm" onclick={togglePin}>
+				{#if pinned}<PinOff />{t.monitor.unpin}{:else}<Pin />{t.monitor.pin}{/if}
+			</Button>
+			<Button variant="outline" size="sm" href={editUrl}>
+				<Pencil />{t.monitor.edit}
+			</Button>
+		</div>
 	</PageHeader>
 
-	{#if toggleFailed}
+	{#if actionError}
 		<p role="alert" class="panel px-4 py-3 text-sm break-words text-destructive">
-			{t.monitor.updateFailed(data.monitor.name)}
+			{actionError}
 		</p>
 	{/if}
 

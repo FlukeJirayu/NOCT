@@ -30,7 +30,8 @@
 			<ArrowLeft />
 		</Button>
 	{/if}
-	<div class="min-w-0 flex-1">
+	<!-- On phones the actions go below a title that they would leave too little space. -->
+	<div class="min-w-0 flex-1 max-sm:basis-40">
 		<h1 class="text-lg font-semibold wrap-anywhere sm:truncate" {title}>{title}</h1>
 		{#if subtitle}<p class="truncate text-sm text-muted-foreground" title={subtitle}>
 				{subtitle}

@@ -18,6 +18,7 @@
 	import CirclePause from '@lucide/svelte/icons/circle-pause';
 	import CircleX from '@lucide/svelte/icons/circle-x';
 	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
+	import Pin from '@lucide/svelte/icons/pin';
 	import Plus from '@lucide/svelte/icons/plus';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/client.js';
@@ -38,6 +39,7 @@
 	import { containerKind } from '#lib/containers.js';
 	import { durationParts } from '#lib/incidents.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
+	import { pinnedShown } from '#lib/monitor-list.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { keepSlots, ramSegments, TOP } from '#lib/ram-bar.js';
 	import { shortTime } from '#lib/short-time.js';
@@ -92,6 +94,8 @@
 			.filter((m) => m.status === 'down' || m.status === 'pending')
 			.toSorted((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name, locale))
 	);
+
+	const pins = $derived(pinnedShown(monitors.items, locale));
 
 	let recent = $state<Change[] | null>(null);
 	let end = $state(Date.now()); // the time of that answer, for how long a problem has lasted
@@ -669,6 +673,47 @@
 				strong={downCount > 0}
 			/>
 		</div>
+	{/if}
+
+	{#if pins.total}
+		<section aria-labelledby="pinned" class="panel p-4 sm:p-4.5">
+			<div class="mb-3 flex items-center justify-between gap-3">
+				<h2 id="pinned" class="flex items-center gap-1.5 font-semibold">
+					<Pin class="size-4 text-muted-foreground" aria-hidden="true" />{t.monitor.pinned}
+				</h2>
+				{#if pins.total > pins.shown.length}
+					<a
+						href={resolve('/monitors?pinned=1')}
+						class="text-[0.8125rem] text-link hover:underline"
+					>
+						{t.monitor.allPinned(pins.total)}
+					</a>
+				{/if}
+			</div>
+			<ul class="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+				{#each pins.shown as m (m.id)}
+					<li class="min-w-0">
+						<a
+							href={monitorUrl(m.id)}
+							class="grid h-full content-start gap-1.5 rounded-md border px-3 py-2.5 hover:bg-muted"
+						>
+							<span class="truncate text-sm font-medium" title={m.name}>{m.name}</span>
+							<span class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+								<StatusBadge status={m.status} />
+								<span class="text-[0.8125rem] text-muted-foreground tabular-nums">
+									{[
+										m.lastResponseMs !== null && t.monitor.ms(m.lastResponseMs),
+										m.uptime24h !== null && `${m.uptime24h}% ${t.dashboard.in24h}`
+									]
+										.filter(Boolean)
+										.join(' · ') || t.monitor.noData}
+								</span>
+							</span>
+						</a>
+					</li>
+				{/each}
+			</ul>
+		</section>
 	{/if}
 
 	{#snippet line(

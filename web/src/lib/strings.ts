@@ -249,7 +249,7 @@ const th = {
 		clearFilters: 'ล้างตัวกรอง',
 		addFirst: 'เพิ่ม monitor แรก',
 		emptyHint: 'ยังไม่มี monitor เริ่มจากเว็บหรือ API ที่อยากเฝ้าดู',
-		actionsFor: (name: string) => `เพิ่มเติมสำหรับ ${name}: พักไว้ แก้ไข ลบ`,
+		actionsFor: (name: string) => `เพิ่มเติมสำหรับ ${name}: พักไว้ ปักหมุด แก้ไข ลบ`,
 		columns: {
 			name: 'ชื่อ',
 			status: 'สถานะ',
@@ -311,6 +311,11 @@ const th = {
 		paused: 'พักไว้'
 	},
 	monitor: {
+		pin: 'ปักหมุด',
+		unpin: 'เลิกปักหมุด',
+		pinned: 'ปักหมุดไว้',
+		allPinned: (n: number) => `ดูทั้งหมด (${n})`,
+		pinFailed: (name: string) => `เปลี่ยนการปักหมุดของ ${name} ไม่สำเร็จ ลองใหม่อีกครั้ง`,
 		add: 'เพิ่ม monitor',
 		newTitle: 'เพิ่ม monitor',
 		editTitle: 'แก้ไข monitor',
@@ -1070,7 +1075,7 @@ const en: typeof th = {
 		clearFilters: 'Clear filters',
 		addFirst: 'Add your first monitor',
 		emptyHint: 'No monitors yet. Start with a website or API you want to watch.',
-		actionsFor: (name: string) => `More for ${name}: pause, edit, delete`,
+		actionsFor: (name: string) => `More for ${name}: pause, pin, edit, delete`,
 		columns: {
 			name: 'Name',
 			status: 'Status',
@@ -1134,6 +1139,11 @@ const en: typeof th = {
 		paused: 'Paused'
 	},
 	monitor: {
+		pin: 'Pin',
+		unpin: 'Unpin',
+		pinned: 'Pinned',
+		allPinned: (n: number) => `Show all (${n})`,
+		pinFailed: (name: string) => `Could not change the pin of ${name}. Try again.`,
 		add: 'Add monitor',
 		newTitle: 'Add monitor',
 		editTitle: 'Edit monitor',
