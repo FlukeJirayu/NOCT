@@ -458,10 +458,12 @@ With `DOCKER_HOST` set, Noct adds:
   project or one by one. From there you can open a container's log, or create a monitor
   for one container or for a whole project.
 - **Live log viewer.** The server streams the log over SSE. The viewer has a line
-  filter, colours lines by log level and keeps up to 5000 lines. ANSI colour codes are
+  filter and a level filter (all, warnings and errors, errors only), colours lines by log
+  level and keeps up to 5000 lines. ANSI colour codes are
   stripped, and lines longer than 16 KiB are cut. The page of a docker monitor shows the
   logs of all its containers in one view, merged by time, with each container's name in
-  its own colour.
+  its own colour, and a dropdown to read one container alone. A container's own log page
+  has a dropdown to switch to another container.
 
 A group is one monitor with one status and one alert. Its message names the containers
 that failed, for example `2 of 5 down: shop-db-1: exited with code 1; …`. If a second
