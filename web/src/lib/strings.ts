@@ -153,6 +153,12 @@ const th = {
 		hours: (n: number) => `${n} ชม.`,
 		days: (n: number) => `${n} วัน`
 	},
+	ago: {
+		now: () => 'เมื่อครู่',
+		minutes: (n: number) => `${n} นาที`,
+		hours: (n: number) => `${n} ชม.`,
+		days: (n: number) => `${n} วัน`
+	},
 	bar: {
 		empty: 'ยังไม่มีผลการเช็ค',
 		summary: (n: number, parts: string) => `ผล ${n} ครั้งล่าสุด: ${parts}`
@@ -747,6 +753,12 @@ const en: typeof th = {
 		minutes: (n: number) => `${n} min`,
 		hours: (n: number) => `${n} h`,
 		days: (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
+	},
+	ago: {
+		now: () => 'now',
+		minutes: (n: number) => `${n} min`,
+		hours: (n: number) => `${n} h`,
+		days: (n: number) => `${n} d`
 	},
 	bar: {
 		empty: 'No check results yet',
