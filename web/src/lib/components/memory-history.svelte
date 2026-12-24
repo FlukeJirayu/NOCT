@@ -31,7 +31,7 @@
 
 <section class="panel p-4 sm:p-4.5">
 	<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-		<h2 class="font-medium">{title}</h2>
+		<h2 class="font-semibold">{title}</h2>
 		<RangePicker {ranges} bind:value={range} />
 	</div>
 	{#if names.length > MAX}

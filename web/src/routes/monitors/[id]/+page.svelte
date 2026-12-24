@@ -234,7 +234,7 @@
 					{#each data.monitor.docker.containers as name (name)}
 						<a
 							href={resolve('/containers/[name]', { name })}
-							class="font-mono text-[0.8125rem] break-all text-primary hover:underline"
+							class="font-mono text-[0.8125rem] break-all text-link hover:underline"
 						>
 							{name}
 						</a>
@@ -252,23 +252,35 @@
 				: 'sm:grid-cols-3 xl:grid-cols-6'}"
 	>
 		{#each uptimes as [r, v] (r)}
-			<div class="panel px-4 py-3.5">
+			<div class="panel px-4 py-3.5 max-sm:last:odd:col-span-2">
 				<dt class="text-[0.8125rem] text-muted-foreground">{L.uptime(L.ranges[r])}</dt>
-				<dd class="mt-1 text-3xl tabular-nums">{v == null ? t.monitor.noData : `${v}%`}</dd>
+				{#if v == null}
+					<dd class="mt-1 text-sm leading-8 text-muted-foreground">{t.monitor.noData}</dd>
+				{:else}
+					<dd class="mt-1 text-2xl font-semibold tabular-nums">{v}%</dd>
+				{/if}
 			</div>
 		{/each}
 		{#if !data.monitor.memory}
-			<div class="panel px-4 py-3.5">
+			<div class="panel px-4 py-3.5 max-sm:last:odd:col-span-2">
 				<dt class="text-[0.8125rem] text-muted-foreground">{L.avgResponse}</dt>
-				<dd class="mt-1 text-3xl tabular-nums">
-					{s?.avgResponseMs24h == null ? t.monitor.noData : t.monitor.ms(s.avgResponseMs24h)}
-				</dd>
+				{#if s?.avgResponseMs24h == null}
+					<dd class="mt-1 text-sm leading-8 text-muted-foreground">{t.monitor.noData}</dd>
+				{:else}
+					<dd class="mt-1 text-2xl font-semibold tabular-nums">
+						{t.monitor.ms(s.avgResponseMs24h)}
+					</dd>
+				{/if}
 			</div>
 		{/if}
 		{#if certDays !== null}
-			<div class="panel px-4 py-3.5">
+			<div class="panel px-4 py-3.5 max-sm:last:odd:col-span-2">
 				<dt class="text-[0.8125rem] text-muted-foreground">{L.cert}</dt>
-				<dd class="mt-1 text-3xl tabular-nums {certDays < 14 ? 'text-status-pending' : ''}">
+				<dd
+					class="mt-1 text-2xl font-semibold tabular-nums {certDays < 14
+						? 'text-status-pending'
+						: ''}"
+				>
 					{L.certDays(certDays)}
 				</dd>
 			</div>
@@ -278,7 +290,7 @@
 	{#if live?.recent.length}
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-				<h2 class="font-medium">{L.beats}</h2>
+				<h2 class="font-semibold">{L.beats}</h2>
 				<p class="text-[0.8125rem] text-muted-foreground">{L.beatsLegend}</p>
 			</div>
 			<HeartbeatBar beats={live.recent} />
@@ -294,7 +306,7 @@
 	{:else}
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-				<h2 class="font-medium">{L.chartTitle}</h2>
+				<h2 class="font-semibold">{L.chartTitle}</h2>
 				<RangePicker ranges={Object.keys(ranges) as Range[]} bind:value={range} />
 			</div>
 			{#if failed}<p role="alert" class="text-sm text-destructive">{L.loadFailed}</p>{/if}
@@ -303,7 +315,7 @@
 	{/if}
 
 	<section class="panel p-4 sm:p-4.5">
-		<h2 class="mb-4 font-medium">{L.events}</h2>
+		<h2 class="mb-4 font-semibold">{L.events}</h2>
 		{#if changes.length === 0}
 			<p class="text-sm text-muted-foreground">{L.noEvents}</p>
 		{:else}
@@ -343,8 +355,8 @@
 
 	<section class="panel p-4 sm:p-4.5">
 		<div class="mb-3 flex items-center justify-between gap-3">
-			<h2 class="font-medium">{L.settings}</h2>
-			<a href={editUrl} class="text-[0.8125rem] text-primary hover:underline">
+			<h2 class="font-semibold">{L.settings}</h2>
+			<a href={editUrl} class="text-[0.8125rem] text-link hover:underline">
 				{t.monitor.edit}
 			</a>
 		</div>
@@ -376,7 +388,7 @@
 
 	{#if data.monitor.docker}
 		<section class="panel p-4 sm:p-4.5">
-			<h2 class="mb-4 font-medium">{t.containers.logTitle}</h2>
+			<h2 class="mb-4 font-semibold">{t.containers.logTitle}</h2>
 			<div class="h-[36rem]">
 				<LogViewer names={data.monitor.docker.containers} editHref={editUrl} />
 			</div>

@@ -59,12 +59,12 @@ const th = {
 		tiles: {
 			health: 'สุขภาพ',
 			healthOf: (up: number, active: number) => `ปกติ ${up} จาก ${active} ตัวที่ทำงาน`,
-			allPaused: 'พักไว้ทั้งหมด',
+			allPaused: 'ไม่มีตัวที่กำลังเช็ก',
 			paused: (n: number) => (n ? `พักไว้ ${n}` : 'ไม่มีที่พักไว้'),
 			pending: (n: number) => `รอผล ${n}`,
 			containers: (n: number) => `container ${n}`,
 			nothing: 'ไม่มี',
-			more: (name: string, n: number) => `${name} และอีก ${n}`
+			more: (n: number) => `และอีก ${n}`
 		},
 		outages: 'ล่มใน 24 ชม.',
 		times: 'ครั้ง',
@@ -563,12 +563,12 @@ const en: typeof th = {
 		tiles: {
 			health: 'Health',
 			healthOf: (up: number, active: number) => `${up} of ${active} active`,
-			allPaused: 'All paused',
+			allPaused: 'Nothing is being checked',
 			paused: (n: number) => (n ? `${n} paused` : 'None paused'),
 			pending: (n: number) => `${n} pending`,
 			containers: (n: number) => (n === 1 ? '1 container' : `${n} containers`),
 			nothing: 'None',
-			more: (name: string, n: number) => `${name} and ${n} more`
+			more: (n: number) => `and ${n} more`
 		},
 		outages: 'Outages in the last 24 h',
 		times: 'total',

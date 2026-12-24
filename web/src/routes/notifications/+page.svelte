@@ -89,7 +89,7 @@
 	{:else}
 		<p class="text-sm text-muted-foreground">
 			{L.attachHint}
-			<a href={resolve('/monitors')} class="text-primary underline">{L.openMonitors}</a>
+			<a href={resolve('/monitors')} class="text-link underline">{L.openMonitors}</a>
 		</p>
 		<ul class="divide-y overflow-hidden panel">
 			{#each data.items as n (n.id)}

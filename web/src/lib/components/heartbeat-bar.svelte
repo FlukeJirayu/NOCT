@@ -44,7 +44,7 @@
 				width={BAR}
 				height="2"
 				rx="1"
-				class="fill-muted"
+				class="fill-accent"
 			/>
 		{/each}
 		{#each shown as b, i (i)}
