@@ -38,6 +38,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { containerKind } from '#lib/containers.js';
+	import { daysAgo, expiringDomains } from '#lib/domains.js';
 	import { durationParts } from '#lib/incidents.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { pinnedShown } from '#lib/monitor-list.js';
@@ -124,7 +125,6 @@
 	});
 	const certs = $derived(expiringCerts(monitors.items, now));
 	const CERTS = 5; // rows
-	const certDate = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
 	const fullTime = new Intl.DateTimeFormat(locale, { dateStyle: 'full', timeStyle: 'medium' });
 	// Events have no id. The number at the end keeps the key unique should two be identical.
 	const eventId = (c: Change) => `${c.monitorId} ${c.time} ${c.previousStatus} ${c.status}`;
@@ -207,6 +207,7 @@
 	const lastChecked = $derived(
 		monitors.items.reduce((max, m) => Math.max(max, Date.parse(m.lastCheckedAt ?? '') || 0), 0)
 	);
+	const dateOnly = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
 	const seconds = new Intl.DateTimeFormat(locale, { timeStyle: 'medium' });
 
 	const memory = $derived(data.memory);
@@ -217,7 +218,10 @@
 	const downCount = $derived(troubled.filter((m) => m.status === 'down').length);
 	const noMonitors = $derived(monitors.loaded && monitors.items.length === 0);
 	const noChannel = $derived(!noMonitors && data.channels?.length === 0);
-	const problems = $derived(troubled.length + certs.length + heavy.length + (noChannel ? 1 : 0));
+	const domains = $derived(expiringDomains(monitors.items));
+	const problems = $derived(
+		troubled.length + certs.length + domains.length + heavy.length + (noChannel ? 1 : 0)
+	);
 	const warnCount = $derived(problems - downCount);
 
 	const M = L.metrics;
@@ -605,7 +609,7 @@
 								<span
 									class="flex-[0_1_10rem] text-[0.8125rem] text-muted-foreground sm:flex-[0_1_14rem]"
 								>
-									{L.certDate(certDate.format(new Date(expiresAt)))}
+									{L.certDate(dateOnly.format(new Date(expiresAt)))}
 								</span>
 								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
 									{L.seeMonitor}<ArrowRight class="size-3.5" aria-hidden="true" />
@@ -624,6 +628,41 @@
 							</a>
 						</li>
 					{/if}
+					{#each domains as d (d.name)}
+						<li class="border-t">
+							<a
+								href={monitorUrl(d.monitors[0].id)}
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
+							>
+								<span class="w-24 shrink-0"><StatusBadge status="warning" /></span>
+								<span class="min-w-0 flex-[1_1_18rem]">
+									<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+										<span class="font-semibold wrap-anywhere">{d.name}</span>
+										<span class="truncate text-[0.8125rem] text-muted-foreground">
+											{d.monitors.map((m) => m.name).join(', ')}
+										</span>
+									</span>
+									<span class="block text-status-pending">
+										{d.phase === 'left'
+											? L.domainExpires(d.daysLeft)
+											: d.phase === 'expired'
+												? L.domainExpired(daysAgo(d.daysLeft))
+												: d.phase === 'checking'
+													? L.domainChecking
+													: L.domainMissing}
+									</span>
+								</span>
+								<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
+									{(d.phase === 'missing' ? L.domainLastDate : L.domainDate)(
+										dateOnly.format(new Date(d.expiresAt))
+									)}
+								</span>
+								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
+									{L.seeMonitor}<ArrowRight class="size-3.5" aria-hidden="true" />
+								</span>
+							</a>
+						</li>
+					{/each}
 					{#each heavy as c (c.name)}
 						<li class="border-t">
 							<a

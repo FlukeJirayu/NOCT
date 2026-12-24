@@ -253,8 +253,12 @@ func (r *Runner) Push(id int64, up bool, msg string, responseMs *int) error {
 	return nil
 }
 
-// Added schedules a new monitor for an immediate first check.
-func (r *Runner) Added(row store.Monitor) error {
+// Added schedules a new monitor for an immediate first check, unless it is paused.
+func (r *Runner) Added(row store.Monitor) error { return r.AddedWithin(row, 0) }
+
+// AddedWithin is Added with the first check at a random moment within spread, so that many new
+// monitors do not all hit the same host at once.
+func (r *Runner) AddedWithin(row store.Monitor, spread time.Duration) error {
 	l, err := newLive(row, monitor.State{Status: monitor.Status(row.Status)})
 	if err != nil {
 		return err
@@ -262,7 +266,13 @@ func (r *Runner) Added(row store.Monitor) error {
 	r.mu.Lock()
 	r.live[row.ID] = l
 	r.mu.Unlock()
-	r.schedule(row.ID, firstDelay(row))
+	if l.state.Status != monitor.Paused {
+		delay := firstDelay(row)
+		if delay == 0 && spread > 0 {
+			delay = scheduler.Jitter(spread)
+		}
+		r.schedule(row.ID, delay)
+	}
 	return nil
 }
 

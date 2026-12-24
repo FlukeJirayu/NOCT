@@ -10,11 +10,11 @@ import (
 	"strings"
 )
 
-// clientError makes the error of a failed HTTP request safe to show. It ends up in logs,
+// ClientError makes the error of a failed HTTP request safe to show. It ends up in logs,
 // lastError and the test endpoint's reply, but the request URL can hold a token, and Go quotes
 // parts of the reply, such as a bad Location header, in which a server can repeat the request.
 // So only errors that are known to have neither keep their text.
-func clientError(err error) error {
+func ClientError(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) && ue.Timeout() {
 		return errors.New("timeout")
@@ -33,7 +33,7 @@ func clientError(err error) error {
 	return errors.New("invalid reply from the server")
 }
 
-// statusText is like Response.Status, whose text comes from the server.
-func statusText(code int) string {
+// StatusText is like Response.Status, whose text comes from the server.
+func StatusText(code int) string {
 	return strings.TrimSpace(strconv.Itoa(code) + " " + http.StatusText(code))
 }

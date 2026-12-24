@@ -22,6 +22,9 @@ var TelegramAPI = "https://api.telegram.org"
 const telegramMaxText = 4096
 
 func sendTelegram(ctx context.Context, c *http.Client, cfg TelegramConfig, text, link string) error {
+	if cfg.BotToken == "" {
+		return ErrSecretMissing
+	}
 	text = withLink(text, link, telegramMaxText)
 	body, _ := json.Marshal(map[string]any{"chat_id": cfg.ChatID, "text": text, "disable_web_page_preview": true})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, TelegramAPI+"/bot"+cfg.BotToken+"/sendMessage", bytes.NewReader(body))
@@ -31,7 +34,7 @@ func sendTelegram(ctx context.Context, c *http.Client, cfg TelegramConfig, text,
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.Do(req)
 	if err != nil {
-		return clientError(err) // the token is in the path
+		return ClientError(err) // the token is in the path
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode/100 == 2 {
@@ -42,7 +45,7 @@ func sendTelegram(ctx context.Context, c *http.Client, cfg TelegramConfig, text,
 		Description string `json:"description"`
 	}
 	if json.Unmarshal(raw, &reply) == nil && reply.Description != "" {
-		return fmt.Errorf("%s: %s", statusText(resp.StatusCode), reply.Description)
+		return fmt.Errorf("%s: %s", StatusText(resp.StatusCode), reply.Description)
 	}
-	return errors.New(statusText(resp.StatusCode))
+	return errors.New(StatusText(resp.StatusCode))
 }

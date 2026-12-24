@@ -2,23 +2,30 @@
 package notify
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
+// ErrSecretMissing is why a channel cannot send: an import creates it without the secret when
+// the file does not have it.
+var ErrSecretMissing = errors.New("a secret is missing: edit this channel, enter it and send a test message")
+
 // Event is what a job carries: a snapshot taken when the alert fired, so later edits or
 // deletes of the monitor do not change the message. It is also the webhook payload.
 type Event struct {
-	Event           string    `json:"event"` // monitor.down | monitor.up | monitor.still_down | cert.expiring | test
-	Monitor         Monitor   `json:"monitor"`
+	Event           string    `json:"event"`   // monitor.down | monitor.up | monitor.still_down | cert.expiring | domain.expiring | test
+	Monitor         Monitor   `json:"monitor"` // of domain.expiring: the first one that uses the domain
 	Status          string    `json:"status"`
 	PreviousStatus  *string   `json:"previousStatus"`
 	Message         string    `json:"message"`
 	Time            time.Time `json:"time"`
 	DowntimeSeconds *int64    `json:"downtimeSeconds"`
-	URL             string    `json:"url,omitempty"` // page to open; set by Worker.Send
+	Domain          string    `json:"domain,omitempty"`      // domain.expiring only
+	DomainState     string    `json:"domainState,omitempty"` // with Domain: expiring | expired | not_found
+	URL             string    `json:"url,omitempty"`         // page to open; set by Worker.Send
 }
 
 type Monitor struct {
@@ -64,6 +71,9 @@ func Text(e Event) string {
 	}[e.Event]
 	if e.Event == "cert.expiring" { // one line
 		return "[⚠️ Cert] " + e.Monitor.Name + ": " + e.Message
+	}
+	if e.Event == "domain.expiring" { // the message names the monitors: there can be several
+		return "[⚠️ Domain] " + e.Message
 	}
 	lines := []string{head + " " + e.Monitor.Name}
 	if e.Event == "test" {

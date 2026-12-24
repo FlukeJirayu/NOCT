@@ -46,6 +46,7 @@ type HTTPConfig struct {
 	InvertKeyword       bool              `json:"invertKeyword,omitempty"`
 	IgnoreTLS           bool              `json:"ignoreTls,omitempty"`
 	CertExpiryAlert     bool              `json:"certExpiryAlert,omitempty"`
+	DomainExpiryAlert   bool              `json:"domainExpiryAlert,omitempty"` // read by package domain, not by the check
 }
 
 // maxBody caps how much of a response is read when looking for a keyword.

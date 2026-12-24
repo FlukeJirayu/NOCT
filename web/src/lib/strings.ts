@@ -99,7 +99,6 @@ const th = {
 					: `cert จะหมดอายุในอีก ${d} วัน`,
 		certDate: (date: string) => `วันหมดอายุ ${date}`,
 		moreCerts: (n: number) => `cert ใกล้หมดอายุหรือหมดอายุแล้วอีก ${n} รายการ`,
-		seeMonitor: 'ดู monitor',
 		groups: { status: 'สถานะตอนนี้', rest: 'Service และเซิร์ฟเวอร์ตอนนี้' },
 		metrics: {
 			titled: (name: string, span: string) => `${name} ${span}`,
@@ -188,6 +187,15 @@ const th = {
 		noReason: 'ไม่มีข้อความจากการเช็ค',
 		noChannel: 'ยังไม่มีช่องทางแจ้งเตือน',
 		noChannelBody: 'ถ้า monitor ล่ม จะไม่มีใครได้รับข้อความ',
+		domainExpires: (d: number) =>
+			d === 0 ? 'โดเมนจะหมดอายุภายใน 24 ชั่วโมง' : `โดเมนจะหมดอายุในอีก ${d} วัน`,
+		domainExpired: (ago: number) =>
+			ago === 0 ? 'โดเมนหมดอายุแล้ววันนี้ ควรต่ออายุทันที' : `โดเมนหมดอายุแล้ว ${ago} วัน ควรต่ออายุทันที`,
+		domainChecking: 'เลยวันหมดอายุของโดเมนแล้ว กำลังเช็คกับทะเบียน',
+		domainMissing: 'ทะเบียนไม่มีโดเมนนี้แล้ว ควรตรวจกับผู้ให้บริการจดโดเมน',
+		domainDate: (at: string) => `วันหมดอายุ ${at}`,
+		domainLastDate: (at: string) => `วันหมดอายุที่ทราบล่าสุด ${at}`,
+		seeMonitor: 'ดู monitor',
 		start: {
 			title: 'เริ่มใช้งานใน 3 ขั้น',
 			done: 'เสร็จแล้ว',
@@ -440,6 +448,9 @@ const th = {
 			invertKeyword: 'กลับเงื่อนไข: ต้องไม่มีข้อความนี้',
 			ignoreTls: 'ไม่ตรวจ certificate (TLS)',
 			certExpiryAlert: 'แจ้งเตือนเมื่อ certificate ใกล้หมดอายุ',
+			domainExpiryAlert: 'แจ้งเตือนก่อนโดเมนหมดอายุ',
+			domainExpiryHint:
+				'Noct จะถามวันหมดอายุจากผู้ดูแลทะเบียนโดเมน (registry) ผ่านอินเทอร์เน็ตวันละครั้ง แล้วแจ้งเตือนเมื่อเหลือ 30, 14, 7 และ 1 วัน ไม่มีผลกับ IP และชื่อในวงเครือข่ายภายใน',
 			intervalSeconds: 'เช็คทุก (วินาที)',
 			retryIntervalSeconds: 'เช็คซ้ำระหว่างรอผลทุก (วินาที)',
 			retryHint: 'เว้นว่าง = เท่ากับรอบปกติ',
@@ -482,6 +493,20 @@ const th = {
 		avgResponse: 'response เฉลี่ย 24 ชม.',
 		cert: 'cert หมดอายุ',
 		certDays: (d: number) => (d < 0 ? `หมดอายุแล้ว ${-d} วัน` : `อีก ${d} วัน`),
+		domain: 'โดเมนหมดอายุ',
+		domainDays: (d: number) => (d === 0 ? 'ภายใน 24 ชั่วโมง' : `อีก ${d} วัน`),
+		domainExpired: (ago: number) => (ago === 0 ? 'หมดอายุแล้ววันนี้' : `หมดอายุแล้ว ${ago} วัน`),
+		domainPassed: 'เลยวันหมดอายุแล้ว',
+		domainChecking: 'กำลังเช็คกับทะเบียน',
+		domainMissing: 'ทะเบียนไม่มีโดเมนนี้แล้ว',
+		domainLastDate: (at: string) => `วันหมดอายุที่ทราบล่าสุด ${at}`,
+		domainState: {
+			unchecked: 'รอเช็คครั้งแรก',
+			ok: '',
+			no_rdap: 'ทะเบียนของโดเมนนี้ไม่เผยแพร่วันหมดอายุ',
+			not_found: 'ไม่พบโดเมนนี้ในทะเบียน',
+			error: 'เช็ควันหมดอายุไม่สำเร็จ จะลองใหม่'
+		},
 		chartTitle: 'Response time (ms)',
 		response: 'Response time',
 		noValue: 'ไม่มีข้อมูล',
@@ -805,6 +830,57 @@ const th = {
 		wrongPassword: 'รหัสผ่านปัจจุบันไม่ถูกต้อง',
 		passwordChanged: 'เปลี่ยนรหัสผ่านแล้ว'
 	},
+	transfer: {
+		title: 'ย้ายหรือสำรองการตั้งค่า',
+		hint: 'ย้าย monitor และช่องทางแจ้งเตือนไป Noct เครื่องอื่นด้วยไฟล์ JSON ไฟล์นี้ไม่มีประวัติการเช็ค บัญชีผู้ใช้ และ API key',
+		exportTitle: 'Export',
+		export: 'Export เป็นไฟล์',
+		includeSecrets: 'รวมรหัสผ่านและ token',
+		withoutSecrets:
+			'ไฟล์จะไม่มีรหัสผ่าน, token, ค่าของ header และ body ส่วน URL จะถูกเก็บไว้โดยไม่มีรหัสผ่านและ query string แต่ token ที่อยู่ใน path ของ URL ยังอยู่ในไฟล์ monitor ที่ขาดส่วนเหล่านี้จะ import ไม่ได้ ถ้าต้องการย้ายให้ครบให้เลือกตัวเลือกนี้',
+		withSecrets: 'ไฟล์จะมีรหัสผ่านและ token ทั้งหมดแบบอ่านได้ ใครมีไฟล์นี้ก็ใช้ได้',
+		confirmTitle: 'Export รหัสผ่านและ token ด้วย?',
+		confirmBody:
+			'ไฟล์ไม่ได้เข้ารหัส ใครเปิดไฟล์นี้ได้จะเห็นรหัสผ่านและ token ทั้งหมด เก็บไว้ในที่ปลอดภัย และลบทิ้งเมื่อ import เสร็จ',
+		confirmExport: 'Export พร้อมรหัสผ่าน',
+		importTitle: 'Import จากไฟล์',
+		importHint: 'เลือกไฟล์แล้วจะเห็นสรุปก่อน ยังไม่มีอะไรเปลี่ยนจนกว่าจะกด Import ไฟล์ใหญ่ได้ไม่เกิน 1 MiB',
+		import: 'Import',
+		nothing: 'ไม่มีอะไรให้สร้าง',
+		busy: 'กำลังอ่านไฟล์…',
+		summary: 'สรุปก่อน import',
+		done: 'Import เสร็จแล้ว',
+		willCreate: (m: number, c: number) => `จะสร้าง ${m} monitor และ ${c} ช่องทางแจ้งเตือน`,
+		starts: 'monitor ที่ไม่ได้หยุดไว้จะเริ่มเช็คภายใน 1 นาที และแจ้งเตือนตามปกติถ้าใช้งานไม่ได้',
+		created: (m: number, c: number) => `สร้างแล้ว ${m} monitor และ ${c} ช่องทางแจ้งเตือน`,
+		willSkip: (n: number) => `จะข้าม ${n} รายการที่มีชื่อนี้อยู่แล้ว`,
+		skipped: (n: number) => `ข้าม ${n} รายการที่มีชื่อนี้อยู่แล้ว`,
+		willFail: (n: number) => `${n} รายการ import ไม่ได้`,
+		failed: (n: number) => `${n} รายการ import ไม่สำเร็จ`,
+		notImported: (n: number) =>
+			`${n} monitor import ไม่ได้ เพราะต้องใช้รหัสผ่าน, token หรือที่อยู่ที่ไม่มีในไฟล์ ให้สร้างใหม่เอง หรือ export พร้อมรหัสผ่านและ token`,
+		needsSecrets: (n: number) => `${n} รายการต้องกรอกหรือแก้ต่อหลัง import`,
+		newPushUrl: 'push URL ใหม่ ต้องแก้ในโปรแกรมที่ส่งสัญญาณ',
+		details: 'รายละเอียดของการ import',
+		unlinked: 'ผูกช่องทางแจ้งเตือนไม่ได้',
+		kinds: { monitor: 'monitor', notification: 'ช่องทางแจ้งเตือน' },
+		reasons: {
+			duplicate_in_file: 'ชื่อนี้ซ้ำกันในไฟล์',
+			duplicate_here: 'มีชื่อนี้มากกว่าหนึ่งรายการใน Noct เครื่องนี้',
+			needs_secrets: 'ไม่มีในไฟล์:',
+			push_token_in_use: 'push token นี้มี monitor อื่นใช้อยู่',
+			invalid: 'ค่าไม่ถูกต้อง:',
+			error: 'server ทำไม่สำเร็จ ดูสาเหตุใน log ของ server'
+		},
+		invalidFile: 'ไฟล์นี้มีค่าที่ไม่ถูกต้อง ยังไม่มีอะไรเปลี่ยน:',
+		moreErrors: (n: number) => `และอีก ${n} จุด`,
+		fileProblems: {
+			tooLarge: 'ไฟล์ใหญ่เกินไป รับได้ไม่เกิน 1 MiB',
+			notJson: 'ไฟล์นี้ไม่ใช่ JSON ให้เลือกไฟล์ที่ export จาก Noct',
+			notExport: 'ไฟล์นี้ไม่ใช่ไฟล์ที่ export จาก Noct',
+			format: 'ไฟล์นี้มาจาก Noct รุ่นที่ใหม่กว่า ให้อัปเกรด Noct เครื่องนี้ก่อน'
+		}
+	},
 	copyManual: 'เลือกข้อความแล้ว กด Ctrl+C (Mac: ⌘+C) เพื่อคัดลอก',
 	errors: {
 		invalidCredentials: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
@@ -927,7 +1003,6 @@ const en: typeof th = {
 		certDate: (date: string) => `Expiry date ${date}`,
 		moreCerts: (n: number) =>
 			`${n} more ${n === 1 ? 'certificate expires' : 'certificates expire'} soon or ${n === 1 ? 'has' : 'have'} expired`,
-		seeMonitor: 'See the monitor',
 		groups: { status: 'Status now', rest: 'Services and server now' },
 		metrics: {
 			titled: (name: string, span: string) => `${name}, ${span}`,
@@ -1021,6 +1096,19 @@ const en: typeof th = {
 		noReason: 'The check gave no message',
 		noChannel: 'No notification channels',
 		noChannelBody: 'If a monitor goes down, nobody gets a message',
+		domainExpires: (d: number) =>
+			d === 0
+				? 'The domain expires in under a day'
+				: `The domain expires in ${d} ${d === 1 ? 'day' : 'days'}`,
+		domainExpired: (ago: number) =>
+			ago === 0
+				? 'The domain expired today. Renew it now'
+				: `The domain expired ${ago} ${ago === 1 ? 'day' : 'days'} ago. Renew it now`,
+		domainChecking: 'The domain’s expiry date passed. Checking with the registry',
+		domainMissing: 'The registry no longer lists this domain. Check with your registrar',
+		domainDate: (at: string) => `Expiry date ${at}`,
+		domainLastDate: (at: string) => `Last known expiry date ${at}`,
+		seeMonitor: 'See monitor',
 		start: {
 			title: 'Get started in 3 steps',
 			done: 'Done',
@@ -1280,6 +1368,9 @@ const en: typeof th = {
 			invertKeyword: 'Invert: must not contain this text',
 			ignoreTls: 'Do not verify the certificate (TLS)',
 			certExpiryAlert: 'Alert when the certificate is about to expire',
+			domainExpiryAlert: 'Warn before the domain expires',
+			domainExpiryHint:
+				'Once a day, Noct asks the registry of the domain for the expiry date over the internet. It alerts at 30, 14, 7 and 1 days. This does nothing for an IP address or a local name.',
 			intervalSeconds: 'Check every (seconds)',
 			retryIntervalSeconds: 'While pending, check every (seconds)',
 			retryHint: 'Empty = same as the normal interval',
@@ -1328,6 +1419,21 @@ const en: typeof th = {
 				: d === 0
 					? 'in under a day'
 					: `in ${d} ${d === 1 ? 'day' : 'days'}`,
+		domain: 'Domain expires',
+		domainDays: (d: number) => (d === 0 ? 'in under a day' : `in ${d} ${d === 1 ? 'day' : 'days'}`),
+		domainExpired: (ago: number) =>
+			ago === 0 ? 'Expired today' : `Expired ${ago} ${ago === 1 ? 'day' : 'days'} ago`,
+		domainPassed: 'Expiry date passed',
+		domainChecking: 'Checking with the registry',
+		domainMissing: 'The registry no longer lists this domain',
+		domainLastDate: (at: string) => `Last known expiry date ${at}`,
+		domainState: {
+			unchecked: 'Not looked up yet',
+			ok: '',
+			no_rdap: 'This registry does not publish expiry dates',
+			not_found: 'The registry does not know this domain',
+			error: 'Could not read the expiry date, will retry'
+		},
 		chartTitle: 'Response time (ms)',
 		response: 'Response time',
 		noValue: 'No data',
@@ -1664,6 +1770,64 @@ const en: typeof th = {
 		changePassword: 'Change password',
 		wrongPassword: 'The current password is wrong',
 		passwordChanged: 'Password changed'
+	},
+	transfer: {
+		title: 'Move or back up settings',
+		hint: 'Move the monitors and notification channels to another Noct in a JSON file. The file has no check history, user account or API keys.',
+		exportTitle: 'Export',
+		export: 'Export to a file',
+		includeSecrets: 'Include passwords and tokens',
+		withoutSecrets:
+			'The file has no passwords, tokens, header values or bodies. URLs are kept without passwords and query strings; a token inside a URL path stays in the file. A monitor that lacks one of these parts cannot be imported: tick this to move everything.',
+		withSecrets:
+			'The file has every password and token in readable form. Anyone who has it can use them.',
+		confirmTitle: 'Export passwords and tokens too?',
+		confirmBody:
+			'The file is not encrypted. Anyone who can open it sees every password and token. Keep it in a safe place, and delete it after the import.',
+		confirmExport: 'Export with passwords',
+		importTitle: 'Import from a file',
+		importHint:
+			'You see a summary first. Nothing changes until you press Import. The file can have at most 1 MiB.',
+		import: 'Import',
+		nothing: 'Nothing to create',
+		busy: 'Reading the file…',
+		summary: 'Before the import',
+		done: 'Import finished',
+		willCreate: (m: number, c: number) =>
+			`Will create ${m} ${m === 1 ? 'monitor' : 'monitors'} and ${c} notification ${c === 1 ? 'channel' : 'channels'}`,
+		starts:
+			'Monitors that are not paused start within a minute and alert as usual if they are down.',
+		created: (m: number, c: number) =>
+			`Created ${m} ${m === 1 ? 'monitor' : 'monitors'} and ${c} notification ${c === 1 ? 'channel' : 'channels'}`,
+		willSkip: (n: number) =>
+			`Will skip ${n} ${n === 1 ? 'item' : 'items'} whose name exists already`,
+		skipped: (n: number) => `Skipped ${n} ${n === 1 ? 'item' : 'items'} whose name exists already`,
+		willFail: (n: number) => `${n} ${n === 1 ? 'item' : 'items'} cannot be imported`,
+		failed: (n: number) => `${n} ${n === 1 ? 'item was' : 'items were'} not imported`,
+		notImported: (n: number) =>
+			`${n} ${n === 1 ? 'monitor cannot' : 'monitors cannot'} be imported, because ${n === 1 ? 'it needs' : 'they need'} a password, token or address that is not in the file. Create ${n === 1 ? 'it' : 'them'} again yourself, or export with passwords and tokens.`,
+		needsSecrets: (n: number) =>
+			`${n} ${n === 1 ? 'item needs' : 'items need'} your input after the import`,
+		newPushUrl: 'new push URL: change it in the program that sends the signal',
+		details: 'Details of the import',
+		unlinked: 'Channels that cannot be linked',
+		kinds: { monitor: 'monitor', notification: 'notification channel' },
+		reasons: {
+			duplicate_in_file: 'This name is in the file more than once.',
+			duplicate_here: 'More than one item here has this name.',
+			needs_secrets: 'Not in the file:',
+			push_token_in_use: 'Another monitor uses this push token.',
+			invalid: 'Invalid value:',
+			error: 'The server could not do it. The server log has the cause.'
+		},
+		invalidFile: 'The file has invalid values. Nothing was changed.',
+		moreErrors: (n: number) => `and ${n} more`,
+		fileProblems: {
+			tooLarge: 'The file is too large. The limit is 1 MiB.',
+			notJson: 'This file is not JSON. Choose a file that Noct exported.',
+			notExport: 'This file was not exported by Noct.',
+			format: 'This file is from a newer Noct. Upgrade this Noct first.'
+		}
 	},
 	copyManual: 'Select the text and press Ctrl+C (Mac: ⌘+C) to copy',
 	errors: {

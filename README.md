@@ -33,6 +33,7 @@ or a signed webhook.
 - [Upgrade](#upgrade)
 - [Roll back](#roll-back)
 - [Backup](#backup)
+- [Move Noct to another machine](#move-noct-to-another-machine)
 - [Configuration](#configuration)
 - [Monitor types](#monitor-types)
 - [How a check becomes an alert](#how-a-check-becomes-an-alert)
@@ -40,6 +41,7 @@ or a signed webhook.
 - [Memory readings](#memory-readings)
 - [Disk monitors](#disk-monitors)
 - [Metric monitors](#metric-monitors)
+- [Domain expiry](#domain-expiry)
 - [API, metrics and automation](#api-metrics-and-automation)
 - [Watching Noct itself](#watching-noct-itself)
 - [Security model](#security-model)
@@ -378,6 +380,75 @@ database /data/monitor.db was written by a newer Noct version: its schema versio
 Run the newer version again, or restore a backup from before the upgrade as under
 [Roll back](#roll-back).
 
+## Move Noct to another machine
+
+Settings has a card that writes all monitors and notification channels to a JSON file and reads
+such a file on another Noct.
+
+1. On the old machine, open Settings and press **Export to a file**. Tick **Include passwords
+   and tokens** to move everything. Without them, monitors that need a password, token or
+   address that is not in the file are not imported: create them again on the new machine.
+2. Install Noct on the new machine and create the admin account.
+3. There, open Settings and choose the file under **Import from a file**. Noct first shows what
+   it would create, skip and refuse, and changes nothing until you press **Import**.
+4. Follow the links in the result to enter what the file did not have.
+
+To move everything, history and account included, move the database instead: make a
+[backup](#backup) and [restore](#restore) it on the new machine. An export is for a fresh start
+with the same settings, or for adding them to a Noct that already has others.
+
+| In the file | Not in the file |
+|---|---|
+| Monitors of every type with all their settings, tags and paused state | Check history, status changes and uptime |
+| Notification channels, and which monitor uses which | The admin account, sessions and API keys |
+| | Settings from environment variables, such as `PUBLIC_URL` |
+| | Which container made Noct create a `docker` monitor by itself. The import makes it a normal monitor, as if you had added it |
+
+**Secrets.** Without the option, these are left out, and `secrets` of each item lists them:
+- URLs are kept without passwords and query strings: the URL of an `http` or `metric` monitor
+  keeps its scheme, host, port and path, and loses the user, password, query string and
+  fragment. A token inside a URL path stays in the file, except in these well-known addresses,
+  which are cut to the scheme, host and port: Noct push URLs (`/api/v1/push/...`, also
+  `/api/push/...`), Telegram bot (`/bot<id>:...`), Discord webhook (`/api/webhooks/...`) and
+  Slack webhook (`hooks.slack.com/services/...`).
+- the values of request headers (their names stay) and the body of an `http` monitor, and the
+  token of a `push` monitor
+- everything in the URL of a webhook channel except the scheme, host and port
+- Discord webhook URLs, Telegram bot tokens, SMTP passwords, webhook signing secrets, and ntfy
+  topics, tokens and passwords
+
+A [read-only API key](#api-metrics-and-automation) gets less: only the scheme, host and port of
+every URL, as in its other answers.
+
+With the option, the file has all of them in plain text. Keep it in a safe place and delete it
+after the import.
+
+**What an import does with a missing secret:**
+- A monitor that lacks a part of its URL, a header value or the body is not created, because it
+  would check something else and could show **Up**. The result lists it with the missing parts.
+  Create it yourself, or export again with passwords and tokens. You can also write the values
+  into the file and import it again. All other monitors are created.
+- A channel is created and linked, but shows an error and cannot send until you enter the
+  missing value. Then send a test message, which clears the error. Without only its signing
+  secret, a webhook still sends, unsigned.
+- A `push` monitor gets a new token, so its push URL changes: update the program that sends the
+  signal. With secrets in the file it keeps its token, but the host in the URL is the new one.
+
+**Importing twice** creates nothing twice. Monitors are matched by name, and channels by type
+and name; one that exists is skipped. A name that occurs twice, in the file or in Noct, is
+reported and not imported, so rename one first. An import never changes or deletes what is
+already there: updating existing monitors and channels from a file is not supported.
+
+**After the import** the monitors start without a restart. Their first checks are spread over a
+minute, so that many monitors of one host do not reach it together. A monitor that is down on the
+new machine sends a normal alert after its retries. Stop the old Noct first if you do not want
+alerts from both.
+
+A `docker` monitor needs `DOCKER_HOST` on the new machine and is refused without it. A file can
+have at most 1 MiB and 1000 monitors; move a larger installation with a database backup.
+
+The same is in the API, see [Export and import](#api-metrics-and-automation).
+
 ## Configuration
 
 Configuration is through environment variables. There is no config file. Two settings also
@@ -394,6 +465,7 @@ have a command-line flag, which overrides the variable: `-addr` for `ADDR` and `
 | `DATA_DIR` | `/data` in the image, `./data` otherwise | Directory of `monitor.db`. Noct creates the database with mode `0600`. |
 | `DOCKER_HOST` | unset | Docker Engine API address: `tcp://host:port`, `http://host:port` (the same) or `unix:///path`. Turns on docker monitors, the Container page and memory readings per container. |
 | `DOCKER_AUTO_MONITOR` | `false` | `true`: Noct creates a docker monitor for each new container and deletes it once the container is gone. `project`: one monitor per Compose project instead. See [Automatic monitors](#automatic-monitors). Needs `DOCKER_HOST`. |
+| `RDAP_BOOTSTRAP_URL` | `https://data.iana.org/rdap/dns.json` | The list of registries for [Domain expiry](#domain-expiry), for example a mirror of it. Must be `https` with a public address; `http` works only with a loopback IP address, for tests. |
 
 Noct refuses to start if a value is invalid, for example a malformed `PUBLIC_URL` or
 `DOCKER_AUTO_MONITOR=true` without `DOCKER_HOST`.
@@ -448,8 +520,8 @@ certificate in front of it:
 Recreate the container to apply the changes.
 
 With an `https` `PUBLIC_URL`, Noct refuses these requests with `403` unless they arrived over
-`https`, because they carry a password or a key: login, creating the admin account, changing
-the password and creating an API key. A request counts as `https` when it comes from an
+`https`, because they can carry passwords or keys: login, creating the admin account, changing
+the password, creating an API key, and exporting or importing settings. A request counts as `https` when it comes from an
 address in `TRUSTED_PROXIES` and `X-Forwarded-Proto` is `https`. If the header has several
 values, each must be `https`. From any other address the header is ignored, also from
 `localhost`.
@@ -501,7 +573,7 @@ host name of its own for Noct unless you trust everything else served from that 
 
 | Type | Passes when | Notes |
 |---|---|---|
-| `http` | The status code is in the accepted list (default `200-299`) and the optional keyword is in the body (or absent, when inverted) | GET, HEAD or POST. Custom headers, up to 20 redirects, optional TLS verification skip. Alerts when the certificate has 21, 14 and 7 days left. |
+| `http` | The status code is in the accepted list (default `200-299`) and the optional keyword is in the body (or absent, when inverted) | GET, HEAD or POST. Custom headers, up to 20 redirects, optional TLS verification skip. Alerts when the certificate has 21, 14 and 7 days left, and before the [domain name expires](#domain-expiry). |
 | `tcp` | A connection opens within the timeout | |
 | `ping` | ICMP echo replies arrive | Uses unprivileged ICMP sockets. See [Ping in containers](#ping-in-containers). |
 | `dns` | The name resolves, and matches the expected value if one is set | A, AAAA, CNAME, MX, TXT and NS records. Optional custom resolver. |
@@ -882,6 +954,57 @@ NVIDIA's own dcgm-exporter works too: see its
 Version 4.9.0 renamed metrics and changed units (utilisation from percent to 0-1, memory
 from MiB to bytes), so check the metric name and the threshold after an upgrade.
 
+## Domain expiry
+
+An `http` monitor can warn before the registration of its domain name runs out. Noct reads the
+date from the domain's registry and alerts when 30, 14, 7 and 1 days are left, and once more
+when the domain has expired. Each alert is sent once, and a renewed domain starts over. A channel
+that you link after an alert was sent gets the next one. The monitor's page shows the date, and
+**Needs attention** on the overview lists every domain with 30 days or less.
+
+- **The option** is **Warn before the domain expires** in the monitor's HTTP settings
+  (`http.domainExpiryAlert` in the API). It is on for a new `http` monitor. It stays off for
+  monitors from before the upgrade to the version that added it, until you turn it on. The
+  check does not read this option, so changing it keeps the monitor's status and open incident.
+  An import from an older export leaves it off too.
+- **Which domain.** The part of the host that somebody registered: `example.co.th` for
+  `https://www.example.co.th/`. Monitors on the same domain share one lookup and one alert. The
+  alert names up to five of them, opens the first, and goes once to each channel that any of them
+  has. IP addresses, local names such as `nas.lan`, and names that a hosting company gives out,
+  such as `name.github.io`, have no registration, so the option does nothing for them.
+- **Registries without a date.** Some country domains have no RDAP service or do not publish
+  the date. The monitor's page says so, and Noct never alerts about it.
+- **On the expiry date** Noct asks the registry again, within 15 minutes after the date passes.
+  Until the registry answers, the web says that the date has passed, not that the domain has
+  expired. Some registries extend the date by themselves at that moment: Noct then shows the new
+  date and sends no "expired" alert, even if the renewal is not paid yet.
+- **A domain that disappears.** If the registry gave a date before and then says that it does not
+  know the domain, Noct alerts once with the last known date, and again only if the domain comes
+  back and disappears again. It stays in **Needs attention** until then.
+- **An alert is not an incident**, and it does not change the monitor's status. A webhook gets the
+  event `domain.expiring`, with `domainState` as `expiring`, `expired` or `not_found`.
+
+**Connections that this makes.** Only while an active `http` monitor has the option on and a
+public domain name, Noct connects over `https` to:
+
+- `data.iana.org`, at most once a week if it answers, for the list of registries. The answer is
+  kept as `rdap-dns.json` in `DATA_DIR`.
+- the RDAP server of the domain's registry, once a day for each domain. The request has the
+  domain name and the version of Noct, nothing about you or your installation. The registry
+  sees the IP address of your server, as with any request, and can pass Noct on to another
+  server of its own.
+
+After an error, Noct tries again after 1 hour, then 6 hours, then daily, or later if the server
+asks for that.
+
+Noct refuses to connect to a private, loopback or other non-public address for a lookup, also
+when a public name points to one. With a proxy in `HTTPS_PROXY`, lookups go through the proxy,
+which resolves the names itself: Noct then refuses only a private address written in the URL, so
+limit what the proxy can reach.
+
+**To turn it off**, clear the option in each `http` monitor. Noct then makes none of these
+connections. A paused monitor makes none either.
+
 ## API, metrics and automation
 
 **API keys.** Create a key in Settings and send it as `Authorization: Bearer noct_…`.
@@ -949,6 +1072,26 @@ such as an unknown channel, is a `422` and changes nothing.
 it. Both answer `204`, also when nothing had to change. `pinned` is in the answers of
 `GET /api/v1/monitors` and `GET /api/v1/monitors/{id}`; `PUT /api/v1/monitors/{id}` does not
 change it.
+
+**Export and import.** `GET /api/v1/export` returns the file described under
+[Move Noct to another machine](#move-noct-to-another-machine). `?secrets=true` includes the
+secrets and needs a key with full access. `POST /api/v1/import` takes the file:
+
+```bash
+curl -H 'Authorization: Bearer noct_...' -o noct.json 'https://old.example.com/api/v1/export?secrets=true'
+curl -X POST 'https://new.example.com/api/v1/import?dryRun=true' \
+  -H 'Authorization: Bearer noct_...' -H 'Content-Type: application/json' -d @noct.json
+```
+
+- `secrets=true` with a session cookie instead of an API key also needs the header
+  `X-Requested-With: fetch`, as every write does.
+- `dryRun=true` answers what would happen and writes nothing.
+- The answer has `created` (counts), `skipped`, `failed` (with a `reason`), `needsSecrets` and
+  `unlinked` (channels that could not be linked). One item that fails does not stop the others,
+  so check `failed` also when the answer is `200`. A `422` means that the file itself is invalid
+  and nothing was changed.
+- Unknown fields in the file are ignored. A file with an unknown `noct.format` is refused.
+- When `PUBLIC_URL` is https, both requests must arrive over https, as a login must.
 
 **Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
 newest first. Filter with `since` and `status`, for example `?status=down` for outages.
@@ -1104,8 +1247,8 @@ Send these alerts by a route that does not go through Noct.
 - **Secrets on disk.** Notification secrets (bot tokens, SMTP passwords, webhook keys,
   ntfy topics, tokens and passwords)
   are stored in plaintext in `monitor.db`, so protect that file, which is created with
-  mode `0600`. The API never returns these after they are saved, and hides other secrets, such
-  as push tokens, from a read-only API key.
+  mode `0600`. The API returns these after they are saved only in an export with
+  `secrets=true`, and hides other secrets, such as push tokens, from a read-only API key.
 - **Private targets are allowed.** Monitors may point at private and loopback addresses,
   since checking the LAN is the point of self-hosting. Anyone with the admin login can
   make the server probe its own network.
@@ -1166,6 +1309,7 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
 | `internal/runner`, `internal/scheduler` | Check scheduling and live monitor state |
 | `internal/stats` | Heartbeat writer and rollups |
 | `internal/notify` | Alert channels and the delivery queue |
+| `internal/domain` | Domain expiry dates from the registries, and their alerts |
 | `internal/docker` | Read-only Docker Engine API client |
 | `internal/memory` | Memory readings of the host and containers |
 | `internal/purge` | Retention job |
