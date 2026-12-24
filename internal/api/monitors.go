@@ -264,6 +264,9 @@ func (s *Server) GetMonitor(ctx context.Context, req GetMonitorRequestObject) (G
 	if err != nil {
 		return nil, err
 	}
+	if readOnlyFrom(ctx) {
+		maskMonitor(&m)
+	}
 	return GetMonitor200JSONResponse(m), nil
 }
 
@@ -431,6 +434,11 @@ func (s *Server) ListMonitors(ctx context.Context, _ ListMonitorsRequestObject) 
 	items, err := s.summaries(ctx, rows)
 	if err != nil {
 		return nil, err
+	}
+	if readOnlyFrom(ctx) {
+		for i := range items {
+			items[i] = maskSummary(items[i])
+		}
 	}
 	return ListMonitors200JSONResponse{Items: items}, nil
 }

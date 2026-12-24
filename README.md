@@ -744,18 +744,34 @@ from MiB to bytes), so check the metric name and the threshold after an upgrade.
 **API keys.** Create a key in Settings and send it as `Authorization: Bearer noct_…`.
 - The server stores only the key's SHA-256 hash and shows the key once.
 - A revoked key stops working on its next request.
-- A key works for every operation that needs a login, except these, which need the browser
-  session: change the password (`PUT /auth/password`), list, create and delete API keys
-  (`/api-keys`), list containers (`GET /containers`) and read container logs
-  (`GET /containers/logs`).
+- Choose the access of a key when you create it; it cannot be changed later. In the API it is
+  `scope` in `POST /api-keys`: `write` (full access, the default) or `read`. Keys from before
+  scopes existed have full access.
+- A read-only key can call `/metrics` and the `GET` operations of the API. Any request that
+  would change something gets `403` with `"type": "urn:noct:read-only-key"`.
+- These are hidden from a read-only key:
+  - the token and the URL of a `push` monitor, because anyone who has one can report for it
+  - the header values and the body of an `http` monitor, shown as `***`
+  - everything in the URL of an `http` or `metric` monitor and of a webhook channel except the
+    scheme, host and port
+- Everything else is shown, for example keywords, expected DNS values, metric labels, check
+  messages, the SMTP username and the Telegram chat ID. Do not give a read-only key to someone
+  who must not see your monitor settings.
+- When a read-only key tries to change something, the log gets a `WARN` line with the ID of the
+  key, at most one a minute for each key.
+- A key with full access works for every operation that needs a login, except these, which need
+  the browser session: change the password (`PUT /auth/password`), list, create and delete API
+  keys (`/api-keys`), list containers (`GET /containers`) and read container logs
+  (`GET /containers/logs`). A read-only key cannot use them either.
 
 **Prometheus.** `/metrics` exposes the state of each monitor and of Noct itself; see
-[the list of series](#metrics). It accepts only API keys:
+[the list of series](#metrics). It accepts only API keys. Use a read-only one, so that a leaked
+Prometheus configuration cannot change your monitors:
 
 ```yaml
 scrape_configs:
   - job_name: noct
-    authorization: { credentials: noct_... }
+    authorization: { credentials: noct_... } # a read-only key
     static_configs: [{ targets: ["SERVER:8080"] }]
 ```
 
@@ -901,7 +917,8 @@ Send these alerts by a route that does not go through Noct.
   streams opened with that credential, not only future requests.
 - **Secrets on disk.** Notification secrets (bot tokens, SMTP passwords, webhook keys)
   are stored in plaintext in `monitor.db`, so protect that file, which is created with
-  mode `0600`. The API never returns secrets after they are saved.
+  mode `0600`. The API never returns these after they are saved, and hides other secrets, such
+  as push tokens, from a read-only API key.
 - **Private targets are allowed.** Monitors may point at private and loopback addresses,
   since checking the LAN is the point of self-hosting. Anyone with the admin login can
   make the server probe its own network.

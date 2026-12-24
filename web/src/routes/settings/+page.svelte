@@ -2,6 +2,8 @@
 	import { invalidate } from '$app/navigation';
 	import Check from '@lucide/svelte/icons/check';
 	import Copy from '@lucide/svelte/icons/copy';
+	import Eye from '@lucide/svelte/icons/eye';
+	import Pencil from '@lucide/svelte/icons/pencil';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { api } from '#lib/api/client.js';
 	import { isHttpsRequired } from '#lib/api/errors.js';
@@ -14,6 +16,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
+	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
 	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
@@ -70,6 +73,7 @@
 
 	// ---- API keys ----
 	let keyName = $state('');
+	let keyScope = $state<ApiKey['scope']>('write');
 	let keyExpiry = $state(''); // yyyy-mm-dd from <input type="date">, '' = never
 	let keyError = $state('');
 	let keyBusy = $state(false);
@@ -93,12 +97,13 @@
 				error,
 				response
 			} = await api.POST('/api-keys', {
-				body: { name: keyName, expiresAt }
+				body: { name: keyName, scope: keyScope, expiresAt }
 			});
 			if (k) {
 				created = { name: k.name, token: k.token };
 				copied = false;
 				keyName = keyExpiry = '';
+				keyScope = 'write';
 				await refresh();
 			} else if (response.status === 422) {
 				const fields = new Set(error?.errors?.map((x) => x.field));
@@ -156,11 +161,11 @@
 			{/if}
 
 			<form
-				class="grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end"
+				class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
 				onsubmit={createKey}
 				novalidate
 			>
-				<div class="grid gap-2">
+				<div class="grid gap-2 sm:col-span-3">
 					<Label for="key-name">{L.keyName}</Label>
 					<Input
 						id="key-name"
@@ -170,10 +175,25 @@
 					/>
 				</div>
 				<div class="grid gap-2">
+					<Label for="key-access">{L.access}</Label>
+					<NativeSelect.Root
+						id="key-access"
+						class="w-full"
+						bind:value={keyScope}
+						aria-describedby="key-access-hint"
+					>
+						<NativeSelect.Option value="write">{L.scope.write}</NativeSelect.Option>
+						<NativeSelect.Option value="read">{L.scope.read}</NativeSelect.Option>
+					</NativeSelect.Root>
+				</div>
+				<div class="grid gap-2">
 					<Label for="key-expiry">{L.expiry}</Label>
 					<Input id="key-expiry" type="date" bind:value={keyExpiry} />
 				</div>
 				<Button type="submit" disabled={keyBusy}>{L.create}</Button>
+				<p id="key-access-hint" class="text-xs text-muted-foreground sm:col-span-3">
+					{L.accessHint}
+				</p>
 				{#if keyError}<p role="alert" class="text-sm text-destructive sm:col-span-3">
 						{keyError}
 					</p>{/if}
@@ -188,14 +208,25 @@
 			{:else}
 				<ul class="divide-y rounded-lg border">
 					{#each data.keys as k (k.id)}
-						<li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-							<div class="min-w-0 grow">
-								<p class="font-medium">{k.name}</p>
-								<p class="font-mono text-xs text-muted-foreground">{k.prefix}…</p>
-							</div>
-							<div class="text-xs text-muted-foreground">
-								<p>{k.lastUsedAt ? L.lastUsed(fmt.format(new Date(k.lastUsedAt))) : L.neverUsed}</p>
-								<p>{k.expiresAt ? L.expires(day.format(new Date(k.expiresAt))) : L.noExpiry}</p>
+						<li class="flex items-center gap-x-4 px-4 py-3">
+							<div class="flex min-w-0 grow flex-wrap items-center gap-x-4 gap-y-1">
+								<div class="min-w-0 grow">
+									<p class="font-medium wrap-anywhere">{k.name}</p>
+									<p class="font-mono text-xs text-muted-foreground">{k.prefix}…</p>
+								</div>
+								<p class="flex items-center gap-1.5 text-sm">
+									{#if k.scope === 'read'}<Eye
+											class="size-4 text-muted-foreground"
+											aria-hidden="true"
+										/>{:else}<Pencil class="size-4 text-muted-foreground" aria-hidden="true" />{/if}
+									{L.scope[k.scope]}
+								</p>
+								<div class="text-xs text-muted-foreground">
+									<p>
+										{k.lastUsedAt ? L.lastUsed(fmt.format(new Date(k.lastUsedAt))) : L.neverUsed}
+									</p>
+									<p>{k.expiresAt ? L.expires(day.format(new Date(k.expiresAt))) : L.noExpiry}</p>
+								</div>
 							</div>
 							<Button
 								variant="ghost"

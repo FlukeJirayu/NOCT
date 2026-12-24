@@ -66,30 +66,36 @@ const httpsRequired = "urn:noct:https-required"
 // With an https PUBLIC_URL they are refused over plain http. oapi-codegen capitalizes the ids.
 var needsHTTPS = map[string]bool{"Setup": true, "Login": true, "ChangePassword": true, "CreateApiKey": true}
 
-// refusalLog limits the log lines about refusals, which anyone can cause: one a minute for each
-// peer, so a scanner does not hide the reverse proxy, and maxRefusalPeers a minute in all.
-type refusalLog struct {
+// readOnlyKey is the problem type of a refusal because of the scope of the API key.
+const readOnlyKey = "urn:noct:read-only-key"
+
+var errReadOnlyKey = errors.New("read-only API key")
+
+// refusalLog limits the log lines about refusals: one a minute for each source (a peer or an
+// API key), so a scanner does not hide the reverse proxy, and maxRefusalSources a minute in all.
+type refusalLog[K comparable] struct {
 	mu   sync.Mutex
-	last map[netip.Addr]time.Time
+	last map[K]time.Time
 }
 
-const maxRefusalPeers = 64
+const maxRefusalSources = 64
 
-func (l *refusalLog) allow(peer netip.Addr, now time.Time) bool {
+func (l *refusalLog[K]) allow(source K, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	maps.DeleteFunc(l.last, func(_ netip.Addr, t time.Time) bool { return now.Sub(t) >= time.Minute })
-	if _, seen := l.last[peer]; seen || len(l.last) >= maxRefusalPeers {
+	maps.DeleteFunc(l.last, func(_ K, t time.Time) bool { return now.Sub(t) >= time.Minute })
+	if _, seen := l.last[source]; seen || len(l.last) >= maxRefusalSources {
 		return false
 	}
-	l.last[peer] = now
+	l.last[source] = now
 	return true
 }
 
 // contract finds the operation in openapi.yaml, enforces its security requirement and
 // validates the request against the schema, so handlers receive in-range input.
 func (s *Server) contract(router routers.Router, next http.Handler) http.Handler {
-	refusals := refusalLog{last: map[netip.Addr]time.Time{}}
+	refusals := refusalLog[netip.Addr]{last: map[netip.Addr]time.Time{}}
+	keyRefusals := refusalLog[string]{last: map[string]time.Time{}}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), keyClientIP, s.Sessions.Config.ClientIP(r))
 		ctx = context.WithValue(ctx, keyBaseURL, baseURL(s.Sessions.Config, r))
@@ -133,6 +139,15 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 			if ctx, err = s.authenticate(w, r, ctx, cookieOK, bearerOK); err != nil {
 				if errors.Is(err, auth.ErrNoSession) || errors.Is(err, auth.ErrNoKey) {
 					writeProblem(w, http.StatusUnauthorized, "Unauthorized", "")
+					return
+				}
+				if errors.Is(err, errReadOnlyKey) {
+					if key := ownerFrom(ctx); keyRefusals.allow(key, time.Now()) {
+						s.Log.Warn("refused a change by a read-only API key", "key_id", strings.TrimPrefix(key, "key:"),
+							"method", r.Method, "operation", route.Operation.OperationID)
+					}
+					typ, detail := readOnlyKey, "This API key can only read. To change something, use a key with full access (scope write)."
+					writeProblemValue(w, Problem{Type: &typ, Title: "Read-only API key", Status: http.StatusForbidden, Detail: &detail})
 					return
 				}
 				s.Log.Error("authenticate", "request_id", requestIDFrom(ctx), "err", err)
@@ -184,21 +199,28 @@ func schemes(route *routers.Route) (cookie, bearer bool) {
 // authenticate checks the request's credential and puts the user, and the session token
 // for cookies, into ctx. A bearer header is decisive: a bad key is refused even when a
 // valid cookie is also sent, because csrf let the request through on that header alone.
+// This is the one place that enforces the scope of a key: without scope write, only GET and
+// HEAD pass, whatever the operation, so an operation added later is refused by default.
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, ctx context.Context, cookieOK, bearerOK bool) (context.Context, error) {
 	if token, ok := auth.BearerToken(r); ok {
-		if !bearerOK {
-			return ctx, auth.ErrNoKey
-		}
-		id, err := s.Sessions.AuthenticateKey(ctx, token)
+		k, err := s.Sessions.AuthenticateKey(ctx, token)
 		if err != nil {
 			return ctx, err
+		}
+		ctx = context.WithValue(ctx, keyCredential, apiKeyOwner(k.ID))
+		readOnly := k.Scope != string(Write)
+		if readOnly && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			return ctx, errReadOnlyKey
+		}
+		if !bearerOK {
+			return ctx, auth.ErrNoKey
 		}
 		// Keys belong to the installation, which has one admin.
 		uid, err := store.New(s.Store.R).FirstUserID(ctx)
 		if err != nil {
 			return ctx, err
 		}
-		return context.WithValue(context.WithValue(ctx, keyUserID, uid), keyCredential, apiKeyOwner(id)), nil
+		return context.WithValue(context.WithValue(ctx, keyUserID, uid), keyReadOnly, readOnly), nil
 	}
 	if !cookieOK {
 		return ctx, auth.ErrNoKey

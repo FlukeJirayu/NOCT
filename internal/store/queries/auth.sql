@@ -39,7 +39,7 @@ SELECT id FROM users ORDER BY id LIMIT 1;
 DELETE FROM sessions WHERE user_id = ?;
 
 -- name: CreateApiKey :one
-INSERT INTO api_keys (name, prefix, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)
+INSERT INTO api_keys (name, prefix, token_hash, created_at, expires_at, scope) VALUES (?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: ListApiKeys :many

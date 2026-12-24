@@ -644,6 +644,10 @@ const th = {
 			'ให้ script, CI หรือ Prometheus เรียก API ได้ด้วย header Authorization: Bearer <key> key จัดการ key อื่นและเปลี่ยนรหัสผ่านไม่ได้',
 		keyName: 'ชื่อ',
 		keyNamePlaceholder: 'เช่น GitHub Actions',
+		access: 'สิทธิ์',
+		scope: { read: 'อ่านอย่างเดียว', write: 'สิทธิ์เต็ม' },
+		accessHint:
+			'อ่านอย่างเดียว: อ่านสถานะและ metrics ได้ แต่แก้ไขอะไรไม่ได้ อย่าให้ key นี้กับคนที่ไม่ควรเห็นการตั้งค่า monitor สิทธิ์ของ key เปลี่ยนภายหลังไม่ได้',
 		expiry: 'หมดอายุ (ไม่บังคับ)',
 		create: 'สร้าง key',
 		nameRequired: 'ใส่ชื่อ key',
@@ -1369,6 +1373,10 @@ const en: typeof th = {
 			'Let scripts, CI or Prometheus call the API with the header Authorization: Bearer <key>. A key cannot manage other keys or change the password.',
 		keyName: 'Name',
 		keyNamePlaceholder: 'For example GitHub Actions',
+		access: 'Access',
+		scope: { read: 'Read only', write: 'Full access' },
+		accessHint:
+			'Read only: can read status and metrics, but cannot change anything. Do not give one to someone who must not see your monitor settings. The access of a key cannot be changed later.',
 		expiry: 'Expires (optional)',
 		create: 'Create key',
 		nameRequired: 'Enter a name for the key',

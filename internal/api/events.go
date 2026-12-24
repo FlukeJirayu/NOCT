@@ -59,7 +59,7 @@ func (s *Server) publishMonitor(ctx context.Context, ids ...int64) {
 		return
 	}
 	for _, item := range items {
-		s.Hub.Publish(eventMonitorUpdated, MonitorUpdatedEvent{Monitor: item})
+		s.Hub.PublishMasked(eventMonitorUpdated, MonitorUpdatedEvent{Monitor: item}, MonitorUpdatedEvent{Monitor: maskSummary(item)})
 	}
 }
 
