@@ -16,10 +16,12 @@
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import StatTile from '#lib/components/stat-tile.svelte';
+	import StatusGrid from '#lib/components/status-grid.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
+	import type { Cell } from '#lib/status-grid.js';
 	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
@@ -117,6 +119,48 @@
 	const warnCount = $derived(problems - downCount);
 
 	const T = L.tiles;
+
+	// Problems first, then by name, so the squares that matter are where the eye starts.
+	const rank = { down: 0, pending: 1, up: 2, idle: 3 };
+	const sorted = (cells: Cell[]) =>
+		cells.toSorted(
+			(a, b) => rank[a.state] - rank[b.state] || a.label.localeCompare(b.label, locale)
+		);
+	const monitorCells = $derived(
+		sorted(
+			monitors.items.map((m) => ({
+				key: String(m.id),
+				href: resolve('/monitors/[id]', { id: String(m.id) }),
+				label: L.health.cell(m.name, t.status[m.status]),
+				state: m.status === 'paused' || m.status === 'maintenance' ? ('idle' as const) : m.status
+			}))
+		)
+	);
+	// A stopped container is grey, not red: a job that finished is not an outage. Red comes
+	// from a monitor that watches the container.
+	const containerCells = $derived(
+		data.containers &&
+			sorted(
+				data.containers.map((c) => ({
+					key: c.name,
+					href: resolve('/containers/[name]', { name: c.name }),
+					label: L.health.cell(c.name, c.status || c.state),
+					state:
+						c.state !== 'running'
+							? c.state === 'restarting'
+								? ('pending' as const)
+								: ('idle' as const)
+							: c.health === 'unhealthy' || c.health === 'starting'
+								? ('pending' as const)
+								: ('up' as const)
+				}))
+			)
+	);
+	const typeCounts = $derived(
+		(Object.keys(t.typeShort) as (keyof typeof t.typeShort)[])
+			.map((type) => ({ type, n: monitors.items.filter((m) => m.type === type).length }))
+			.filter((c) => c.n > 0)
+	);
 	const pausedCount = $derived(monitors.items.filter((m) => m.status === 'paused').length);
 	const pendingCount = $derived(troubled.length - downCount);
 	// Paused and maintenance monitors are not checked, so they do not count against health.
@@ -410,6 +454,52 @@
 				strong={downCount > 0}
 			/>
 		</div>
+	{/if}
+
+	{#if monitors.loaded && monitors.items.length}
+		<section aria-labelledby="health" class="flex flex-wrap gap-x-7 gap-y-4 panel p-4 sm:p-4.5">
+			<div class="grid min-w-0 flex-[3_1_26rem] content-start gap-3">
+				<h2 id="health" class="font-semibold">
+					{L.health.title}
+					<span class="text-[0.8125rem] font-normal text-muted-foreground">
+						{L.health.count(monitors.items.length, data.containers?.length ?? null)}
+					</span>
+				</h2>
+				<div>
+					<h3 class="text-subtle-foreground mb-1.5 font-mono text-xs tracking-wider uppercase">
+						{L.health.monitors}
+					</h3>
+					<StatusGrid cells={monitorCells} />
+				</div>
+				{#if containerCells?.length}
+					<div>
+						<h3 class="text-subtle-foreground mb-1.5 font-mono text-xs tracking-wider uppercase">
+							{L.health.containers}
+						</h3>
+						<StatusGrid cells={containerCells} />
+					</div>
+				{:else if !data.containers}
+					<p class="text-[0.8125rem] text-muted-foreground">{L.health.noDocker}</p>
+				{/if}
+			</div>
+			<dl
+				aria-label={L.health.byType}
+				class="grid min-w-40 flex-[1_1_10rem] content-start gap-1 text-[0.8125rem]"
+			>
+				{#each typeCounts as c (c.type)}
+					<div class="flex justify-between gap-2">
+						<dt class="text-muted-foreground">{t.typeShort[c.type]}</dt>
+						<dd class="font-semibold tabular-nums">{c.n}</dd>
+					</div>
+				{/each}
+				{#if data.containers}
+					<div class="flex justify-between gap-2">
+						<dt class="text-muted-foreground">{L.health.containers}</dt>
+						<dd class="font-semibold tabular-nums">{data.containers.length}</dd>
+					</div>
+				{/if}
+			</dl>
+		</section>
 	{/if}
 
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

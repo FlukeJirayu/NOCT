@@ -46,6 +46,16 @@ const th = {
 		live: 'อัปเดตสด',
 		lastChecked: (at: string) => `เช็คล่าสุด ${at}`,
 		monitors: 'Monitor',
+		health: {
+			title: 'สุขภาพ service',
+			count: (m: number, c: number | null) =>
+				c === null ? `monitor ${m}` : `monitor ${m} · container ${c}`,
+			monitors: 'Monitor',
+			containers: 'Container',
+			cell: (name: string, state: string) => `${name} · ${state}`,
+			noDocker: 'ไม่ได้เชื่อมต่อ Docker จึงแสดงเฉพาะ monitor',
+			byType: 'จำนวนตามชนิด'
+		},
 		tiles: {
 			health: 'สุขภาพ',
 			healthOf: (up: number, active: number) => `ปกติ ${up} จาก ${active} ตัวที่ทำงาน`,
@@ -538,6 +548,18 @@ const en: typeof th = {
 		live: 'Live',
 		lastChecked: (at: string) => `Last check ${at}`,
 		monitors: 'Monitors',
+		health: {
+			title: 'Service health',
+			count: (m: number, c: number | null) =>
+				c === null
+					? `${m} monitor${m === 1 ? '' : 's'}`
+					: `${m} monitor${m === 1 ? '' : 's'} · ${c} container${c === 1 ? '' : 's'}`,
+			monitors: 'Monitors',
+			containers: 'Containers',
+			cell: (name: string, state: string) => `${name} · ${state}`,
+			noDocker: 'Docker is not connected, so only monitors are shown',
+			byType: 'Count by type'
+		},
 		tiles: {
 			health: 'Health',
 			healthOf: (up: number, active: number) => `${up} of ${active} active`,
