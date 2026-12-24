@@ -29,6 +29,7 @@ func (s *Server) Metrics() http.Handler {
 			writeProblem(w, http.StatusUnauthorized, "Unauthorized", "an API key is required")
 			return
 		}
+		// Either scope will do: only GET and HEAD get here.
 		if _, err := s.Sessions.AuthenticateKey(r.Context(), token); err != nil {
 			if errors.Is(err, auth.ErrNoKey) {
 				writeProblem(w, http.StatusUnauthorized, "Unauthorized", "")

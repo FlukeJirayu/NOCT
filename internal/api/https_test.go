@@ -181,7 +181,7 @@ func TestRefusalLog(t *testing.T) {
 }
 
 func TestRefusalLogLimit(t *testing.T) {
-	l := refusalLog{last: map[netip.Addr]time.Time{}}
+	l := refusalLog[netip.Addr]{last: map[netip.Addr]time.Time{}}
 	now := time.Now()
 	proxy, scanner := netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("203.0.113.5")
 	if !l.allow(scanner, now) || l.allow(scanner, now.Add(59*time.Second)) {
@@ -199,7 +199,7 @@ func TestRefusalLogLimit(t *testing.T) {
 			lines++
 		}
 	}
-	if lines != maxRefusalPeers || len(l.last) != maxRefusalPeers {
-		t.Errorf("%d lines and %d peers kept, want %d", lines, len(l.last), maxRefusalPeers)
+	if lines != maxRefusalSources || len(l.last) != maxRefusalSources {
+		t.Errorf("%d lines and %d peers kept, want %d", lines, len(l.last), maxRefusalSources)
 	}
 }

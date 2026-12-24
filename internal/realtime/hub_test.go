@@ -12,7 +12,7 @@ import (
 
 func TestSlowClientDropped(t *testing.T) {
 	h := NewHub()
-	c := h.subscribe("")
+	c := h.subscribe(client{})
 	for range clientBuffer + 1 { // nobody reads c
 		h.Publish("heartbeat", map[string]int{"n": 1})
 	}

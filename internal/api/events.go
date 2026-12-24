@@ -54,7 +54,7 @@ func (s *Server) publishMonitor(ctx context.Context, id int64) {
 		s.Log.Warn("publish monitor", "monitor", id, "err", err)
 		return
 	}
-	s.Hub.Publish(eventMonitorUpdated, MonitorUpdatedEvent{Monitor: items[0]})
+	s.Hub.PublishMasked(eventMonitorUpdated, MonitorUpdatedEvent{Monitor: items[0]}, MonitorUpdatedEvent{Monitor: maskSummary(items[0])})
 }
 
 // StreamEvents is never reached: NewHandler routes GET /events to the hub before the

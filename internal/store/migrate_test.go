@@ -336,3 +336,43 @@ func TestMetricTypeMigrationKeepsData(t *testing.T) {
 		t.Errorf("%d links left (%v): ON DELETE CASCADE no longer works after the rebuild", links, err)
 	}
 }
+
+// 00010: keys from before scopes existed keep every column, and their full access.
+func TestAPIKeyScopeMigrationKeepsKeys(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 9); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO api_keys (id, name, prefix, token_hash, created_at, expires_at, last_used_at)
+		VALUES (3, 'ci', 'noct_abc', x'0102', 11, 12, 13), (5, 'never used', 'noct_def', x'0304', 21, NULL, NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	const all = `SELECT json_group_array(json_array(id, name, prefix, hex(token_hash), created_at, expires_at, last_used_at)) FROM api_keys`
+	var before, after, scopes string
+	if err := db.QueryRowContext(ctx, all).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.R.QueryRowContext(ctx, all).Scan(&after); err != nil || after != before {
+		t.Errorf("keys after the migration = %s (%v), want %s", after, err, before)
+	}
+	if err := st.R.QueryRowContext(ctx, "SELECT group_concat(scope) FROM api_keys").Scan(&scopes); err != nil || scopes != "write,write" {
+		t.Errorf("scopes = %s (%v), want write,write", scopes, err)
+	}
+	if _, err := st.W.ExecContext(ctx, "UPDATE api_keys SET scope = 'admin'"); err == nil {
+		t.Error("unknown scope accepted")
+	}
+}

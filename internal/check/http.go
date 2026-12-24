@@ -85,7 +85,7 @@ func (h *HTTP) Check(ctx context.Context, cfg HTTPConfig, timeout time.Duration)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, cfg.URL, body)
 	if err != nil {
-		return Result{Message: err.Error()}
+		return Result{Message: describe(ctx, err, timeout)}
 	}
 	req.Header.Set("User-Agent", userAgent)
 	for k, v := range cfg.Headers {

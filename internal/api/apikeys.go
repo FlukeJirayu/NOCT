@@ -39,12 +39,16 @@ func (s *Server) CreateApiKey(ctx context.Context, req CreateApiKeyRequestObject
 	if err != nil {
 		return nil, err
 	}
-	k, err := s.Store.CreateApiKey(ctx, store.CreateApiKeyParams{Name: name, Prefix: prefix, TokenHash: tokenHash, CreatedAt: now.UnixMilli(), ExpiresAt: exp})
+	scope := Write
+	if req.Body.Scope != nil {
+		scope = *req.Body.Scope
+	}
+	k, err := s.Store.CreateApiKey(ctx, store.CreateApiKeyParams{Name: name, Prefix: prefix, TokenHash: tokenHash, CreatedAt: now.UnixMilli(), ExpiresAt: exp, Scope: string(scope)})
 	if err != nil {
 		return nil, err
 	}
 	a := toApiKey(k)
-	return CreateApiKey201JSONResponse{Id: a.Id, Name: a.Name, Prefix: a.Prefix, CreatedAt: a.CreatedAt, ExpiresAt: a.ExpiresAt, LastUsedAt: a.LastUsedAt, Token: token}, nil
+	return CreateApiKey201JSONResponse{Id: a.Id, Name: a.Name, Prefix: a.Prefix, Scope: a.Scope, CreatedAt: a.CreatedAt, ExpiresAt: a.ExpiresAt, LastUsedAt: a.LastUsedAt, Token: token}, nil
 }
 
 func (s *Server) DeleteApiKey(ctx context.Context, req DeleteApiKeyRequestObject) (DeleteApiKeyResponseObject, error) {
@@ -61,7 +65,7 @@ func (s *Server) DeleteApiKey(ctx context.Context, req DeleteApiKeyRequestObject
 }
 
 func toApiKey(k store.ApiKey) ApiKey {
-	return ApiKey{Id: k.ID, Name: k.Name, Prefix: k.Prefix, CreatedAt: time.UnixMilli(k.CreatedAt).UTC(), ExpiresAt: msTime(k.ExpiresAt), LastUsedAt: msTime(k.LastUsedAt)}
+	return ApiKey{Id: k.ID, Name: k.Name, Prefix: k.Prefix, Scope: ApiKeyScope(k.Scope), CreatedAt: time.UnixMilli(k.CreatedAt).UTC(), ExpiresAt: msTime(k.ExpiresAt), LastUsedAt: msTime(k.LastUsedAt)}
 }
 
 func msTime(ms *int64) *time.Time {
