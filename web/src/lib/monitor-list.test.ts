@@ -5,7 +5,9 @@ import {
 	deleteConfirmation,
 	failuresByReason,
 	filterMonitors,
+	inOrder,
 	nextSort,
+	noFilters,
 	pickedMonitors,
 	sortMonitors,
 	tickedAfterAction,
@@ -152,6 +154,11 @@ void test('sorting 500 monitors fits in a frame', () => {
 	assert.ok(Math.min(...runs) < 16, `${Math.min(...runs)} ms`);
 });
 
+void test('a held list keeps its order, with new values and without deleted monitors', () => {
+	const now = [row(1, 'a'), row(3, 'c', { status: 'down' }), row(4, 'new')];
+	assert.deepEqual(inOrder(now, [3, 2, 1]), [now[1], now[0]]);
+});
+
 void test('a header click goes ascending, descending, default', () => {
 	const asc = nextSort(null, 'uptime');
 	assert.deepEqual(asc, { key: 'uptime', dir: 'asc' });
@@ -159,17 +166,30 @@ void test('a header click goes ascending, descending, default', () => {
 	assert.deepEqual(desc, { key: 'uptime', dir: 'desc' });
 	assert.equal(nextSort(desc, 'uptime'), null);
 	assert.deepEqual(nextSort(desc, 'name'), { key: 'name', dir: 'asc' });
+	// The default is status ascending already, so its first click reverses it.
+	const last = nextSort(null, 'status');
+	assert.deepEqual(last, { key: 'status', dir: 'desc' });
+	assert.equal(nextSort(last, 'status'), null);
+	assert.equal(nextSort(desc, 'status'), null);
 });
 
 void test('the view survives the URL, and unknown values fall back', () => {
 	const read = (q: string) => viewFromUrl(new URLSearchParams(q));
-	const none = { status: null, type: null, sort: null };
+	const none = { ...noFilters, sort: null };
 	assert.deepEqual(read('status=down'), { ...none, status: 'down' });
-	assert.deepEqual(read('status=broken&type=ftp&sort=size&dir=desc'), none);
+	assert.deepEqual(read('status=broken&type=ftp&alerts=x&tag=&sort=size&dir=desc'), none);
 	assert.deepEqual(read('sort=name&dir=up'), { ...none, sort: { key: 'name', dir: 'asc' } });
-	const view = { status: 'up', type: 'tcp', sort: { key: 'uptime', dir: 'desc' } } as const;
-	assert.equal(viewToUrl('?status=down&x=1', view), '?status=up&x=1&type=tcp&sort=uptime&dir=desc');
+	assert.deepEqual(read('sort=status&dir=asc'), none);
+	const view: ReturnType<typeof read> = {
+		q: 'a&b ร้าน',
+		status: 'up',
+		type: 'tcp',
+		tag: '#1 [x]',
+		notAlerting: true,
+		sort: { key: 'uptime', dir: 'desc' }
+	};
 	assert.deepEqual(read(viewToUrl('', view)), view);
+	assert.equal(viewToUrl('?status=down&x=1', { ...none, q: ' ' }), '?x=1');
 	assert.equal(viewToUrl('?status=down&sort=name&dir=asc', none), '');
 });
 

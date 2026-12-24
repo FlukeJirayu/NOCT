@@ -4,8 +4,9 @@
 	// The header row of the list has the same columns. No column takes its width from its
 	// content, so header and rows stay aligned.
 	export const columns =
-		'lg:grid lg:grid-cols-[2.75rem_minmax(0,1fr)_9rem_3.25rem_5.25rem_5.25rem_4.25rem_3.25rem] lg:gap-x-2 xl:grid-cols-[2.75rem_minmax(0,5fr)_minmax(0,4fr)_4.5rem_6.5rem_7.25rem_minmax(0,3fr)_4.25rem] xl:gap-x-4';
+		'lg:grid lg:grid-cols-[2.75rem_minmax(0,1fr)_9rem_3.25rem_5.5rem_4.75rem_4rem_2.75rem] lg:gap-x-3 xl:grid-cols-[2.75rem_minmax(0,5fr)_minmax(0,4fr)_4.5rem_8rem_7.25rem_minmax(0,3fr)_4.25rem] xl:gap-x-4';
 
+	const DAY = 24 * 60 * 60 * 1000;
 	const clock = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
 	const day = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
 	const full = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' });
@@ -32,13 +33,15 @@
 	type Props = {
 		m: components['schemas']['MonitorSummary'];
 		cause?: Cause; // why and since when, for a monitor that is not up
+		wide: boolean; // the list is a table, not cards
 		selected: boolean;
 		onselect: (on: boolean) => void;
 		ontoggle: () => void;
 		ondelete: () => void;
 	};
-	let { m, cause, selected, onselect, ontoggle, ondelete }: Props = $props();
+	let { m, cause, wide, selected, onselect, ontoggle, ondelete }: Props = $props();
 	const paused = $derived(m.status === 'paused');
+	const cell = $derived(wide ? 'cell' : undefined);
 	const checked = $derived(m.lastCheckedAt ? new Date(m.lastCheckedAt) : null);
 	const alertNote = $derived(
 		m.alerts !== 'ok' && alertsNobody(m) ? t.monitor.alerts[m.alerts] : undefined
@@ -51,24 +54,24 @@
      on z-1. The scroll margin keeps a focused row clear of the bar for the selected monitors.
      On phones the row is a card: the cells that hold several parts dissolve into its grid. -->
 <div
-	role="row"
+	role={wide ? 'row' : 'listitem'}
 	class="relative flex items-center **:scroll-mb-56 lg:min-h-16 {columns} {selected
 		? 'bg-muted hover:bg-accent'
 		: m.status === 'down'
 			? 'row-down hover:bg-muted'
 			: 'hover:bg-muted'}"
 >
-	<div role="cell" class="relative z-1 flex shrink-0 self-stretch">
+	<div role={cell} class="relative z-1 flex shrink-0 self-stretch">
 		<!-- The label makes the target as tall as the row and 44px wide. -->
 		<label class="flex min-h-11 w-11 cursor-pointer items-center justify-center">
 			<Checkbox checked={selected} onCheckedChange={onselect} aria-label={t.bulk.select(m.name)} />
 		</label>
 	</div>
 	<div
-		role="presentation"
+		role={wide ? 'presentation' : undefined}
 		class="grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 py-3 pl-1 lg:contents"
 	>
-		<div role="rowheader" class="min-w-0 lg:py-3">
+		<div role={wide ? 'rowheader' : undefined} class="min-w-0 lg:py-3">
 			<a
 				href={resolve('/monitors/[id]', { id: String(m.id) })}
 				class="outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
@@ -100,7 +103,7 @@
 			{/if}
 		</div>
 		<div
-			role="cell"
+			role={cell}
 			class="min-w-0 max-lg:contents lg:flex lg:flex-wrap lg:items-center lg:gap-1 lg:py-3"
 		>
 			<span class="flex justify-self-end">
@@ -122,14 +125,14 @@
 				</span>
 			{/if}
 		</div>
-		<div role="cell" class="truncate text-[0.8125rem] text-muted-foreground max-lg:hidden">
+		<div role={cell} class="truncate text-[0.8125rem] text-muted-foreground max-lg:hidden">
 			{t.typeShort[m.type]}
 		</div>
 		<div
-			role="presentation"
+			role={wide ? 'presentation' : undefined}
 			class="col-span-2 flex flex-wrap gap-x-1 text-[0.8125rem] text-muted-foreground tabular-nums max-lg:order-last lg:contents"
 		>
-			<div role="cell" class="min-w-0 max-lg:order-last">
+			<div role={cell} class="min-w-0 max-lg:order-last">
 				{#if m.lastResponseMs !== null}
 					<span class="lg:hidden">{t.dashboard.last(t.monitor.ms(m.lastResponseMs))}</span>
 				{/if}
@@ -142,25 +145,25 @@
 						datetime={m.lastCheckedAt}
 						title={t.dashboard.lastChecked(full.format(checked))}
 					>
-						{(checked.toDateString() === new Date().toDateString() ? clock : day).format(checked)}
+						{(Date.now() - checked.getTime() < DAY ? clock : day).format(checked)}
 					</time>
 				{/if}
 			</div>
-			<div role="cell" class="min-w-0">
+			<div role={cell} class="min-w-0">
 				{#if m.uptime24h === null}{t.monitor.noData}{:else}
 					<span class="text-sm text-foreground">{m.uptime24h}%</span>
 					<span class="lg:hidden">{t.dashboard.in24h}</span>
 				{/if}
 			</div>
 		</div>
-		<div role="cell" class="relative z-1 col-span-2 min-w-0 lg:col-span-1">
+		<div role={cell} class="relative z-1 col-span-2 min-w-0 lg:col-span-1">
 			<!-- For the mouse only: each bar has a tooltip, and a click still opens the monitor. -->
 			<a href={resolve('/monitors/[id]', { id: String(m.id) })} tabindex="-1" class="block">
 				<HeartbeatBar beats={m.recent} />
 			</a>
 		</div>
 	</div>
-	<div role="cell" class="relative z-1 flex shrink-0">
+	<div role={cell} class="relative z-1 flex shrink-0">
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}

@@ -188,10 +188,17 @@ const th = {
 			name: 'ชื่อ',
 			status: 'สถานะ',
 			type: 'ประเภท',
-			response: 'Response',
+			response: 'Response ล่าสุด',
 			uptime: 'Uptime 24\u00a0ชม.',
 			recent: 'การเช็คล่าสุด',
 			actions: 'เพิ่มเติม'
+		},
+		sortBy: 'เรียงตาม',
+		sortOptions: {
+			status: { asc: 'ตัวที่มีปัญหาก่อน', desc: 'ตัวที่มีปัญหาไว้ท้าย' },
+			name: { asc: 'ชื่อ ก–ฮ', desc: 'ชื่อ ฮ–ก' },
+			response: { asc: 'Response ล่าสุด เร็วก่อน', desc: 'Response ล่าสุด ช้าก่อน' },
+			uptime: { asc: 'Uptime 24 ชม. ต่ำก่อน', desc: 'Uptime 24 ชม. สูงก่อน' }
 		},
 		lastChecked: (time: string) => `เช็คล่าสุด ${time}`,
 		subtitle: (n: number, column?: string) =>
@@ -853,10 +860,17 @@ const en: typeof th = {
 			name: 'Name',
 			status: 'Status',
 			type: 'Type',
-			response: 'Response',
+			response: 'Last response',
 			uptime: 'Uptime 24\u00a0h',
 			recent: 'Recent checks',
 			actions: 'More'
+		},
+		sortBy: 'Sort by',
+		sortOptions: {
+			status: { asc: 'Problems first', desc: 'Problems last' },
+			name: { asc: 'Name, A to Z', desc: 'Name, Z to A' },
+			response: { asc: 'Last response, fastest first', desc: 'Last response, slowest first' },
+			uptime: { asc: 'Uptime 24 h, lowest first', desc: 'Uptime 24 h, highest first' }
 		},
 		lastChecked: (time: string) => `Last check ${time}`,
 		subtitle: (n: number, column?: string) =>

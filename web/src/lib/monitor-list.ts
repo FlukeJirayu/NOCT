@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import type { components } from '#lib/api/schema.js';
 
 type Summary = components['schemas']['MonitorSummary'];
@@ -46,21 +47,26 @@ const types = Object.keys({
 } satisfies Record<Summary['type'], 0>) as Summary['type'][];
 const sortKeys = ['name', 'status', 'response', 'uptime'] as const;
 export type SortKey = (typeof sortKeys)[number];
-// null: the default order, problems first
-export type Sort = { key: SortKey; dir: 'asc' | 'desc' } | null;
+type Order = { key: SortKey; dir: 'asc' | 'desc' };
+// null: the default order, problems first, which is status ascending
+export type Sort = Order | null;
+const byStatus: Order = { key: 'status', dir: 'asc' };
 
 // What a click on a column header does: ascending, descending, then the default order.
 export function nextSort(sort: Sort, key: SortKey): Sort {
-	if (sort?.key !== key) return { key, dir: 'asc' };
-	return sort.dir === 'asc' ? { key, dir: 'desc' } : null;
+	const now = sort ?? byStatus;
+	if (now.key === key) return now.dir === 'asc' ? { key, dir: 'desc' } : null;
+	return key === byStatus.key ? null : { key, dir: 'asc' };
 }
 
 // Paused monitors are last, and before them those with no value in the sorted column, in both
 // directions. Equal ones are by name, A to Z in both directions.
+// Response and uptime are untracked: a new number alone does not reorder the list, or it would
+// move on almost every check.
 export function sortMonitors<
 	T extends Pick<Summary, 'name' | 'status' | 'lastResponseMs' | 'uptime24h'>
 >(items: T[], sort: Sort, locale: string): T[] {
-	const { key, dir } = sort ?? { key: 'status', dir: 'asc' };
+	const { key, dir } = sort ?? byStatus;
 	const sign = dir === 'asc' ? 1 : -1;
 	const names = new Intl.Collator(locale, { numeric: true }); // faster than localeCompare
 	return items
@@ -68,8 +74,8 @@ export function sortMonitors<
 			const value = {
 				name: 0,
 				status: statuses.indexOf(m.status),
-				response: m.lastResponseMs,
-				uptime: m.uptime24h
+				response: untrack(() => m.lastResponseMs),
+				uptime: untrack(() => m.uptime24h)
 			}[key];
 			return { m, name: m.name, value, last: m.status === 'paused' ? 2 : value === null ? 1 : 0 };
 		})
@@ -82,22 +88,49 @@ export function sortMonitors<
 		.map((x) => x.m);
 }
 
-type View = { status: Summary['status'] | null; type: Summary['type'] | null; sort: Sort };
+// The items in the order of ids, without those that are gone.
+export function inOrder<T extends Pick<Summary, 'id'>>(items: T[], ids: number[]): T[] {
+	const byId = new Map(items.map((m) => [m.id, m]));
+	return ids.flatMap((id) => byId.get(id) ?? []);
+}
 
-// The part of the monitors page that is in its URL. An unknown value counts as not set.
+type Filters = Parameters<typeof filterMonitors>[1];
+export type View = Filters & { sort: Sort };
+export const noFilters: Filters = {
+	q: '',
+	status: null,
+	type: null,
+	tag: null,
+	notAlerting: false
+};
+
+// The filters and the order are in the page's URL. An unknown value counts as not set.
 export function viewFromUrl(params: Pick<URLSearchParams, 'get'>): View {
 	const key = sortKeys.find((k) => k === params.get('sort'));
+	const dir = params.get('dir') === 'desc' ? 'desc' : 'asc';
 	return {
+		q: params.get('q') ?? '',
 		status: statuses.find((s) => s === params.get('status')) ?? null,
 		type: types.find((x) => x === params.get('type')) ?? null,
-		sort: key ? { key, dir: params.get('dir') === 'desc' ? 'desc' : 'asc' } : null
+		tag: params.get('tag') || null,
+		notAlerting: params.get('alerts') === 'nobody',
+		sort: key && (key !== byStatus.key || dir !== byStatus.dir) ? { key, dir } : null
 	};
 }
 
 // The query string for a view, with '?' unless empty. Other parameters stay.
-export function viewToUrl(search: string, { status, type, sort }: View): '' | `?${string}` {
+export function viewToUrl(search: string, view: View): '' | `?${string}` {
+	const { q, status, type, tag, notAlerting, sort } = view;
 	const params = new URLSearchParams(search);
-	for (const [k, v] of Object.entries({ status, type, sort: sort?.key, dir: sort?.dir })) {
+	for (const [k, v] of Object.entries({
+		q: q.trim(),
+		status,
+		type,
+		tag,
+		alerts: notAlerting && 'nobody',
+		sort: sort?.key,
+		dir: sort?.dir
+	})) {
 		if (v) params.set(k, v);
 		else params.delete(k);
 	}
