@@ -20,6 +20,11 @@ const (
 	defaultTail   = 200
 )
 
+// listTimeout bounds one container list. Docker can accept a connection and never
+// answer, and the pages that wait on the list would then never open. A variable so a
+// test can shorten it.
+var listTimeout = 5 * time.Second
+
 var errDockerOff = Problem{Title: "Docker is not configured", Status: http.StatusServiceUnavailable,
 	Detail: new("Set DOCKER_HOST, e.g. tcp://docker-proxy:2375, and restart")}
 
@@ -31,6 +36,8 @@ func (s *Server) ListContainers(ctx context.Context, _ ListContainersRequestObje
 	if s.Docker == nil {
 		return ListContainers503ApplicationProblemPlusJSONResponse(errDockerOff), nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
 	list, err := s.Docker.List(ctx)
 	if err != nil {
 		return ListContainers502ApplicationProblemPlusJSONResponse{DockerUnavailableApplicationProblemPlusJSONResponse(dockerError(err))}, nil
