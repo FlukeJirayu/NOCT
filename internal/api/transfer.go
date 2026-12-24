@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -19,7 +20,8 @@ import (
 
 // GET /export and POST /import. Items are handled as JSON trees made from the API types, so a
 // field added to MonitorInput or NotificationInput is in the file without a change here, and
-// mask.go decides what is a secret: whatever a read-only key would not see.
+// mask.go decides what is a secret: whatever a read-only key would not see, except that a monitor's
+// URL keeps the path for everyone else.
 
 type tree = map[string]any
 
@@ -58,45 +60,16 @@ func hideSecrets(full, safe tree, prefix string) []string {
 			continue
 		}
 		hidden = append(hidden, prefix+k)
-		if slices.Contains(urlFields, prefix+k) {
+		switch {
+		case slices.Contains(urlFields, prefix+k):
 			full[k] = safe[k]
-		} else {
+		case prefix == "http.headers.":
+			full[k] = "" // the name shows which header to fill in
+		default:
 			delete(full, k)
 		}
 	}
 	return hidden
-}
-
-// keepSecrets copies the secrets of a stored item into in where the file has none. It reports
-// whether it copied any. removed are the paths the file lists as removed.
-func keepSecrets(in, stored, safe tree, removed []string, prefix string) (kept bool) {
-	for k, v := range stored {
-		path := prefix + k
-		if sub, ok := v.(tree); ok {
-			inSub, ok := in[k].(tree)
-			if !ok {
-				inSub = tree{}
-			}
-			safeSub, _ := safe[k].(tree)
-			if keepSecrets(inSub, sub, safeSub, removed, path+".") {
-				in[k], kept = inSub, true
-			}
-			continue
-		}
-		if v == nil || v == "" || !isSecret(v, safe[k]) || path == "http.body" && in["method"] != "POST" {
-			continue
-		}
-		if in[k] == nil || in[k] == "" || slices.Contains(removed, path) && isCut(path, in[k]) {
-			in[k], kept = v, true
-		}
-	}
-	return kept
-}
-
-// isCut reports whether v is a URL field with only a scheme, host and port.
-func isCut(path string, v any) bool {
-	s, _ := v.(string)
-	return slices.Contains(urlFields, path) && maskURL(s) == s
 }
 
 // lookup finds a dotted path. Header names can have dots too.
@@ -115,32 +88,75 @@ func lookup(t tree, path string) any {
 	return nil
 }
 
+// cutURL removes the parts of a monitor's URL that hold credentials and returns their paths. The
+// rest stays, so that a monitor without such parts works right after an import.
+func cutURL(path, raw string) (string, []string) {
+	u, err := url.Parse(raw)
+	if err != nil || strings.Contains(u.Path, basePath+"/push/") { // here the path is a push token
+		return maskURL(raw), []string{path}
+	}
+	var cut []string
+	if u.User != nil {
+		cut = append(cut, path+".userinfo")
+	}
+	if u.RawQuery != "" {
+		cut = append(cut, path+".query")
+	}
+	if u.Fragment != "" {
+		cut = append(cut, path+".fragment")
+	}
+	if cut == nil {
+		return raw, nil
+	}
+	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
+	return u.String(), cut
+}
+
+// hasValue reports whether a field that the file lists as removed is there after all, because
+// someone wrote it back into the file.
+func hasValue(in tree, path string) bool {
+	for _, field := range urlFields {
+		part, ok := strings.CutPrefix(path, field)
+		if !ok {
+			continue
+		}
+		raw, _ := lookup(in, field).(string)
+		u, err := url.Parse(raw)
+		if err != nil {
+			return false
+		}
+		switch part {
+		case "":
+			return maskURL(raw) != raw
+		case ".userinfo":
+			return u.User != nil
+		case ".query":
+			return u.RawQuery != ""
+		case ".fragment":
+			return u.Fragment != ""
+		}
+	}
+	v := lookup(in, path)
+	return v != nil && v != ""
+}
+
 // missingSecrets are the removed fields that still have no value.
 func missingSecrets(in tree, removed []string) []string {
 	missing := []string{}
 	for _, path := range slices.Compact(slices.Sorted(slices.Values(removed))) {
-		if v := lookup(in, path); v == nil || v == "" || isCut(path, v) {
+		if !hasValue(in, path) {
 			missing = append(missing, path)
 		}
 	}
 	return missing
 }
 
-// address is where the secrets of an item are sent.
-func address(t tree) string {
-	var parts []string
-	for _, path := range urlFields {
-		s, _ := lookup(t, path).(string)
-		parts = append(parts, maskURL(s))
-	}
-	return fmt.Sprint(parts, lookup(t, "email.smtpHost"), lookup(t, "email.smtpPort"))
-}
-
-// monitorTrees is a stored monitor as in the file, with every secret and without.
-func (s *Server) monitorTrees(ctx context.Context, row store.Monitor, channels map[int64]ChannelRef) (full, safe tree, err error) {
+// exportMonitor is a stored monitor as in the file.
+func (s *Server) exportMonitor(ctx context.Context, row store.Monitor, channels map[int64]ChannelRef, secrets bool) (ConfigurationMonitor, error) {
+	var none ConfigurationMonitor
 	m, err := s.toMonitor(ctx, row)
 	if err != nil {
-		return nil, nil, err
+		return none, err
 	}
 	refs := make([]ChannelRef, len(m.NotificationIds))
 	for i, id := range m.NotificationIds {
@@ -157,16 +173,42 @@ func (s *Server) monitorTrees(ctx context.Context, row store.Monitor, channels m
 		}
 		return convert[tree](c)
 	}
-	if full, err = item(); err != nil {
-		return nil, nil, err
+
+	// A read-only key sees no more of a URL here than in GET /monitors/{id}: maskMonitor cuts it.
+	var url *string
+	var hidden []string
+	if !secrets && !readOnlyFrom(ctx) {
+		if m.Http != nil {
+			url = &m.Http.Url
+			*url, hidden = cutURL("http.url", *url)
+		} else if m.Metric != nil {
+			url = &m.Metric.Url
+			*url, hidden = cutURL("metric.url", *url)
+		}
 	}
-	maskMonitor(&m)
-	safe, err = item()
-	return full, safe, err
+	keep := val(url)
+	full, err := item()
+	if err != nil {
+		return none, err
+	}
+	if !secrets {
+		maskMonitor(&m)
+		if url != nil {
+			*url = keep
+		}
+		safe, err := item()
+		if err != nil {
+			return none, err
+		}
+		hidden = append(hideSecrets(full, safe, ""), hidden...)
+		slices.Sort(hidden)
+		full["secrets"] = hidden
+	}
+	return convert[ConfigurationMonitor](full)
 }
 
-// notificationTrees is monitorTrees for a channel. The stored config has the field names of
-// NotificationInput.
+// notificationTrees is a stored channel as in the file, with every secret and as a read-only key
+// sees it. The stored config has the field names of NotificationInput.
 func notificationTrees(row store.Notification) (full, safe tree, err error) {
 	n := toNotification(row)
 	maskNotification(&n)
@@ -217,14 +259,7 @@ func (s *Server) ExportConfiguration(ctx context.Context, req ExportConfiguratio
 		out.Notifications = append(out.Notifications, item)
 	}
 	for _, m := range monitors {
-		full, safe, err := s.monitorTrees(ctx, m, channels)
-		if err != nil {
-			return nil, fmt.Errorf("export monitor %d: %w", m.ID, err)
-		}
-		if !secrets {
-			full["secrets"] = hideSecrets(full, safe, "")
-		}
-		item, err := convert[ConfigurationMonitor](full)
+		item, err := s.exportMonitor(ctx, m, channels, secrets)
 		if err != nil {
 			return nil, fmt.Errorf("export monitor %d: %w", m.ID, err)
 		}
@@ -238,9 +273,9 @@ func (s *Server) ExportConfiguration(ctx context.Context, req ExportConfiguratio
 
 // importRun is one POST /import. A dry run takes the same path and only leaves out the writes.
 type importRun struct {
-	s              *Server
-	dryRun, update bool
-	res            ImportResult
+	s      *Server
+	dryRun bool
+	res    ImportResult
 	// channels has every channel that a monitor can link to. In a dry run a new one has id 0.
 	channels map[ChannelRef]int64
 }
@@ -250,7 +285,7 @@ func (s *Server) ImportConfiguration(ctx context.Context, req ImportConfiguratio
 	// Also keeps two imports of the same file from creating everything twice.
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
-	run := &importRun{s: s, dryRun: val(req.Params.DryRun), update: val(req.Params.Mode) == Update, channels: map[ChannelRef]int64{}}
+	run := &importRun{s: s, dryRun: val(req.Params.DryRun), channels: map[ChannelRef]int64{}}
 	// Lists in the answer are never null.
 	res, err := convert[ImportResult](tree{"skipped": []any{}, "failed": []any{}, "needsSecrets": []any{}, "unlinked": []any{}})
 	if err != nil {
@@ -285,26 +320,22 @@ func (r *importRun) skip(kind ImportKind, name string) {
 	}{kind, name})
 }
 
-// match finds the stored row for an item. ok is false when the item is already dealt with:
-// skipped, or failed because its name is not unique.
-func match[K comparable, T any](r *importRun, kind ImportKind, name string, key K, inFile map[K]int, stored map[K][]T) (row *T, ok bool) {
-	switch n := len(stored[key]); {
+// isNew reports whether an item is to be created. If not, it is already dealt with: skipped, or
+// failed because its name is not unique.
+func isNew[K comparable](r *importRun, kind ImportKind, name string, key K, inFile, stored map[K]int) bool {
+	switch {
 	case inFile[key] < 0: // a later copy of a duplicate: reported once
-		return nil, false
 	case inFile[key] > 1:
 		inFile[key] = -1
 		r.fail(kind, name, ImportFailureReasonDuplicateInFile)
-		return nil, false
-	case n > 1:
+	case stored[key] > 1:
 		r.fail(kind, name, ImportFailureReasonDuplicateHere)
-		return nil, false
-	case n == 1 && !r.update:
+	case stored[key] == 1:
 		r.skip(kind, name)
-		return nil, false
-	case n == 1:
-		return &stored[key][0], true
+	default:
+		return true
 	}
-	return nil, true
+	return false
 }
 
 func (r *importRun) needs(kind ImportKind, id int64, name string, fields []string, paused bool) {
@@ -323,13 +354,15 @@ func (r *importRun) notifications(ctx context.Context, items []ConfigurationNoti
 	if err != nil {
 		return err
 	}
-	stored, inFile := map[ChannelRef][]store.Notification{}, map[ChannelRef]int{}
+	stored, inFile := map[ChannelRef]int{}, map[ChannelRef]int{}
 	for _, row := range rows {
-		stored[channelRef(row)] = append(stored[channelRef(row)], row)
+		ref := channelRef(row)
+		stored[ref]++
+		r.channels[ref] = row.ID
 	}
-	for ref, rows := range stored {
-		if len(rows) == 1 {
-			r.channels[ref] = rows[0].ID
+	for ref, n := range stored {
+		if n > 1 {
+			delete(r.channels, ref) // which one is a guess
 		}
 	}
 	for _, n := range items {
@@ -337,25 +370,12 @@ func (r *importRun) notifications(ctx context.Context, items []ConfigurationNoti
 	}
 	for _, n := range items {
 		ref := ChannelRef{n.Name, n.Type}
-		row, ok := match(r, ImportKindNotification, n.Name, ref, inFile, stored)
-		if !ok {
+		if !isNew(r, ImportKindNotification, n.Name, ref, inFile, stored) {
 			continue
 		}
 		in, err := convert[tree](n)
 		if err != nil {
 			return err
-		}
-		if row != nil {
-			full, safe, err := notificationTrees(*row)
-			if err != nil {
-				r.failed(ctx, ImportKindNotification, n.Name, err)
-				continue
-			}
-			to := address(in) // before keepSecrets fills a cut URL
-			if keepSecrets(in, full, safe, val(n.Secrets), "") && to != address(full) {
-				r.fail(ImportKindNotification, n.Name, ImportFailureReasonAddressDiffers)
-				continue
-			}
 		}
 		missing := missingSecrets(in, val(n.Secrets))
 		if w, ok := in["webhook"].(tree); ok && slices.Contains(missing, "webhook.url") {
@@ -375,43 +395,28 @@ func (r *importRun) notifications(ctx context.Context, items []ConfigurationNoti
 			continue
 		}
 		var id int64
-		if row != nil {
-			id = row.ID
-		}
 		if !r.dryRun {
-			if id, err = r.saveNotification(ctx, id, input, config, len(missing) > 0); err != nil {
+			if id, err = r.createNotification(ctx, input, config, len(missing) > 0); err != nil {
 				r.failed(ctx, ImportKindNotification, n.Name, err)
 				continue
 			}
 		}
 		r.channels[ref] = id
-		if row != nil {
-			r.res.Updated.Notifications++
-		} else {
-			r.res.Created.Notifications++
-		}
+		r.res.Created.Notifications++
 		r.needs(ImportKindNotification, id, n.Name, missing, false)
 	}
 	return nil
 }
 
-// saveNotification updates channel id, or creates one if id is 0. Without its secret the
-// channel shows an error from the start, so that nobody relies on it.
-func (r *importRun) saveNotification(ctx context.Context, id int64, in NotificationInput, config string, incomplete bool) (int64, error) {
+// createNotification creates a channel. Without its secret the channel shows an error from the
+// start, so that nobody relies on it.
+func (r *importRun) createNotification(ctx context.Context, in NotificationInput, config string, incomplete bool) (id int64, err error) {
 	now := time.Now().UnixMilli()
-	err := r.s.Store.Tx(ctx, func(q *store.Queries) error {
-		var err error
-		if id == 0 {
-			var row store.Notification
-			row, err = q.CreateNotification(ctx, store.CreateNotificationParams{
-				Name: in.Name, Type: string(in.Type), IsDefault: boolInt(val(in.IsDefault)), Config: config, CreatedAt: now,
-			})
-			id = row.ID
-		} else {
-			_, err = q.UpdateNotification(ctx, store.UpdateNotificationParams{
-				Name: in.Name, IsDefault: boolInt(val(in.IsDefault)), Config: config, ID: id,
-			})
-		}
+	err = r.s.Store.Tx(ctx, func(q *store.Queries) error {
+		row, err := q.CreateNotification(ctx, store.CreateNotificationParams{
+			Name: in.Name, Type: string(in.Type), IsDefault: boolInt(val(in.IsDefault)), Config: config, CreatedAt: now,
+		})
+		id = row.ID
 		if err != nil || !incomplete {
 			return err
 		}
@@ -426,37 +431,20 @@ func (r *importRun) monitors(ctx context.Context, items []ConfigurationMonitor) 
 	if err != nil {
 		return err
 	}
-	stored, inFile, tokens := map[string][]store.Monitor{}, map[string]int{}, map[string]bool{}
+	stored, inFile, tokens := map[string]int{}, map[string]int{}, map[string]bool{}
 	for _, row := range rows {
-		stored[row.Name] = append(stored[row.Name], row)
+		stored[row.Name]++
 	}
 	for _, m := range items {
 		inFile[m.Name]++
 	}
 	for _, m := range items {
-		row, ok := match(r, ImportKindMonitor, m.Name, m.Name, inFile, stored)
-		if !ok {
+		if !isNew(r, ImportKindMonitor, m.Name, m.Name, inFile, stored) {
 			continue
 		}
 		in, err := convert[tree](m)
 		if err != nil {
 			return err
-		}
-		if row != nil {
-			if row.Type != string(m.Type) {
-				r.fail(ImportKindMonitor, m.Name, ImportFailureReasonTypeDiffers)
-				continue
-			}
-			full, safe, err := r.s.monitorTrees(ctx, *row, nil)
-			if err != nil {
-				r.failed(ctx, ImportKindMonitor, m.Name, err)
-				continue
-			}
-			to := address(in) // before keepSecrets fills a cut URL
-			if keepSecrets(in, full, safe, val(m.Secrets), "") && to != address(full) {
-				r.fail(ImportKindMonitor, m.Name, ImportFailureReasonAddressDiffers)
-				continue
-			}
 		}
 		missing := missingSecrets(in, val(m.Secrets))
 		token, _ := in[pushTokenField].(string)
@@ -465,8 +453,8 @@ func (r *importRun) monitors(ctx context.Context, items []ConfigurationMonitor) 
 		} else if token == "" && !slices.Contains(missing, pushTokenField) {
 			missing = append(missing, pushTokenField)
 		}
-		// Without a header, body or full URL the check would fail or test the wrong thing. A new
-		// push token stops nothing: the monitor waits for its first signal.
+		// Without a header, a body or a part of the URL the check would fail or test the wrong
+		// thing. A new push token stops nothing: the monitor waits for its first signal.
 		paused := val(m.Paused) || slices.ContainsFunc(missing, func(f string) bool { return f != pushTokenField })
 
 		input, err := convert[MonitorInput](in)
@@ -479,11 +467,11 @@ func (r *importRun) monitors(ctx context.Context, items []ConfigurationMonitor) 
 			continue
 		}
 		if token != "" {
-			owner, err := q.GetMonitorByPushToken(ctx, &token)
+			_, err := q.GetMonitorByPushToken(ctx, &token)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-			if tokens[token] || err == nil && (row == nil || owner.ID != row.ID) {
+			if tokens[token] || err == nil {
 				r.fail(ImportKindMonitor, m.Name, ImportFailureReasonPushTokenInUse)
 				continue
 			}
@@ -493,25 +481,13 @@ func (r *importRun) monitors(ctx context.Context, items []ConfigurationMonitor) 
 		input.NotificationIds = &ids
 
 		var id int64
-		if row != nil {
-			id = row.ID
-		}
 		if !r.dryRun {
-			if row != nil {
-				err = r.updateMonitor(ctx, *row, input, token, paused)
-			} else {
-				id, err = r.createMonitor(ctx, input, token, paused)
-			}
-			if err != nil {
+			if id, err = r.createMonitor(ctx, input, token, paused); err != nil {
 				r.failed(ctx, ImportKindMonitor, m.Name, err)
 				continue
 			}
 		}
-		if row != nil {
-			r.res.Updated.Monitors++
-		} else {
-			r.res.Created.Monitors++
-		}
+		r.res.Created.Monitors++
 		r.needs(ImportKindMonitor, id, m.Name, missing, paused)
 		for _, ref := range unlinked {
 			r.res.Unlinked = append(r.res.Unlinked, struct {
@@ -550,41 +526,4 @@ func (r *importRun) createMonitor(ctx context.Context, in MonitorInput, token st
 		return 0, fmt.Errorf("not created: %+v", res)
 	}
 	return created.Body.Id, nil
-}
-
-func (r *importRun) updateMonitor(ctx context.Context, row store.Monitor, in MonitorInput, token string, paused bool) error {
-	s := r.s
-	ids, err := store.New(s.Store.R).ListMonitorNotificationIDs(ctx, row.ID)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids { // an import removes no link
-		if !slices.Contains(*in.NotificationIds, id) {
-			*in.NotificationIds = append(*in.NotificationIds, id)
-		}
-	}
-	if paused { // before the update, which would check at once
-		if err := s.Runner.Pause(ctx, row.ID); err != nil {
-			return err
-		}
-	}
-	var newToken *string
-	if token != "" {
-		newToken = &token
-	}
-	res, err := s.updateMonitor(ctx, UpdateMonitorRequestObject{MonitorId: row.ID, Body: &in}, nil, newToken)
-	if err != nil {
-		return err
-	}
-	if _, ok := res.(UpdateMonitor200JSONResponse); !ok {
-		return fmt.Errorf("not updated: %+v", res)
-	}
-	if paused || row.Status != string(Paused) {
-		return nil
-	}
-	if err := s.Runner.Resume(ctx, row.ID); err != nil {
-		return err
-	}
-	s.publishMonitor(ctx, row.ID)
-	return nil
 }

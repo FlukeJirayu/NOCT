@@ -23,7 +23,7 @@ func everyMonitor() []MonitorInput {
 			Retries: new(9), ResendEveryChecks: new(5), UpsideDown: new(true), Tags: &[]string{"prod", "ก"}, NotificationIds: &[]int64{1, 3}}
 	}
 	list := []MonitorInput{base("web", Http), base("tcp", Tcp), base("ping", Ping), base("dns", Dns), base("cron", Push), base("docker", Docker), base("memory", Memory), base("gpu", Metric), base("disk", Disk)}
-	list[0].Http = &HttpConfig{Url: "http://u:" + secret + "@127.0.0.1:1/" + secret + "?k=" + secret, Method: new(HttpConfigMethod("POST")), Body: new(secret),
+	list[0].Http = &HttpConfig{Url: "http://u:" + secret + "@127.0.0.1:1/health/live?k=" + secret + "#" + secret, Method: new(HttpConfigMethod("POST")), Body: new(secret),
 		Headers: &map[string]string{"X-Key": secret, "X.Dotted.Key": secret}, AcceptedStatusCodes: &[]string{"200", "401-403"}, MaxRedirects: new(3),
 		Keyword: new("fine"), InvertKeyword: new(true), IgnoreTls: new(true), CertExpiryAlert: new(false)}
 	*list[0].UpsideDown = false
@@ -33,7 +33,7 @@ func everyMonitor() []MonitorInput {
 	list[4].Push = &PushConfig{}
 	list[5].Docker = &DockerConfig{Containers: []string{"web", "api"}}
 	list[6].Memory = &MemoryConfig{Containers: &[]string{"web"}, Threshold: 512, Unit: new(MemoryConfigUnit("mb"))}
-	list[7].Metric = &MetricConfig{Url: "http://u:" + secret + "@127.0.0.1:1/" + secret, Metric: "temp", Labels: &map[string]string{"gpu": "0"}, Aggregate: new(MetricConfigAggregate("sum")), Op: "lt", Threshold: 0.1}
+	list[7].Metric = &MetricConfig{Url: "http://127.0.0.1:1/metrics", Metric: "temp", Labels: &map[string]string{"gpu": "0"}, Aggregate: new(MetricConfigAggregate("sum")), Op: "lt", Threshold: 0.1}
 	list[8].Disk = &DiskConfig{Path: new("/tmp"), Threshold: 77}
 	return list
 }
@@ -273,7 +273,7 @@ func TestExportImportEverything(t *testing.T) {
 		}
 		if want := map[string][]string{
 			"ops0false": {"webhook.secret", "webhook.url"}, "ops1false": {"telegram.botToken"}, "chat2false": {"discord.webhookUrl"}, "mail3false": {"email.password"},
-			"web4true": {"http.body", "http.headers.X-Key", "http.headers.X.Dotted.Key", "http.url"}, "cron5false": {"pushToken"}, "gpu6true": {"metric.url"},
+			"web4true": {"http.body", "http.headers.X-Key", "http.headers.X.Dotted.Key", "http.url.fragment", "http.url.query", "http.url.userinfo"}, "cron5false": {"pushToken"},
 		}; !reflect.DeepEqual(needs, want) {
 			t.Errorf("needsSecrets = %v, want %v", needs, want)
 		}
@@ -284,11 +284,10 @@ func TestExportImportEverything(t *testing.T) {
 
 		// Everything but the secrets matches.
 		want, got := a.settings(), b.settings()
-		want["monitor web"]["paused"], want["monitor gpu"]["paused"] = true, true
-		want["monitor web"]["http"].(tree)["url"] = "http://127.0.0.1:1"
+		want["monitor web"]["paused"] = true
+		want["monitor web"]["http"].(tree)["url"] = "http://127.0.0.1:1/health/live"
 		want["monitor web"]["http"].(tree)["body"] = nil
-		want["monitor web"]["http"].(tree)["headers"] = tree{}
-		want["monitor gpu"]["metric"].(tree)["url"] = "http://127.0.0.1:1"
+		want["monitor web"]["http"].(tree)["headers"] = tree{"X-Key": "", "X.Dotted.Key": ""}
 		want["channel webhook/ops"]["webhook"] = tree{"url": ""}
 		token := got["monitor cron"]["push"].(tree)["token"].(string)
 		if token == want["monitor cron"]["push"].(tree)["token"] || len(token) != 32 {
@@ -315,86 +314,13 @@ func TestExportImportEverything(t *testing.T) {
 
 		before := b.config()
 		r = b.importFile("", file)
-		if len(r.Skipped) != 13 || r.Created != (ImportCount{}) || r.Updated != (ImportCount{}) || len(r.Failed)+len(r.NeedsSecrets) != 0 {
+		if len(r.Skipped) != 13 || r.Created != (ImportCount{}) || len(r.Failed)+len(r.NeedsSecrets) != 0 {
 			t.Errorf("second import = %+v", r)
 		}
 		if after := b.config(); after != before {
 			t.Errorf("a second import changed\n%s\nto\n%s", before, after)
 		}
-
-		// With the secrets, an update completes and starts what the first import left open.
-		full := a.export("?secrets=true")
-		if r = b.importFile("?mode=update", full); r.Updated != (ImportCount{9, 4}) || len(r.Failed)+len(r.NeedsSecrets) != 0 {
-			t.Fatalf("update with secrets = %+v", r)
-		}
-		done := b.export("?secrets=true")
-		done.Noct = full.Noct
-		if !reflect.DeepEqual(full, done) {
-			t.Errorf("after the update B has %+v\nwant %+v", done, full)
-		}
 	})
-}
-
-func TestImportUpdateKeepsSecrets(t *testing.T) {
-	a := dockerClient(t)
-	seedEverything(t, a)
-	before := a.export("?secrets=true")
-	extra := a.webhook("extra")
-	a.bulk("attach", []int64{1}, extra)
-
-	file := a.export("")
-	for i := range file.Monitors {
-		file.Monitors[i].IntervalSeconds = new(7200)
-		file.Monitors[i].Channels = nil
-	}
-	config := a.config()
-	if r := a.importFile("?mode=update&dryRun=true", file); r.Updated != (ImportCount{9, 5}) || a.config() != config {
-		t.Fatalf("dry run = %+v, or it wrote", r)
-	}
-	if r := a.importFile("?mode=update", file); r.Updated != (ImportCount{9, 5}) || len(r.Failed)+len(r.NeedsSecrets) != 0 {
-		t.Fatalf("update = %+v", r)
-	}
-	got := a.export("?secrets=true")
-	if n := len(*got.Monitors[0].Channels); n != 3 {
-		t.Errorf("%d links, want the 3 it had", n)
-	}
-	*got.Monitors[0].Channels = (*got.Monitors[0].Channels)[:2]
-	got.Notifications = got.Notifications[:4]
-	for i := range got.Monitors {
-		if *got.Monitors[i].IntervalSeconds != 7200 {
-			t.Errorf("%s was not updated", got.Monitors[i].Name)
-		}
-		got.Monitors[i].IntervalSeconds = new(3600)
-	}
-	got.Noct = before.Noct
-	if !reflect.DeepEqual(before, got) {
-		t.Errorf("after an update without secrets = %+v\nwant %+v", got, before)
-	}
-
-	// A secret must not follow the item to another host.
-	config = a.config()
-	file.Monitors[0].Http.Url = "http://127.0.0.2:1"
-	file.Monitors[7].Metric.Url = "http://127.0.0.2:1"
-	file.Notifications[0].Webhook.Url = "http://127.0.0.2:1"
-	file.Notifications[3].Email.SmtpPort = 2
-	file.Monitors[1].Type, file.Monitors[1].Tcp, file.Monitors[1].Ping = Ping, nil, &PingConfig{Host: "127.0.0.1"}
-	file.Monitors = []ConfigurationMonitor{file.Monitors[0], file.Monitors[1], file.Monitors[7]}
-	file.Notifications = []ConfigurationNotification{file.Notifications[0], file.Notifications[3]}
-	r := a.importFile("?mode=update", file)
-	var reasons []string
-	for _, f := range r.Failed {
-		reasons = append(reasons, f.Name+" "+string(f.Reason))
-	}
-	if want := []string{"ops address_differs", "mail address_differs", "web address_differs", "tcp type_differs", "gpu address_differs"}; !slices.Equal(reasons, want) || a.config() != config {
-		t.Errorf("failed = %v, want %v and no change", reasons, want)
-	}
-	// With its own secrets in the file, an item may move.
-	file = a.export("?secrets=true")
-	file.Monitors, file.Notifications = file.Monitors[:1], nil
-	file.Monitors[0].Http.Url = "http://127.0.0.2:1/other"
-	if r := a.importFile("?mode=update", map[string]any{"noct": file.Noct, "monitors": file.Monitors, "notifications": []any{}}); r.Updated.Monitors != 1 {
-		t.Errorf("move = %+v", r)
-	}
 }
 
 // One bad item does not stop the others, and a name that is not unique is never guessed.
@@ -482,17 +408,52 @@ func TestImportItemFailures(t *testing.T) {
 	}
 }
 
-// A default export must not tell anyone a secret: not a session, not a full-access key.
+// A default export must not tell anyone a secret. Only a session and a key with full access see
+// the path of a monitor's URL.
 func TestExportHidesSecrets(t *testing.T) {
+	const path = "path-marker"
 	c := loggedIn(t)
 	push := seedSecrets(t, c)
+	markers := map[string]string{}
+	for _, k := range []string{"user", "password", "query", "fragment", "header", "body"} {
+		markers[k] = k + "-marker"
+	}
+	url := "http://" + markers["user"] + ":" + markers["password"] + "@127.0.0.1:1/" + path + "?k=" + markers["query"] + "#" + markers["fragment"]
+	for _, m := range []tree{
+		{"name": "every part", "type": "http", "http": tree{"url": url, "method": "POST", "body": markers["body"], "headers": tree{"X-Name": markers["header"]}}},
+		{"name": "every metric part", "type": "metric", "metric": tree{"url": url, "metric": "temp", "op": "gt", "threshold": 1}},
+	} {
+		if res := c.do("POST", "/monitors", m, nil); res.StatusCode != 201 {
+			t.Fatalf("create %s = %d", m["name"], res.StatusCode)
+		}
+	}
+	markers["push token"] = push
+
 	full, read := newKey(t, c, map[string]any{"name": "full"}).Token, newKey(t, c, map[string]any{"name": "ro", "scope": "read"}).Token
-	for _, key := range []string{full, read} {
-		for _, q := range []string{"", "?secrets=false"} {
-			got, body := withKey(t, c, "GET", "/api/v1/export"+q, key)
-			if got != 200 || strings.Contains(body, secret) || strings.Contains(body, push) || strings.Contains(body, masked) {
-				t.Errorf("export%s = %d %s", q, got, body)
+	for _, q := range []string{"", "?secrets=false"} {
+		// secret is also in the path of URLs, so only the read-only key may never see it.
+		got, strict := withKey(t, c, "GET", "/api/v1/export"+q, read)
+		if got != 200 || strings.Contains(strict, secret) || strings.Contains(strict, path) || strings.Contains(strict, ".url.") {
+			t.Errorf("export%s with a read-only key = %d %s", q, got, strict)
+		}
+		got, body := withKey(t, c, "GET", "/api/v1/export"+q, full)
+		if got != 200 || strings.Count(body, "http://127.0.0.1:1/"+path+`"`) != 2 || !strings.Contains(body, `"X-Name":""`) {
+			t.Errorf("export%s with a full-access key = %d %s", q, got, body)
+		}
+		session, err := json.Marshal(c.export(q))
+		if err != nil || !strings.Contains(string(session), path) {
+			t.Errorf("export%s with a session = %s, %v", q, session, err)
+		}
+		for name, marker := range markers {
+			for who, answer := range map[string]string{"read-only key": strict, "full-access key": body, "session": string(session)} {
+				if strings.Contains(answer, marker) || strings.Contains(answer, masked) {
+					t.Errorf("export%s with a %s shows the %s: %s", q, who, name, answer)
+				}
 			}
+		}
+		// What is left of secret is the path of its two monitor URLs. No channel shows it.
+		if strings.Count(body, secret) != 2 || strings.Count(body, "http://127.0.0.1:1/"+secret+`"`) != 2 {
+			t.Errorf("export%s = %s", q, body)
 		}
 	}
 	for _, q := range []string{"true", "1", "T"} {
@@ -500,11 +461,63 @@ func TestExportHidesSecrets(t *testing.T) {
 			t.Errorf("secrets=%s with a read-only key = %d %s, want 403", q, got, body)
 		}
 	}
-	if got, body := withKey(t, c, "GET", "/api/v1/export?secrets=true", full); got != 200 || !strings.Contains(body, push) || strings.Count(body, secret) < 15 {
+	got, body := withKey(t, c, "GET", "/api/v1/export?secrets=true", full)
+	if got != 200 || strings.Count(body, secret) < 15 {
 		t.Errorf("secrets=true with a full-access key = %d %s", got, body)
 	}
-	if f := c.export(""); !slices.Contains(*f.Monitors[3].Secrets, "http.url") || f.Monitors[3].Http.Url != "http://127.0.0.1:1" {
-		t.Errorf("monitor of a push URL = %+v", f.Monitors[3])
+	for name, marker := range markers {
+		if !strings.Contains(body, marker) {
+			t.Errorf("secrets=true does not have the %s", name)
+		}
+	}
+	f := c.export("")
+	if m := f.Monitors[3]; !slices.Equal(*m.Secrets, []string{"http.url"}) || m.Http.Url != "http://127.0.0.1:1" {
+		t.Errorf("monitor of a push URL = %+v", m)
+	}
+	if want := []string{"metric.url.fragment", "metric.url.query", "metric.url.userinfo"}; !slices.Equal(*f.Monitors[5].Secrets, want) {
+		t.Errorf("secrets = %v, want %v", *f.Monitors[5].Secrets, want)
+	}
+}
+
+func TestCutURL(t *testing.T) {
+	for raw, want := range map[string]struct {
+		url string
+		cut []string
+	}{
+		"https://example.com":                      {"https://example.com", nil},
+		"https://example.com:8443/a%2Fb/?":         {"https://example.com:8443/a%2Fb/?", nil},
+		"https://token@example.com/a%2Fb":          {"https://example.com/a%2Fb", []string{"u.userinfo"}},
+		"http://[::1]:80/?a=1":                     {"http://[::1]:80/", []string{"u.query"}},
+		"https://example.com/#x%2Fy":               {"https://example.com/", []string{"u.fragment"}},
+		"https://example.com/noct/api/v1/push/abc": {"https://example.com", []string{"u"}},
+		"https://example.com/api/v1/%70ush/abc":    {"https://example.com", []string{"u"}},
+		"https://example.com/%zz":                  {"", []string{"u"}},
+	} {
+		if got, cut := cutURL("u", raw); got != want.url || !slices.Equal(cut, want.cut) {
+			t.Errorf("cutURL(%s) = %s %v, want %s %v", raw, got, cut, want.url, want.cut)
+		}
+	}
+}
+
+// A file from a read-only key has only hosts, so its monitors wait for their URL. A part that
+// someone wrote back into the file is no longer missing.
+func TestImportURLParts(t *testing.T) {
+	c := loggedIn(t)
+	item := func(name, url string, secrets ...string) tree {
+		return tree{"name": name, "type": "http", "http": tree{"url": url}, "secrets": secrets}
+	}
+	r := c.importFile("", tree{"noct": tree{"format": 1}, "notifications": []tree{}, "monitors": []tree{
+		item("host only", "http://127.0.0.1:1", "http.url"),
+		item("url entered", "http://127.0.0.1:1/health", "http.url"),
+		item("one part entered", "http://127.0.0.1:1/health?k=1", "http.url.query", "http.url.userinfo"),
+		item("all parts entered", "http://u:p@127.0.0.1:1/health?k=1#x", "http.url.query", "http.url.userinfo", "http.url.fragment"),
+	}})
+	var got []string
+	for _, n := range r.NeedsSecrets {
+		got = append(got, fmt.Sprint(n.Name, " ", n.Fields, n.Paused))
+	}
+	if want := []string{"host only [http.url] true", "one part entered [http.url.userinfo] true"}; r.Created.Monitors != 4 || !slices.Equal(got, want) {
+		t.Errorf("import = %+v, want %v", r, want)
 	}
 }
 

@@ -209,12 +209,11 @@ func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObje
 func (s *Server) UpdateMonitor(ctx context.Context, req UpdateMonitorRequestObject) (UpdateMonitorResponseObject, error) {
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
-	return s.updateMonitor(ctx, req, nil, nil)
+	return s.updateMonitor(ctx, req, nil)
 }
 
-// updateMonitor is PUT /monitors/{id}; auto is the row's new auto_containers and pushToken its
-// new push token, nil to keep it. Call with editMu held.
-func (s *Server) updateMonitor(ctx context.Context, req UpdateMonitorRequestObject, auto []string, pushToken *string) (UpdateMonitorResponseObject, error) {
+// updateMonitor is PUT /monitors/{id}; auto is the row's new auto_containers. Call with editMu held.
+func (s *Server) updateMonitor(ctx context.Context, req UpdateMonitorRequestObject, auto []string) (UpdateMonitorResponseObject, error) {
 	r := store.New(s.Store.R)
 	old, err := r.GetMonitor(ctx, req.MonitorId)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -245,11 +244,6 @@ func (s *Server) updateMonitor(ctx context.Context, req UpdateMonitorRequestObje
 		})
 		if err != nil {
 			return err
-		}
-		if pushToken != nil {
-			if err := q.SetMonitorPushToken(ctx, store.SetMonitorPushTokenParams{PushToken: pushToken, ID: old.ID}); err != nil {
-				return err
-			}
 		}
 		if f.config != old.Config { // new target: the stored cert belongs to the old one
 			if err := q.SetMonitorCert(ctx, store.SetMonitorCertParams{ID: old.ID}); err != nil {

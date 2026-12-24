@@ -4,7 +4,8 @@ import "net/url"
 
 // What a read-only API key sees instead of a value that could let it act: anyone with a push
 // token can report for that monitor, and headers, bodies and URLs can carry credentials.
-// GET /export leaves out the same values, for every credential, unless asked for secrets.
+// GET /export leaves out the same values, for every credential, unless asked for secrets. Only
+// the URL of a monitor keeps its path there for a session or a key with full access: see cutURL.
 // TestReadOnlyKeyOperations and TestReadOnlyKeyEvents fail when an answer still has one.
 
 const masked = "***"

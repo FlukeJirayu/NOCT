@@ -326,7 +326,7 @@ func (s *Server) setContainers(ctx context.Context, row store.Monitor, container
 		IntervalSeconds: &m.IntervalSeconds, RetryIntervalSeconds: m.RetryIntervalSeconds, TimeoutSeconds: &m.TimeoutSeconds,
 		Retries: &m.Retries, ResendEveryChecks: &m.ResendEveryChecks, UpsideDown: &m.UpsideDown, Tags: &m.Tags,
 	}
-	res, err := s.updateMonitor(ctx, UpdateMonitorRequestObject{MonitorId: m.Id, Body: &in}, auto, nil)
+	res, err := s.updateMonitor(ctx, UpdateMonitorRequestObject{MonitorId: m.Id, Body: &in}, auto)
 	if err != nil {
 		return err
 	}

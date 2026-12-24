@@ -453,9 +453,10 @@ export interface paths {
         /**
          * Monitors and notification channels as one JSON file
          * @description For moving Noct to another machine with `POST /import`. The file has no history, users,
-         *     sessions or API keys, and names channels instead of using ids. Without `secrets=true` it
-         *     has nothing that an API key with scope `read` cannot see: a URL is cut to its scheme,
-         *     host and port, other secrets are left out, and `secrets` of each item lists the fields.
+         *     sessions or API keys, and names channels instead of using ids. Without `secrets=true` the
+         *     secrets are left out, and `secrets` of each item lists them. The URL of a monitor keeps
+         *     its path but not its user, password, query string and fragment; the URL of a channel is
+         *     cut to its scheme, host and port. For an API key with scope `read`, every URL is.
          */
         get: operations["exportConfiguration"];
         put?: never;
@@ -477,7 +478,8 @@ export interface paths {
         put?: never;
         /**
          * Create monitors and notification channels from an exported file
-         * @description Finds existing monitors by name and channels by type and name. Never deletes anything.
+         * @description Finds existing monitors by name and channels by type and name, and skips them: an
+         *     import never changes or deletes what is there.
          *     A 422 means that the file as a whole is invalid and nothing was changed. Otherwise the
          *     answer is 200 and one item that fails does not stop the others. Unknown fields are
          *     ignored. The body can have at most 1 MiB.
@@ -1332,7 +1334,9 @@ export interface components {
         };
         /**
          * @description Fields of this item whose value is not in the file, such as `http.headers.Authorization`.
-         *     For a URL field, the file has only the scheme, host and port.
+         *     `http.url.userinfo`, `http.url.query` and `http.url.fragment` are parts that were cut from
+         *     a URL, the same for `metric.url`. A URL field itself, such as `webhook.url`: the file has
+         *     only the scheme, host and port.
          */
         RemovedSecrets: string[];
         ChannelRef: {
@@ -1342,14 +1346,13 @@ export interface components {
         ImportResult: {
             dryRun: boolean;
             created: components["schemas"]["ImportCount"];
-            updated: components["schemas"]["ImportCount"];
             /** @description Items that exist already */
             skipped: {
                 kind: components["schemas"]["ImportKind"];
                 name: string;
             }[];
             failed: components["schemas"]["ImportFailure"][];
-            /** @description Items that were created or updated but lack a secret */
+            /** @description Items that were created but lack a secret */
             needsSecrets: components["schemas"]["ImportNeedsSecrets"][];
             /** @description Links to channels that were not made, because the channel is missing, failed or not unique */
             unlinked: {
@@ -1368,12 +1371,10 @@ export interface components {
             name: string;
             /**
              * @description `duplicate_in_file`, `duplicate_here`: the name is not unique, so the match would be
-             *     a guess. `type_differs`: the existing monitor has another type. `address_differs`:
-             *     keeping the stored secrets would send them to another host. `invalid`: see `errors`.
-             *     `error`: the server could not do it; the log says why.
+             *     a guess. `invalid`: see `errors`. `error`: the server could not do it; the log says why.
              * @enum {string}
              */
-            reason: "duplicate_in_file" | "duplicate_here" | "type_differs" | "address_differs" | "push_token_in_use" | "invalid" | "error";
+            reason: "duplicate_in_file" | "duplicate_here" | "push_token_in_use" | "invalid" | "error";
             /** @description Field errors, for `invalid` */
             errors: {
                 field: string;
@@ -2329,12 +2330,6 @@ export interface operations {
             query?: {
                 /** @description Only answer what would happen */
                 dryRun?: boolean;
-                /**
-                 * @description What to do with an item that exists. `create` skips it. `update` replaces its
-                 *     settings and adds missing links to channels, but removes no link, and a secret that
-                 *     the file does not have keeps its stored value.
-                 */
-                mode?: "create" | "update";
             };
             header?: never;
             path?: never;
