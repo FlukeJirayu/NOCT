@@ -252,23 +252,35 @@
 				: 'sm:grid-cols-3 xl:grid-cols-6'}"
 	>
 		{#each uptimes as [r, v] (r)}
-			<div class="panel px-4 py-3.5">
+			<div class="panel px-4 py-3.5 max-sm:last:odd:col-span-2">
 				<dt class="text-[0.8125rem] text-muted-foreground">{L.uptime(L.ranges[r])}</dt>
-				<dd class="mt-1 text-3xl tabular-nums">{v == null ? t.monitor.noData : `${v}%`}</dd>
+				{#if v == null}
+					<dd class="mt-1 text-sm leading-8 text-muted-foreground">{t.monitor.noData}</dd>
+				{:else}
+					<dd class="mt-1 text-2xl font-semibold tabular-nums">{v}%</dd>
+				{/if}
 			</div>
 		{/each}
 		{#if !data.monitor.memory}
-			<div class="panel px-4 py-3.5">
+			<div class="panel px-4 py-3.5 max-sm:last:odd:col-span-2">
 				<dt class="text-[0.8125rem] text-muted-foreground">{L.avgResponse}</dt>
-				<dd class="mt-1 text-3xl tabular-nums">
-					{s?.avgResponseMs24h == null ? t.monitor.noData : t.monitor.ms(s.avgResponseMs24h)}
-				</dd>
+				{#if s?.avgResponseMs24h == null}
+					<dd class="mt-1 text-sm leading-8 text-muted-foreground">{t.monitor.noData}</dd>
+				{:else}
+					<dd class="mt-1 text-2xl font-semibold tabular-nums">
+						{t.monitor.ms(s.avgResponseMs24h)}
+					</dd>
+				{/if}
 			</div>
 		{/if}
 		{#if certDays !== null}
-			<div class="panel px-4 py-3.5">
+			<div class="panel px-4 py-3.5 max-sm:last:odd:col-span-2">
 				<dt class="text-[0.8125rem] text-muted-foreground">{L.cert}</dt>
-				<dd class="mt-1 text-3xl tabular-nums {certDays < 14 ? 'text-status-pending' : ''}">
+				<dd
+					class="mt-1 text-2xl font-semibold tabular-nums {certDays < 14
+						? 'text-status-pending'
+						: ''}"
+				>
 					{L.certDays(certDays)}
 				</dd>
 			</div>

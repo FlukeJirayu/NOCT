@@ -198,7 +198,7 @@
 			<section class="panel p-4 sm:p-4.5">
 				<h2 class="text-sm text-muted-foreground">{L.host}</h2>
 				{#if host}
-					<p class="mt-1 text-3xl tabular-nums">
+					<p class="mt-1 text-[1.625rem] leading-[2.125rem] font-semibold tabular-nums">
 						{formatBytes(host.usedBytes)}
 						<span class="text-base text-muted-foreground">
 							{L.of(formatBytes(host.totalBytes))}
@@ -226,7 +226,7 @@
 
 			<section class="panel p-4 sm:p-4.5">
 				<h2 class="text-sm text-muted-foreground">{L.containers}</h2>
-				<p class="mt-1 text-3xl tabular-nums">
+				<p class="mt-1 text-[1.625rem] leading-[2.125rem] font-semibold tabular-nums">
 					{formatBytes(total)}
 					<span class="text-base text-muted-foreground">{L.running(containers.length)}</span>
 				</p>
@@ -245,7 +245,7 @@
 
 			<section class="panel p-4 sm:p-4.5">
 				<h2 class="text-sm text-muted-foreground">{L.check}</h2>
-				<p class="mt-1 text-3xl tabular-nums">
+				<p class="mt-1 text-[1.625rem] leading-[2.125rem] font-semibold tabular-nums">
 					{growing.length + near.length}
 					<span class="text-base text-muted-foreground">{L.checkUnit}</span>
 				</p>
