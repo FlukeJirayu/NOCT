@@ -1058,7 +1058,7 @@ export interface components {
             isDefault: boolean;
             /** Format: date-time */
             createdAt: string;
-            /** @description Set when delivery failed after all retries; cleared on the next success */
+            /** @description Set when delivery failed after all retries; cleared by the next delivered alert or test */
             lastError: string | null;
             /** Format: date-time */
             lastErrorAt: string | null;

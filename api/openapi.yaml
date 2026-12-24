@@ -1507,7 +1507,7 @@ components:
         createdAt: { type: string, format: date-time }
         lastError:
           type: [string, "null"]
-          description: Set when delivery failed after all retries; cleared on the next success
+          description: Set when delivery failed after all retries; cleared by the next delivered alert or test
         lastErrorAt: { type: [string, "null"], format: date-time }
         line:
           type: object

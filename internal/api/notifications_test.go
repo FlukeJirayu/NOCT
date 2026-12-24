@@ -109,7 +109,7 @@ func TestNotificationLifecycle(t *testing.T) {
 	var list struct{ Items []Notification }
 	c.do("GET", "/notifications", nil, &list)
 	if len(list.Items) != 1 || list.Items[0].LastError != nil {
-		t.Errorf("list = %+v (a test send must not touch lastError)", list.Items)
+		t.Errorf("list = %+v (a failed test send must not set lastError)", list.Items)
 	}
 	if res := c.do("DELETE", "/notifications/"+id, nil, nil); res.StatusCode != 204 {
 		t.Errorf("delete = %d", res.StatusCode)
@@ -205,6 +205,26 @@ func TestAlertDelivery(t *testing.T) {
 	expect("a fails", map[int64]AlertDelivery{none: "none", onlyA: "failing", both: "ok"})
 	fail(b)
 	expect("both fail", map[int64]AlertDelivery{none: "none", onlyA: "failing", both: "failing"})
+
+	// A rejected test leaves the error; a delivered one clears it.
+	resetDiscord(401, "")
+	if res := c.do("POST", "/notifications/"+itoa(b)+"/test", nil, nil); res.StatusCode != 502 {
+		t.Fatalf("rejected test = %d", res.StatusCode)
+	}
+	expect("test of b rejected", map[int64]AlertDelivery{none: "none", onlyA: "failing", both: "failing"})
+	resetDiscord(204, "")
+	if res := c.do("POST", "/notifications/"+itoa(b)+"/test", nil, nil); res.StatusCode != 204 {
+		t.Fatalf("test = %d", res.StatusCode)
+	}
+	expect("test of b delivered", map[int64]AlertDelivery{none: "none", onlyA: "failing", both: "ok"})
+	var chans struct{ Items []Notification }
+	c.do("GET", "/notifications", nil, &chans)
+	for _, n := range chans.Items {
+		if n.Id == b && (n.LastError != nil || n.LastErrorAt != nil) {
+			t.Errorf("lastError after a delivered test = %v at %v", n.LastError, n.LastErrorAt)
+		}
+	}
+	fail(b)
 
 	// A real alert that arrives through a clears its error.
 	tg.code.Store(503)
