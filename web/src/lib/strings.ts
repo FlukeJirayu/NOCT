@@ -135,7 +135,14 @@ const th = {
 		ramOf: (used: string, total: string) => `${used} จาก ${total}`,
 		events: 'เหตุการณ์ล่าสุด',
 		noEvents: 'ยังไม่มีการเปลี่ยนสถานะ',
-		top: 'Container ที่ใช้ RAM มากสุด',
+		ram: {
+			title: 'RAM แยกตาม container',
+			others: (n: number) => `container อื่น (${n})`,
+			free: 'ว่าง (รวม cache ที่คืนได้)',
+			onlyContainers: 'แถบนี้เทียบเฉพาะระหว่าง container เพราะอ่าน RAM ของเครื่องไม่ได้',
+			approximate: 'container รายงาน RAM รวมกันมากกว่าที่เซิร์ฟเวอร์นับว่าใช้ แถบนี้จึงเป็นค่าโดยประมาณ',
+			percent: (n: number) => (n < 1 ? '<1%' : `${Math.round(n)}%`)
+		},
 		seeAll: 'ดูทั้งหมด'
 	},
 	typeShort: {
@@ -149,6 +156,12 @@ const th = {
 		metric: 'Metric'
 	},
 	span: {
+		minutes: (n: number) => `${n} นาที`,
+		hours: (n: number) => `${n} ชม.`,
+		days: (n: number) => `${n} วัน`
+	},
+	ago: {
+		now: () => 'เมื่อครู่',
 		minutes: (n: number) => `${n} นาที`,
 		hours: (n: number) => `${n} ชม.`,
 		days: (n: number) => `${n} วัน`
@@ -548,7 +561,7 @@ const th = {
 		swap: (used: string, total: string) => `Swap ${used} / ${total}`,
 		containers: 'Container ทั้งหมด',
 		running: (n: number) => `${n} ตัวที่ทำงานอยู่`,
-		other: 'อื่น ๆ บนเครื่อง',
+		other: 'นอก container',
 		check: 'ต้องตรวจ',
 		checkUnit: 'รายการ',
 		growing: 'โตต่อเนื่อง',
@@ -772,7 +785,16 @@ const en: typeof th = {
 		ramOf: (used: string, total: string) => `${used} of ${total}`,
 		events: 'Recent events',
 		noEvents: 'No status changes yet',
-		top: 'Containers using the most RAM',
+		ram: {
+			title: 'RAM by container',
+			others: (n: number) => `Other containers (${n})`,
+			free: 'Free (including cache)',
+			onlyContainers:
+				'The bar only compares containers with each other, because the server’s RAM cannot be read',
+			approximate:
+				'Containers report more RAM than the server counts as used, so this bar is approximate',
+			percent: (n: number) => (n < 1 ? '<1%' : `${Math.round(n)}%`)
+		},
 		seeAll: 'See all'
 	},
 	typeShort: {
@@ -789,6 +811,12 @@ const en: typeof th = {
 		minutes: (n: number) => `${n} min`,
 		hours: (n: number) => `${n} h`,
 		days: (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
+	},
+	ago: {
+		now: () => 'now',
+		minutes: (n: number) => `${n} min`,
+		hours: (n: number) => `${n} h`,
+		days: (n: number) => `${n} d`
 	},
 	bar: {
 		empty: 'No check results yet',
@@ -1207,7 +1235,7 @@ const en: typeof th = {
 		swap: (used: string, total: string) => `Swap ${used} / ${total}`,
 		containers: 'All containers',
 		running: (n: number) => `${n} running`,
-		other: 'Other on this server',
+		other: 'Outside containers',
 		check: 'Needs a look',
 		checkUnit: 'total',
 		growing: 'Keeps growing',

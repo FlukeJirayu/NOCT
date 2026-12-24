@@ -9,6 +9,7 @@
 	import X from '@lucide/svelte/icons/x';
 	import type { components } from '#lib/api/schema.js';
 	import MemoryChart from '#lib/components/memory-chart.svelte';
+	import RamBar from '#lib/components/ram-bar.svelte';
 	import RangePicker from '#lib/components/range-picker.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -114,14 +115,6 @@
 	</div>
 {/snippet}
 
-{#snippet bar(parts: { color: string; share: number }[])}
-	<div class="my-4 flex h-2 gap-0.5" aria-hidden="true">
-		{#each parts as p (p.color)}
-			<div class="rounded-xs {p.color}" style="width: {p.share}%"></div>
-		{/each}
-	</div>
-{/snippet}
-
 {#snippet row(c: ContainerMemory, max: number)}
 	{const slot = $derived(slots.indexOf(c.name))}
 	<li>
@@ -204,11 +197,13 @@
 							{L.of(formatBytes(host.totalBytes))}
 						</span>
 					</p>
-					{@render bar([
-						{ color: 'bg-primary', share: pct(host.usedBytes, host.totalBytes) },
-						{ color: 'bg-primary/35', share: pct(host.cacheBytes, host.totalBytes) },
-						{ color: 'bg-foreground/15', share: pct(host.freeBytes, host.totalBytes) }
-					])}
+					<RamBar
+						parts={[
+							{ color: 'bg-primary', share: pct(host.usedBytes, host.totalBytes) },
+							{ color: 'bg-primary/35', share: pct(host.cacheBytes, host.totalBytes) },
+							{ color: 'bg-foreground/15', share: pct(host.freeBytes, host.totalBytes) }
+						]}
+					/>
 					<dl class="grid gap-1.5">
 						{@render legend('bg-primary', L.used, formatBytes(host.usedBytes))}
 						{@render legend('bg-primary/35', L.cache, formatBytes(host.cacheBytes))}
@@ -232,10 +227,12 @@
 				</p>
 				{#if host}
 					{const other = $derived(Math.max(0, host.usedBytes - total))}
-					{@render bar([
-						{ color: 'bg-primary', share: pct(total, total + other) },
-						{ color: 'bg-foreground/30', share: pct(other, total + other) }
-					])}
+					<RamBar
+						parts={[
+							{ color: 'bg-primary', share: pct(total, total + other) },
+							{ color: 'bg-foreground/30', share: pct(other, total + other) }
+						]}
+					/>
 					<dl class="grid gap-1.5">
 						{@render legend('bg-primary', t.nav.containers, formatBytes(total))}
 						{@render legend('bg-foreground/30', L.other, formatBytes(other))}
