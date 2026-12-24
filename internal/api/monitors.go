@@ -59,7 +59,22 @@ type monitorFields struct {
 
 // checkSettings is what PUT compares to decide on a reset.
 func (f monitorFields) checkSettings() any {
-	return [6]any{f.interval, val(f.retryInterval), f.timeout, f.retries, f.upsideDown, f.config}
+	return [6]any{f.interval, val(f.retryInterval), f.timeout, f.retries, f.upsideDown, checkConfig(f.config)}
+}
+
+// checkConfig is a stored config without the options that the check does not read: turning one
+// of those on must not end an incident or repeat an alert.
+func checkConfig(config string) string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(config), &fields) != nil {
+		return config
+	}
+	delete(fields, "domainExpiryAlert")
+	b, err := json.Marshal(fields) // sorted
+	if err != nil {
+		return config
+	}
+	return string(b)
 }
 
 func rowFields(m store.Monitor) monitorFields {
@@ -241,7 +256,7 @@ func (s *Server) updateMonitor(ctx context.Context, req UpdateMonitorRequestObje
 		if err != nil {
 			return err
 		}
-		if f.config != old.Config { // new target: the stored cert belongs to the old one
+		if checkConfig(f.config) != checkConfig(old.Config) { // new target: the stored cert belongs to the old one
 			if err := q.SetMonitorCert(ctx, store.SetMonitorCertParams{ID: old.ID}); err != nil {
 				return err
 			}
@@ -599,11 +614,6 @@ func typeConfig(in MonitorInput, add func(field, msg string)) string {
 		}
 		if h.Headers == nil {
 			h.Headers = &map[string]string{}
-		}
-		// Off is stored as no key, like in a monitor from before the option existed: saving that
-		// one unchanged must not count as new check settings.
-		if !val(h.DomainExpiryAlert) {
-			h.DomainExpiryAlert = nil
 		}
 		cfg = h
 	case Tcp:

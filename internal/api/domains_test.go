@@ -44,20 +44,63 @@ func TestDomainOptionDefault(t *testing.T) {
 	put(body(false), false)
 	put(body(), false)
 
-	// Off has no key, exactly as in a monitor from before the option existed.
-	old := config(m.Id)
-	if strings.Contains(old, "domainExpiryAlert") {
-		t.Fatalf("stored config = %s, want no key", old)
+	// A monitor from before the option existed has no key.
+	if _, err := c.store().W.ExecContext(t.Context(), "UPDATE monitors SET config = json_remove(config, '$.domainExpiryAlert')"); err != nil {
+		t.Fatal(err)
 	}
 	m, _ = c.monitor(m.Id)
 	if m.Http.DomainExpiryAlert == nil || *m.Http.DomainExpiryAlert || m.Domain != nil {
 		t.Errorf("old monitor = %v %v, want off and no domain", m.Http.DomainExpiryAlert, m.Domain)
 	}
-	put(body(false), false) // what the form sends when it is saved unchanged
-	if got := config(m.Id); got != old {
-		t.Errorf("config after saving = %s, want %s: a change resets the monitor", got, old)
-	}
+	put(body(), false)
 	put(body(true), true)
+}
+
+// The check does not read the option, so changing it is no reason to start over.
+func TestDomainOptionKeepsOutage(t *testing.T) {
+	c := loggedIn(t)
+	tg := newTarget(t)
+	tg.code.Store(503)
+	var n Notification
+	if res := c.do("POST", "/notifications", map[string]any{"name": "n", "type": "webhook", "webhook": map[string]any{"url": tg.URL}}, &n); res.StatusCode != 201 {
+		t.Fatalf("create channel = %d", res.StatusCode)
+	}
+	body := func(on bool, url string) map[string]any {
+		return map[string]any{"name": "site", "type": "http", "retries": 0, "notificationIds": []int64{n.Id}, "http": map[string]any{"url": url, "domainExpiryAlert": on}}
+	}
+	var m Monitor
+	c.do("POST", "/monitors", body(false, tg.URL), &m)
+	waitFor(t, "down", func() bool { m, _ = c.monitor(m.Id); return m.Status == Down })
+	if _, err := c.store().W.ExecContext(t.Context(), "UPDATE monitors SET cert_expires_at = 5"); err != nil {
+		t.Fatal(err)
+	}
+	state := func() string {
+		t.Helper()
+		var s string
+		if err := c.store().W.QueryRowContext(t.Context(), `SELECT (SELECT json_array(status, cert_expires_at) FROM monitors) ||
+			(SELECT json_group_array(json_array(id, ended_at, end_reason)) FROM incidents) || (SELECT count(*) FROM status_changes) || ' ' ||
+			(SELECT count(*) FROM incident_notifications)`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	before, hits := state(), tg.hits.Load()
+	for _, on := range []bool{true, false, true} {
+		if res := c.do("PUT", "/monitors/"+itoa(m.Id), body(on, tg.URL), &m); res.StatusCode != 200 || *m.Http.DomainExpiryAlert != on {
+			t.Fatalf("PUT = %d %v", res.StatusCode, m.Http.DomainExpiryAlert)
+		}
+	}
+	time.Sleep(1500 * time.Millisecond) // a reset checks at once, and the writer commits each second
+	if got := state(); got != before {
+		t.Errorf("after changing the option = %s, want %s", got, before)
+	}
+	if got := tg.hits.Load(); got > hits+1 { // the alert itself may still have been on its way
+		t.Errorf("%d more requests to the target and the channel, want no new check or alert", got-hits)
+	}
+	c.do("PUT", "/monitors/"+itoa(m.Id), body(true, tg.URL+"/other"), &m)
+	if got := state(); got == before {
+		t.Error("a new URL no longer starts over")
+	}
 }
 
 func TestDomainStatus(t *testing.T) {

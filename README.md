@@ -868,8 +868,8 @@ monitor's page shows the date, and **Needs attention** on the overview lists eve
 
 - **The option** is **Warn before the domain expires** in the monitor's HTTP settings
   (`http.domainExpiryAlert` in the API). It is on for a new `http` monitor. It stays off for
-  monitors from before the upgrade to the version that added it, until you turn it on. As with
-  any change to the check settings, the monitor then starts over as pending.
+  monitors from before the upgrade to the version that added it, until you turn it on. The
+  check does not read this option, so changing it keeps the monitor's status and open incident.
 - **Which domain.** The part of the host that somebody registered: `example.co.th` for
   `https://www.example.co.th/`. Monitors on the same domain share one lookup and one alert. The
   alert names up to five of them, opens the first, and goes once to each channel that any of them
