@@ -13,13 +13,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 	"unicode"
-
-	"golang.org/x/net/publicsuffix"
 )
 
 // DefaultBootstrapURL lists the RDAP servers of each top-level domain (RFC 9224).
@@ -62,6 +61,7 @@ type Result struct {
 	Registrar  string
 	RetryAfter time.Duration // what the server asked for, at most maxRetryAfter
 	Held       bool          // no request was made: the server asked for a pause that has RetryAfter left
+	Refused    string        // the server whose address, or a redirect from it, Noct refused; not to be stored or logged
 }
 
 // Client looks up one domain at a time; it is not safe for concurrent use.
@@ -74,7 +74,7 @@ type Client struct {
 	timeout      time.Duration // of one request, body included
 	now          func() time.Time
 
-	servers  map[string]string // by top-level domain
+	servers  map[string]string // by top-level domain; one that allowed refuses is kept, to say so
 	loadedAt time.Time         // when servers was fetched
 	retryAt  time.Time         // no fetch of the list before this
 	listErr  error             // of the last fetch
@@ -164,13 +164,21 @@ func public(ip netip.Addr) bool {
 	return true
 }
 
+// localSuffixes are reserved or used in local networks. A proxy would resolve such a name, where
+// the check at dialing does not help.
+var localSuffixes = []string{".local", ".lan", ".internal", ".corp", ".home.arpa", ".localhost", ".test", ".invalid", ".example", ".onion"}
+
 // allowed checks an address before the request. loopback is for tests: it also takes http to
 // this machine, and any https host.
 func allowed(u *url.URL, loopback bool) bool {
 	if u.Host == "" || u.User != nil {
 		return false
 	}
-	host := strings.TrimSuffix(u.Hostname(), ".")
+	host := u.Hostname()
+	if ascii, err := toASCII.ToASCII(host); err == nil { // an IPv6 address fails
+		host = ascii
+	}
+	host = strings.TrimSuffix(host, ".")
 	ip, err := netip.ParseAddr(host)
 	if loopback {
 		return u.Scheme == "https" || u.Scheme == "http" && err == nil && ip.IsLoopback()
@@ -178,19 +186,27 @@ func allowed(u *url.URL, loopback bool) bool {
 	if err == nil {
 		return u.Scheme == "https" && public(ip)
 	}
-	// Not a local name, nor a number such as 127.1: its suffix is in the public suffix list.
-	suffix, icann := publicsuffix.PublicSuffix(strings.ToLower(host))
-	return u.Scheme == "https" && (icann || strings.Contains(suffix, "."))
+	// Not localhost, nor a number that some resolvers take as an address, such as 127.1. A
+	// top-level domain starts with a letter. It can be newer than any list in Noct, so what the
+	// name points to is only checked when dialing.
+	if slices.ContainsFunc(localSuffixes, func(s string) bool { return strings.HasSuffix("."+host, s) }) {
+		return false
+	}
+	dot := strings.LastIndexByte(host, '.')
+	return u.Scheme == "https" && dot > 0 && dot+1 < len(host) && host[dot+1] >= 'a' && host[dot+1] <= 'z'
 }
 
 // Lookup asks the registry of name, which must come from Of.
 func (c *Client) Lookup(ctx context.Context, name string) Result {
 	server, retryAfter, err := c.server(ctx, name)
 	if err != nil {
-		return Result{State: Failed, Error: "list of registries: " + err.Error(), RetryAfter: retryAfter}
+		return Result{State: Failed, Error: "list of registries: " + err.Error(), RetryAfter: retryAfter, Refused: refused(c.bootstrapURL, err)}
 	}
 	if server == "" {
 		return Result{State: NoRDAP}
+	}
+	if u, err := url.Parse(server); err != nil || !allowed(u, c.loopback) {
+		return Result{State: Failed, Error: errRefused.Error(), Refused: server}
 	}
 	// A server that asked for a pause gets one for all of its domains.
 	if wait := c.held[server].Sub(c.now()); wait > 0 {
@@ -205,13 +221,21 @@ func (c *Client) Lookup(ctx context.Context, name string) Result {
 	}
 	switch {
 	case err != nil:
-		return Result{State: Failed, Error: err.Error()}
+		return Result{State: Failed, Error: err.Error(), Refused: refused(server, err)}
 	case status == http.StatusNotFound:
 		return Result{State: NotFound}
 	case status != http.StatusOK:
 		return Result{State: Failed, Error: statusError(status).Error(), RetryAfter: retryAfter}
 	}
 	return parse(body)
+}
+
+// refused is server if err says that its address was refused.
+func refused(server string, err error) string {
+	if errors.Is(err, errRefused) {
+		return server
+	}
+	return ""
 }
 
 // parse reads an RDAP domain object.
@@ -351,18 +375,18 @@ func (c *Client) parseList(body []byte) map[string]string {
 	}
 	servers := map[string]string{}
 	for _, s := range list.Services {
-		if len(s) < 2 {
+		if len(s) < 2 || len(s[1]) == 0 {
 			continue
 		}
+		server := s[1][0]
 		for _, raw := range s[1] {
-			u, err := url.Parse(raw)
-			if err != nil || !allowed(u, c.loopback) {
-				continue
+			if u, err := url.Parse(raw); err == nil && allowed(u, c.loopback) {
+				server = raw
+				break
 			}
-			for _, tld := range s[0] {
-				servers[strings.ToLower(tld)] = raw
-			}
-			break
+		}
+		for _, tld := range s[0] {
+			servers[strings.ToLower(tld)] = server
 		}
 	}
 	if len(servers) == 0 {

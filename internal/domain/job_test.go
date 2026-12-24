@@ -518,3 +518,47 @@ func TestServerTextNotStored(t *testing.T) {
 		t.Errorf("log = %s", e.log)
 	}
 }
+
+// A registry whose address Noct refuses is an error that the user sees, not a registry without
+// dates. The log has it once a day, however many domains it has.
+func TestRefusedRegistry(t *testing.T) {
+	e := newEnv(t)
+	c, err := NewClient(DefaultBootstrapURL, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.now = e.job.now
+	c.servers = c.parseList([]byte(`{"services":[[["com","net"],["https://` + strings.ToLower(marker) + `/"]],[["org"],["https://10.0.0.1/"]]]}`))
+	e.job.lookup = c.Lookup
+	for _, d := range []string{"example.com", "example.net", "example.org"} {
+		e.monitor(d, "https://"+d+"/")
+	}
+	lines := func() int { return strings.Count(e.log.String(), "level=WARN") }
+	c.loadedAt = e.now
+	e.pass(0)
+	if n := lines(); n != 2 {
+		t.Errorf("%d lines, want 2: one per server", n)
+	}
+	for _, d := range []string{"example.com", "example.net", "example.org"} {
+		if r := e.row(d); r.State != Failed || r.Error == nil || *r.Error != errRefused.Error() {
+			t.Errorf("%s = %+v, want the error", d, r)
+		}
+	}
+	for range 23 {
+		c.loadedAt = e.now
+		e.pass(time.Hour)
+	}
+	if n := lines(); n != 2 || e.row("example.com").Failures < 2 {
+		t.Errorf("%d lines within a day after %d lookups, want 2", n, e.row("example.com").Failures)
+	}
+	for range 24 {
+		c.loadedAt = e.now
+		e.pass(time.Hour)
+	}
+	if n := lines(); n != 4 {
+		t.Errorf("%d lines after the second day, want 4", n)
+	}
+	if strings.Contains(strings.ToLower(e.log.String()), strings.ToLower(marker)) {
+		t.Errorf("the log has text from the list: %s", e.log)
+	}
+}
