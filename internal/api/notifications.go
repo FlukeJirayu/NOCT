@@ -265,5 +265,12 @@ func (s *Server) TestNotification(ctx context.Context, req TestNotificationReque
 		detail := err.Error()
 		return TestNotification502ApplicationProblemPlusJSONResponse{Title: "Provider rejected the message", Status: http.StatusBadGateway, Detail: &detail}, nil
 	}
+	// Delivered: the channel works again. The message is out, so a failed write is only logged.
+	db := context.WithoutCancel(ctx)
+	if err := s.Store.Tx(db, func(q *store.Queries) error {
+		return q.SetNotificationError(db, store.SetNotificationErrorParams{ID: n.ID})
+	}); err != nil {
+		s.Log.Error("clear notification error", "notification", n.ID, "err", err)
+	}
 	return TestNotification204Response{}, nil
 }

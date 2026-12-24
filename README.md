@@ -514,6 +514,11 @@ down    ──(passes)───────────────────�
   Noct drops the alert, so an outage of the chat service that lasts longer than about 2.5
   minutes can lose alerts. The Notifications page then shows `Last delivery failed` with the
   reason, and the log has the line `notify gave up`.
+- **Monitors that would alert nobody are marked.** The monitor list shows `No channel` on a
+  monitor with no notification channel, and `Channel failing` when the last delivery failed
+  on every channel it has. The **Alerts reach nobody** filter lists only these monitors, and
+  works together with the search, status and tag filters. Paused monitors are not marked.
+  `Channel failing` goes away after the next alert or test message that is delivered.
 
 Raw check results are kept for 7 days. 10-minute rollups are kept for 30 days and
 1-hour rollups for a year. A background job purges expired rows in small batches, so

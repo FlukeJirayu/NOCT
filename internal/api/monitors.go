@@ -330,10 +330,14 @@ func (s *Server) toMonitor(ctx context.Context, row store.Monitor) (Monitor, err
 	if ids == nil {
 		ids = []int64{}
 	}
+	alerts, err := alertDelivery(ctx, store.New(s.Store.R))
+	if err != nil {
+		return Monitor{}, err
+	}
 	m := Monitor{
 		Id: row.ID, Name: row.Name, Type: MonitorType(row.Type), Status: MonitorStatus(row.Status),
 		IntervalSeconds: int(row.IntervalS), TimeoutSeconds: int(row.TimeoutS), Retries: int(row.Retries),
-		ResendEveryChecks: int(row.ResendEvery), UpsideDown: row.UpsideDown != 0, NotificationIds: ids,
+		ResendEveryChecks: int(row.ResendEvery), UpsideDown: row.UpsideDown != 0, NotificationIds: ids, Alerts: alerts(row.ID),
 		CreatedAt: time.UnixMilli(row.CreatedAt).UTC(), UpdatedAt: time.UnixMilli(row.UpdatedAt).UTC(),
 	}
 	if row.RetryIntervalS != nil {
@@ -380,6 +384,28 @@ func (s *Server) toMonitor(ctx context.Context, row store.Monitor) (Monitor, err
 	return m, nil
 }
 
+// alertDelivery reads the channels of every monitor in one query and returns a lookup by
+// monitor id.
+func alertDelivery(ctx context.Context, q *store.Queries) (func(id int64) AlertDelivery, error) {
+	rows, err := q.CountMonitorChannels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	states := make(map[int64]AlertDelivery, len(rows))
+	for _, r := range rows {
+		states[r.MonitorID] = AlertDeliveryOk
+		if r.Failing == r.Channels {
+			states[r.MonitorID] = AlertDeliveryFailing
+		}
+	}
+	return func(id int64) AlertDelivery {
+		if state, ok := states[id]; ok {
+			return state
+		}
+		return AlertDeliveryNone
+	}, nil
+}
+
 const recentBeats = 90 // MonitorSummary.recent maxItems
 
 func (s *Server) ListMonitors(ctx context.Context, _ ListMonitorsRequestObject) (ListMonitorsResponseObject, error) {
@@ -409,6 +435,11 @@ func (s *Server) summaries(ctx context.Context, rows []store.Monitor) ([]Monitor
 		}
 	}
 
+	alerts, err := alertDelivery(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+
 	items := make([]MonitorSummary, 0, len(rows))
 	for _, row := range rows {
 		// shortcut: one query per monitor; fine for ~100 monitors, batch it if lists grow.
@@ -416,7 +447,7 @@ func (s *Server) summaries(ctx context.Context, rows []store.Monitor) ([]Monitor
 		if err != nil {
 			return nil, err
 		}
-		item := MonitorSummary{Id: row.ID, Name: row.Name, Type: MonitorType(row.Type), Status: MonitorStatus(row.Status)}
+		item := MonitorSummary{Id: row.ID, Name: row.Name, Type: MonitorType(row.Type), Status: MonitorStatus(row.Status), Alerts: alerts(row.ID)}
 		if err := json.Unmarshal([]byte(row.Tags), &item.Tags); err != nil {
 			return nil, err
 		}
