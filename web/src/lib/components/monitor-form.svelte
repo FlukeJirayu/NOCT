@@ -9,6 +9,7 @@
 	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { resolve } from '$app/paths';
+	import { tick } from 'svelte';
 	import {
 		applyPreset,
 		formField,
@@ -78,8 +79,16 @@
 		return key === 'form' ? message : `${t.monitor.invalid}: ${message}`;
 	}
 
-	async function submit(e: SubmitEvent) {
+	// A long form can hide the error, above all on a phone; focus scrolls it into view.
+	async function submit(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
 		e.preventDefault();
+		const form = e.currentTarget; // null after the first await
+		await save();
+		await tick();
+		form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+	}
+
+	async function save() {
 		const bad = f.type === 'metric' && labelProblem(f.labels);
 		if (bad) {
 			errors = { labels: t.monitor.labelErrors[bad.kind](bad.at) };
