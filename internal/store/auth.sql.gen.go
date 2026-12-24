@@ -21,8 +21,8 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 }
 
 const createApiKey = `-- name: CreateApiKey :one
-INSERT INTO api_keys (name, prefix, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)
-RETURNING id, name, prefix, token_hash, created_at, expires_at, last_used_at
+INSERT INTO api_keys (name, prefix, token_hash, created_at, expires_at, scope) VALUES (?, ?, ?, ?, ?, ?)
+RETURNING id, name, prefix, token_hash, created_at, expires_at, last_used_at, scope
 `
 
 type CreateApiKeyParams struct {
@@ -31,6 +31,7 @@ type CreateApiKeyParams struct {
 	TokenHash []byte
 	CreatedAt int64
 	ExpiresAt *int64
+	Scope     string
 }
 
 func (q *Queries) CreateApiKey(ctx context.Context, arg CreateApiKeyParams) (ApiKey, error) {
@@ -40,6 +41,7 @@ func (q *Queries) CreateApiKey(ctx context.Context, arg CreateApiKeyParams) (Api
 		arg.TokenHash,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.Scope,
 	)
 	var i ApiKey
 	err := row.Scan(
@@ -50,6 +52,7 @@ func (q *Queries) CreateApiKey(ctx context.Context, arg CreateApiKeyParams) (Api
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
+		&i.Scope,
 	)
 	return i, err
 }
@@ -171,7 +174,7 @@ func (q *Queries) FirstUserID(ctx context.Context) (int64, error) {
 }
 
 const getApiKeyByHash = `-- name: GetApiKeyByHash :one
-SELECT id, name, prefix, token_hash, created_at, expires_at, last_used_at FROM api_keys WHERE token_hash = ? AND (expires_at IS NULL OR expires_at > ?)
+SELECT id, name, prefix, token_hash, created_at, expires_at, last_used_at, scope FROM api_keys WHERE token_hash = ? AND (expires_at IS NULL OR expires_at > ?)
 `
 
 type GetApiKeyByHashParams struct {
@@ -190,6 +193,7 @@ func (q *Queries) GetApiKeyByHash(ctx context.Context, arg GetApiKeyByHashParams
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
+		&i.Scope,
 	)
 	return i, err
 }
@@ -243,7 +247,7 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 }
 
 const listApiKeys = `-- name: ListApiKeys :many
-SELECT id, name, prefix, token_hash, created_at, expires_at, last_used_at FROM api_keys ORDER BY id
+SELECT id, name, prefix, token_hash, created_at, expires_at, last_used_at, scope FROM api_keys ORDER BY id
 `
 
 func (q *Queries) ListApiKeys(ctx context.Context) ([]ApiKey, error) {
@@ -263,6 +267,7 @@ func (q *Queries) ListApiKeys(ctx context.Context) ([]ApiKey, error) {
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.LastUsedAt,
+			&i.Scope,
 		); err != nil {
 			return nil, err
 		}

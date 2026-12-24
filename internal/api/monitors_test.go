@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -268,4 +269,69 @@ func TestMetricMonitor(t *testing.T) {
 		t.Fatalf("update = %d %+v", res.StatusCode, put.Metric)
 	}
 	waitFor(t, "80 is above 79.5", status(Down))
+}
+
+func TestDiskMonitor(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("disk monitors need Linux or macOS")
+	}
+	c := loggedIn(t)
+	alerts := make(chan string, 4)
+	receiver := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		alerts <- string(b)
+	}))
+	defer receiver.Close()
+	if res := c.do("POST", "/notifications", map[string]any{"name": "hook", "type": "webhook", "isDefault": true, "webhook": map[string]any{"url": receiver.URL}}, nil); res.StatusCode != 201 {
+		t.Fatalf("create channel = %d", res.StatusCode)
+	}
+
+	const dir = "/" // a temp dir can be a nearly empty tmpfs
+	in := func(path, threshold any) map[string]any {
+		return map[string]any{"name": "disk", "type": "disk", "retries": 0, "disk": map[string]any{"path": path, "threshold": threshold}}
+	}
+	for _, tc := range []struct {
+		path, threshold any
+		field           string
+	}{
+		{"", 85, "disk.path"},
+		{"data", 85, "disk.path"},
+		{"./data", 85, "disk.path"},
+		{"/a\x00b", 85, "disk.path"},
+		{"/a\nb", 85, "disk.path"},
+		{"/" + strings.Repeat("a", 4096), 85, "disk.path"},
+		{dir, 0, "disk.threshold"},
+		{dir, 100, "disk.threshold"},
+		{dir, 85.5, "disk.threshold"},
+		{dir, nil, "disk.threshold"},
+	} {
+		var p Problem
+		if res := c.do("POST", "/monitors", in(tc.path, tc.threshold), &p); res.StatusCode != 422 || p.Errors == nil || len(*p.Errors) == 0 || (*p.Errors)[0].Field != tc.field {
+			t.Errorf("%.20q %v = %d %+v, want 422 for %s", tc.path, tc.threshold, res.StatusCode, p.Errors, tc.field)
+		}
+	}
+
+	var up, down Monitor
+	if res := c.do("POST", "/monitors", in(dir, 99), &up); res.StatusCode != 201 || *up.Disk.Path != dir || up.Disk.Threshold != 99 {
+		t.Fatalf("create = %d %+v", res.StatusCode, up.Disk)
+	}
+	waitFor(t, "a result", func() bool { m, _ := c.monitor(up.Id); return m.Status != Pending })
+	if m, _ := c.monitor(up.Id); m.Status != Up {
+		t.Skipf("/ is more than 99%% full: %s", m.Status)
+	}
+	if res := c.do("POST", "/monitors", in(dir, 1), &down); res.StatusCode != 201 {
+		t.Fatalf("create = %d", res.StatusCode)
+	}
+	waitFor(t, "a result", func() bool { m, _ := c.monitor(down.Id); return m.Status != Pending })
+	if m, _ := c.monitor(down.Id); m.Status == Up {
+		t.Skip("/ is at most 1% full")
+	}
+	select {
+	case body := <-alerts:
+		if !strings.Contains(body, `"target":"/ \u003c= 1%"`) || !strings.Contains(body, "% full (limit 1%)") {
+			t.Errorf("alert = %s", body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no alert")
+	}
 }

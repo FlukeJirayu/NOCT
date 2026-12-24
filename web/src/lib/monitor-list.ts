@@ -43,7 +43,8 @@ const types = Object.keys({
 	push: 0,
 	docker: 0,
 	memory: 0,
-	metric: 0
+	metric: 0,
+	disk: 0
 } satisfies Record<Summary['type'], 0>) as Summary['type'][];
 const sortKeys = ['name', 'status', 'response', 'uptime'] as const;
 export type SortKey = (typeof sortKeys)[number];

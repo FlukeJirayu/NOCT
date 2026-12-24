@@ -116,7 +116,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List monitors with current status (dashboard payload) */
+        /**
+         * List monitors with current status (dashboard payload)
+         * @description For an API key with scope `read`, a URL in `target` is only its scheme, host and port.
+         */
         get: operations["listMonitors"];
         put?: never;
         /** @description Omitting `notificationIds` attaches every notification with `isDefault = true`. */
@@ -159,6 +162,11 @@ export interface paths {
             };
             cookie?: never;
         };
+        /**
+         * @description For an API key with scope `read`, `push.token` and `push.url` are absent, header
+         *     values and the body of an `http` monitor are `***`, and `http.url` and `metric.url`
+         *     are only the scheme, host and port. Every other field is shown.
+         */
         get: operations["getMonitor"];
         /**
          * Replace monitor config (full object, simpler than PATCH for codegen)
@@ -353,6 +361,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description For an API key with scope `read`, `webhook.url` is only its scheme, host and port. */
         get: operations["listNotifications"];
         put?: never;
         post: operations["createNotification"];
@@ -447,7 +456,8 @@ export interface paths {
          *     `heartbeat`, `monitor.updated`, `monitor.deleted`, and `data:` = JSON matching
          *     the schema below (the variant is chosen by `event:`; `data` has no type field).
          *     Server sends `: ping` every 25s and does not replay missed events, so the
-         *     client should refetch `/monitors` after reconnect.
+         *     client should refetch `/monitors` after reconnect. For an API key with scope `read`,
+         *     `target` is shortened as in `GET /monitors`.
          */
         get: operations["streamEvents"];
         put?: never;
@@ -622,9 +632,10 @@ export interface components {
          */
         MonitorStatus: "up" | "down" | "pending" | "maintenance" | "paused";
         /** @enum {string} */
-        MonitorType: "http" | "tcp" | "ping" | "dns" | "push" | "docker" | "memory" | "metric";
+        MonitorType: "http" | "tcp" | "ping" | "dns" | "push" | "docker" | "memory" | "metric" | "disk";
         /**
-         * @description Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` / `memory` / `metric` must be set, matching `type`.
+         * @description Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` / `memory` / `metric` / `disk` must be
+         *     set, matching `type`.
          *     Flat shape (instead of oneOf) keeps oapi-codegen and openapi-typescript output simple.
          *     `timeoutSeconds` must be below `intervalSeconds` and `retryIntervalSeconds`.
          */
@@ -672,6 +683,7 @@ export interface components {
             docker?: components["schemas"]["DockerConfig"];
             memory?: components["schemas"]["MemoryConfig"];
             metric?: components["schemas"]["MetricConfig"];
+            disk?: components["schemas"]["DiskConfig"];
         };
         BulkInput: {
             /** @description Monitor ids */
@@ -712,7 +724,7 @@ export interface components {
              */
             body: string | null;
             /**
-             * @description Returned in responses as-is; do not put important tokens here
+             * @description Returned as-is, except to an API key with scope `read`, which gets `***` for each value; do not put important tokens here
              * @default {}
              */
             headers: {
@@ -847,6 +859,25 @@ export interface components {
              */
             op: "gt" | "lt";
             /** Format: double */
+            threshold: number;
+        };
+        /**
+         * @description Measures the filesystem that holds `path` on each check. Down while it is fuller than
+         *     the threshold, and when the path is missing, is not a directory or cannot be read.
+         *     The percentage is that of `df`: used / (used + available to unprivileged users),
+         *     rounded up. Needs Linux or macOS.
+         */
+        DiskConfig: {
+            /**
+             * @description Absolute path of a directory as Noct sees it, without control characters. The
+             *     default works with and without a container: in a container, `/data` (or `/`) already
+             *     measures the host disk that holds Docker's data. Mount something only to watch
+             *     another disk.
+             * @default /
+             * @example /data
+             */
+            path: string;
+            /** @description Percent. Usage equal to the threshold is up */
             threshold: number;
         };
         /** @description The machine Noct runs on. used + cache + free = total */
@@ -1218,10 +1249,17 @@ export interface components {
                 url: string;
             };
         };
+        /**
+         * @description `read`: only reading, with push tokens, header values, request bodies and all of a URL
+         *     but its scheme, host and port hidden. `write`: everything an API key can do.
+         * @enum {string}
+         */
+        ApiKeyScope: "read" | "write";
         ApiKey: {
             /** Format: int64 */
             id: number;
             name: string;
+            scope: components["schemas"]["ApiKeyScope"];
             /**
              * @description First 12 chars of the token, to recognise it in the list
              * @example noct_3fa9c1d
@@ -2063,6 +2101,8 @@ export interface operations {
                     name: string;
                     /** Format: date-time */
                     expiresAt?: string | null;
+                    /** @description Leaving it out means `write`, so scripts from before scopes existed keep working. It cannot be changed later. */
+                    scope?: components["schemas"]["ApiKeyScope"];
                 };
             };
         };

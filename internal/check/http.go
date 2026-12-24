@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// Result of one probe. Message says why it failed; memory and metric also give the reading when OK.
+// Result of one probe. Message says why it failed; memory, metric and disk also give the reading when OK.
 type Result struct {
 	OK         bool
 	ResponseMs *int // nil when no response arrived
@@ -85,7 +85,7 @@ func (h *HTTP) Check(ctx context.Context, cfg HTTPConfig, timeout time.Duration)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, cfg.URL, body)
 	if err != nil {
-		return Result{Message: err.Error()}
+		return Result{Message: describe(ctx, err, timeout)}
 	}
 	req.Header.Set("User-Agent", userAgent)
 	for k, v := range cfg.Headers {

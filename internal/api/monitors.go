@@ -264,6 +264,9 @@ func (s *Server) GetMonitor(ctx context.Context, req GetMonitorRequestObject) (G
 	if err != nil {
 		return nil, err
 	}
+	if readOnlyFrom(ctx) {
+		maskMonitor(&m)
+	}
 	return GetMonitor200JSONResponse(m), nil
 }
 
@@ -385,6 +388,9 @@ func (s *Server) toMonitor(ctx context.Context, row store.Monitor) (Monitor, err
 	case Metric:
 		m.Metric = &MetricConfig{}
 		dst = m.Metric
+	case Disk:
+		m.Disk = &DiskConfig{}
+		dst = m.Disk
 	case Push:
 		if row.PushToken != nil {
 			u := baseURLFrom(ctx) + basePath + "/push/" + *row.PushToken
@@ -431,6 +437,11 @@ func (s *Server) ListMonitors(ctx context.Context, _ ListMonitorsRequestObject) 
 	items, err := s.summaries(ctx, rows)
 	if err != nil {
 		return nil, err
+	}
+	if readOnlyFrom(ctx) {
+		for i := range items {
+			items[i] = maskSummary(items[i])
+		}
 	}
 	return ListMonitors200JSONResponse{Items: items}, nil
 }
@@ -513,7 +524,7 @@ var labelNameRE = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]{0,199}$`)
 // typeConfig checks that exactly the config object for in.Type is set, validates it and
 // returns it as stored: every default filled.
 func typeConfig(in MonitorInput, add func(field, msg string)) string {
-	set := map[MonitorType]bool{Http: in.Http != nil, Tcp: in.Tcp != nil, Ping: in.Ping != nil, Dns: in.Dns != nil, Push: in.Push != nil, Docker: in.Docker != nil, Memory: in.Memory != nil, Metric: in.Metric != nil}
+	set := map[MonitorType]bool{Http: in.Http != nil, Tcp: in.Tcp != nil, Ping: in.Ping != nil, Dns: in.Dns != nil, Push: in.Push != nil, Docker: in.Docker != nil, Memory: in.Memory != nil, Metric: in.Metric != nil, Disk: in.Disk != nil}
 	for t, ok := range set {
 		if ok && t != in.Type {
 			add(string(t), "must match type")
@@ -616,6 +627,15 @@ func typeConfig(in MonitorInput, add func(field, msg string)) string {
 		}
 		if c.Aggregate == "" {
 			c.Aggregate = check.Max
+		}
+		cfg = c
+	case Disk:
+		c := check.DiskConfig{Path: val(in.Disk.Path), Threshold: int64(in.Disk.Threshold)}
+		if c.Path == "" {
+			c.Path = "/" // spec default; request validation normally fills it
+		}
+		if strings.ContainsFunc(c.Path, unicode.IsControl) { // the schema requires the leading slash
+			add("disk.path", "must not contain control characters")
 		}
 		cfg = c
 	case Push:

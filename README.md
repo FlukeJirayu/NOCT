@@ -10,9 +10,9 @@
 Noct is a self-hosted uptime monitor. It is a single Go binary with the web UI embedded,
 and it stores all its state in one SQLite file. It checks HTTP(S), TCP, ICMP ping, DNS,
 push heartbeats from cron jobs, Docker containers, the memory use of the host and its
-containers, and metrics from Prometheus exporters, such as a GPU's temperature. It shows
-the results on a live dashboard and sends alerts to Discord, Telegram, email or a signed
-webhook.
+containers, disk space, and metrics from Prometheus exporters, such as a GPU's temperature.
+It shows the results on a live dashboard and sends alerts to Discord, Telegram, email or a
+signed webhook.
 
 > **Language:** the web UI is in Thai and English. It follows the browser's language until
 > you pick one with the TH/EN button. **Alert messages are in Thai in this version**, and no
@@ -38,6 +38,7 @@ webhook.
 - [How a check becomes an alert](#how-a-check-becomes-an-alert)
 - [Docker integration](#docker-integration)
 - [Memory readings](#memory-readings)
+- [Disk monitors](#disk-monitors)
 - [Metric monitors](#metric-monitors)
 - [API, metrics and automation](#api-metrics-and-automation)
 - [Watching Noct itself](#watching-noct-itself)
@@ -482,6 +483,7 @@ host name of its own for Noct unless you trust everything else served from that 
 | `push` | A signal arrives at `/api/v1/push/{token}` within the interval | For cron jobs and backups. `?status=down` marks the monitor down immediately. |
 | `docker` | Every selected container is running, and its healthcheck (if any) is healthy | One container or a group of up to 50. See [Docker integration](#docker-integration). |
 | `memory` | The host, or every selected container, uses less memory than the threshold | In percent or MB. See [Memory alerts](#memory-alerts). |
+| `disk` | The filesystem at a path is not fuller than the threshold | In percent, counted like `df`. A container needs an extra mount only for another disk. See [Disk monitors](#disk-monitors). |
 | `metric` | One metric from a Prometheus exporter is not above, or not below, the threshold | See [Metric monitors](#metric-monitors). |
 
 Every type has the same scheduling settings:
@@ -696,10 +698,76 @@ the monitor form, and choose the host or up to 50 containers.
 - **No reading** also counts as down, for example when a selected container is stopped.
 - Readings are one minute old at most. To ignore short peaks, raise the number of retries.
 
+## Disk monitors
+
+A `disk` monitor warns before a disk fills up. On each check it measures the filesystem that
+holds `path`, and it is down while more than `threshold` percent is used (1 to 99; usage equal
+to the threshold is up). It needs Linux or macOS. The message has the numbers, and the type of
+the filesystem when it is known:
+
+```
+/data is 91% full (limit 85%), 15 GiB free of 160 GiB (xfs)
+```
+
+- **Percentage.** `used / (used + available)`, rounded up, as in the `Use%` column of `df`.
+  "Available" is what normal users can still write. On ext4, the blocks reserved for root do
+  not count, so 100% means that programs can no longer write although root still can.
+- **macOS.** APFS volumes share their free space. Noct counts the space that all of them use,
+  while `df` counts one volume, so Noct can show a much higher number, above all for `/`.
+- **No reading** also counts as down: the path is missing, is not a directory or cannot be
+  read, or a network mount does not answer within the timeout.
+- Inodes are not checked.
+- Noct does not chart disk usage or keep averages of it. The value appears only in the check
+  messages: those of single checks are kept for 7 days, and the one at each status change as
+  long as the monitor exists.
+
+### Which path to use
+
+The default path is `/`. It works with and without a container.
+
+**In a container, `/data` (or `/`) already measures the host disk that holds Docker's data.
+Mount something only to watch another disk.** `/` shows `overlay` as its type, but its numbers
+are those of that host disk. `/data` is on the same disk unless you put the volume elsewhere.
+
+```json
+{ "name": "Server disk", "type": "disk", "disk": { "path": "/data", "threshold": 85 } }
+```
+
+**Another disk.** Create an empty directory on that disk and mount only this directory,
+read-only. Any directory gives the numbers of the whole filesystem that holds it. For a disk
+at `/mnt/backup`, after `sudo mkdir /mnt/backup/noct-watch`, in `compose.yaml`:
+
+```yaml
+services:
+  noct:
+    volumes:
+      - noct-data:/data
+      - type: bind
+        source: /mnt/backup/noct-watch
+        target: /disks/backup
+        read_only: true
+        bind: { create_host_path: false }
+```
+
+With `docker run`, add
+`--mount type=bind,source=/mnt/backup/noct-watch,target=/disks/backup,readonly`. Then set the
+path to `/disks/backup`.
+
+**A disk that is not mounted is measured as its parent.** If `/mnt/backup` failed to mount, the
+directory is on the root disk, and the monitor reports the root disk without an error. The
+short form `-v /mnt/backup/noct-watch:/disks/backup:ro` hides this, because Docker creates a
+missing directory. With the forms above, the container does not start while the directory is
+missing, so all monitoring waits for that disk. After you create the monitor, check once that
+the total size in its message is that of the disk you mean.
+
+**Last option: the whole host.** `-v /:/host:ro` makes every disk that was mounted when Noct
+started visible under `/host`, for example `/host/mnt/backup`. It also lets the container read
+every host file that is readable by all users, so prefer one directory for each disk.
+
 ## Metric monitors
 
 A `metric` monitor reads one metric from an exporter's page in the Prometheus text format,
-for example GPU temperature or free disk space, and compares it with a threshold on each
+for example a GPU's temperature, and compares it with a threshold on each
 check. Noct does not chart the metric or keep averages of it. The value appears only in the
 check messages: those of single checks are kept for 7 days, and the one at each status change
 as long as the monitor exists.
@@ -768,18 +836,34 @@ from MiB to bytes), so check the metric name and the threshold after an upgrade.
 **API keys.** Create a key in Settings and send it as `Authorization: Bearer noct_…`.
 - The server stores only the key's SHA-256 hash and shows the key once.
 - A revoked key stops working on its next request.
-- A key works for every operation that needs a login, except these, which need the browser
-  session: change the password (`PUT /auth/password`), list, create and delete API keys
-  (`/api-keys`), list containers (`GET /containers`) and read container logs
-  (`GET /containers/logs`).
+- Choose the access of a key when you create it; it cannot be changed later. In the API it is
+  `scope` in `POST /api-keys`: `write` (full access, the default) or `read`. Keys from before
+  scopes existed have full access.
+- A read-only key can call `/metrics` and the `GET` operations of the API. Any request that
+  would change something gets `403` with `"type": "urn:noct:read-only-key"`.
+- These are hidden from a read-only key:
+  - the token and the URL of a `push` monitor, because anyone who has one can report for it
+  - the header values and the body of an `http` monitor, shown as `***`
+  - everything in the URL of an `http` or `metric` monitor and of a webhook channel except the
+    scheme, host and port
+- Everything else is shown, for example keywords, expected DNS values, metric labels, check
+  messages, the SMTP username and the Telegram chat ID. Do not give a read-only key to someone
+  who must not see your monitor settings.
+- When a read-only key tries to change something, the log gets a `WARN` line with the ID of the
+  key, at most one a minute for each key.
+- A key with full access works for every operation that needs a login, except these, which need
+  the browser session: change the password (`PUT /auth/password`), list, create and delete API
+  keys (`/api-keys`), list containers (`GET /containers`) and read container logs
+  (`GET /containers/logs`). A read-only key cannot use them either.
 
 **Prometheus.** `/metrics` exposes the state of each monitor and of Noct itself; see
-[the list of series](#metrics). It accepts only API keys:
+[the list of series](#metrics). It accepts only API keys. Use a read-only one, so that a leaked
+Prometheus configuration cannot change your monitors:
 
 ```yaml
 scrape_configs:
   - job_name: noct
-    authorization: { credentials: noct_... }
+    authorization: { credentials: noct_... } # a read-only key
     static_configs: [{ targets: ["SERVER:8080"] }]
 ```
 
@@ -949,7 +1033,8 @@ Send these alerts by a route that does not go through Noct.
   streams opened with that credential, not only future requests.
 - **Secrets on disk.** Notification secrets (bot tokens, SMTP passwords, webhook keys)
   are stored in plaintext in `monitor.db`, so protect that file, which is created with
-  mode `0600`. The API never returns secrets after they are saved.
+  mode `0600`. The API never returns these after they are saved, and hides other secrets, such
+  as push tokens, from a read-only API key.
 - **Private targets are allowed.** Monitors may point at private and loopback addresses,
   since checking the LAN is the point of self-hosting. Anyone with the admin login can
   make the server probe its own network.
@@ -973,6 +1058,7 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
             │ runner ──▶ checkers (http/tcp/ping/dns/     │
             │   │         docker/ │                       │
             │   │         memory/ │                       │
+            │   │         disk/   │                       │
             │   ▼         metric) │                       │
             │ state machine ──▶ stats writer ──▶ SQLite   │
             │                     │  (single writer, WAL) │
