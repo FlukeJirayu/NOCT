@@ -365,6 +365,24 @@ paths:
                     items: { $ref: "#/components/schemas/RecentChange" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /overview:
+    get:
+      tags: [monitors]
+      operationId: getOverview
+      summary: Uptime and response time of all monitors together, last 24 h
+      description: |
+        Every number is an average per monitor first, then across monitors, so a monitor
+        that is checked often does not weigh more. Uptime counts every monitor type and
+        follows the rules of `MonitorStats`. Response time counts `http` monitors only.
+        History of a paused monitor counts; deleted monitors do not.
+      responses:
+        "200":
+          description: Overview
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Overview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   # ---------- heartbeats ----------
   /monitors/{monitorId}/heartbeats:
     parameters:
@@ -1292,6 +1310,80 @@ components:
         avgResponseMs24h: { type: [integer, "null"] }
         certExpiresAt: { type: [string, "null"], format: date-time }
         certIssuer: { type: [string, "null"] }
+
+    Overview:
+      type: object
+      required: [current, change, points, uptime30d, slowest]
+      properties:
+        current:
+          description: |
+            The last 24 h, over every monitor with data in it. The window starts on a
+            10 minute edge, so it covers up to 24 h 10 min.
+          allOf:
+            - $ref: "#/components/schemas/OverviewTotals"
+        change:
+          description: |
+            The last 24 h minus the 24 h before, each number over only the monitors that have
+            data for it in both windows, so adding a monitor does not move it.
+          allOf:
+            - $ref: "#/components/schemas/OverviewChange"
+        points:
+          type: array
+          minItems: 24
+          maxItems: 24
+          description: |
+            One per clock hour (UTC), oldest first, each over every monitor with data in that
+            hour. The last is the hour in progress, and the start of the `current` window can
+            fall in no point.
+          items: { $ref: "#/components/schemas/OverviewPoint" }
+        uptime30d:
+          type: [number, "null"]
+          description: |
+            Percent over 30 days, of every monitor with data. It reads hourly rollups from a
+            full hour, so it can differ slightly from `uptime30d` in `MonitorStats`.
+        slowest:
+          description: The `http` monitor with the highest average response time over the last 24 h; the lowest id wins a tie
+          oneOf:
+            - $ref: "#/components/schemas/OverviewSlowest"
+            - type: "null"
+
+    OverviewTotals:
+      type: object
+      required: [uptime, avgResponseMs]
+      properties:
+        uptime:
+          type: [number, "null"]
+          description: Percent, 2 decimals. null = no data
+        avgResponseMs:
+          type: [integer, "null"]
+          description: Average of `http` monitors. null = no data
+
+    OverviewChange:
+      type: object
+      required: [uptime, avgResponseMs]
+      properties:
+        uptime:
+          type: [number, "null"]
+          description: Percentage points, 2 decimals. null = no monitor has data in both windows
+        avgResponseMs:
+          type: [integer, "null"]
+          description: Milliseconds, negative = faster. null = no `http` monitor has data in both windows
+
+    OverviewPoint:
+      type: object
+      required: [time, uptime, avgResponseMs]
+      properties:
+        time: { type: string, format: date-time, description: Start of the hour }
+        uptime: { type: [number, "null"] }
+        avgResponseMs: { type: [integer, "null"] }
+
+    OverviewSlowest:
+      type: object
+      required: [id, name, avgResponseMs]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        avgResponseMs: { type: integer }
 
     StatusChange:
       type: object

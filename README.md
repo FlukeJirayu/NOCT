@@ -662,6 +662,19 @@ monitor changes. The overview and the monitor list use this same stream.
 **Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
 newest first. Filter with `since` and `status`, for example `?status=down` for outages.
 
+**Overview.** `GET /api/v1/overview` returns the uptime and average response time of all
+monitors together. Every monitor weighs the same however often it is checked, and response time
+counts `http` monitors only.
+- `current` counts every monitor with data in the last 24 hours. The window starts on a
+  10-minute edge, so it covers up to 24 h 10 min.
+- `change` is the difference from the 24 hours before, and counts only monitors with data in
+  both windows.
+- `points` has one entry per UTC clock hour. The last is the hour in progress, and the start of
+  the window can fall in no point.
+- `uptime30d` reads hourly data from a full hour, so it can differ slightly from a monitor's
+  own page.
+- `slowest` is the `http` monitor with the highest 24-hour average. The lowest id wins a tie.
+
 **Health check.** `GET /api/v1/healthz` needs no login. It answers `200` while Noct works,
 and `503` when it does not. The `detail` field of the `503` body gives the reason, and the
 log has the cause:
