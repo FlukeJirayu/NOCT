@@ -893,7 +893,11 @@ scrape_configs:
 Under a sub-path, add `metrics_path: /noct/metrics`.
 
 **Live events.** `GET /api/v1/events` is a Server-Sent Events stream of heartbeats and
-monitor changes. The overview and the monitor list use this same stream.
+monitor changes, with a `ping` event every 25 seconds so that a client can notice a dead
+connection. The web UI uses this same stream. A hidden browser tab pauses its live updates
+after 30 seconds and catches up when you show it again. With more than four Noct tabs visible
+at once, the extra ones update once a minute. "Checks are not running" in the header means that
+Noct is not recording check results; it can take a few minutes to appear.
 
 **Several monitors at once.** `POST /api/v1/monitors/bulk` takes up to 500 monitor `ids` and
 an `action`: `pause`, `resume`, `delete` or `attach`. `attach` also needs `notificationIds` and

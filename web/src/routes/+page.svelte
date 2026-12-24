@@ -87,8 +87,6 @@
 		minute: '2-digit'
 	});
 
-	$effect(() => monitors.use());
-
 	const up = $derived(monitors.items.filter((m) => m.status === 'up').length);
 	const troubled = $derived(
 		monitors.items
@@ -389,20 +387,10 @@
 {/snippet}
 
 <main class="page">
-	<PageHeader title={L.title}>
-		{#snippet meta()}
-			{#if monitors.loaded}
-				<!-- Only the connection state is announced: the time changes with every check. -->
-				<p class="flex items-center gap-1.5">
-					<span role="status" class="flex items-center gap-1.5">
-						{#if monitors.connected}
-							<span class="size-2 rounded-full bg-status-up" aria-hidden="true"></span>{L.live}
-						{:else}{@render warn(t.home.reconnecting)}{/if}
-					</span>
-					{#if lastChecked}<span>· {L.lastChecked(seconds.format(lastChecked))}</span>{/if}
-				</p>
-			{/if}
-		{/snippet}
+	<PageHeader
+		title={L.title}
+		subtitle={lastChecked ? L.lastChecked(seconds.format(lastChecked)) : undefined}
+	>
 		<Button href={resolve('/monitors/new')}><Plus />{t.monitor.add}</Button>
 	</PageHeader>
 
@@ -451,9 +439,9 @@
 			{:else if !monitors.loaded}
 				<h2 id="attention" class="px-4 py-4 font-semibold sm:px-4.5">{L.attention}</h2>
 				<p class="px-4 pb-4 text-sm text-muted-foreground sm:px-4.5">{t.home.loading}</p>
-			{:else if problems === 0 && !monitors.connected}
+			{:else if problems === 0 && monitors.old}
 				<h2 id="attention" class="sr-only">{L.attention}</h2>
-				<p class="px-4 py-4 sm:px-4.5">{@render warn(t.home.stale)}</p>
+				<p class="flex px-4 py-4 text-sm sm:px-4.5">{@render warn(t.home.stale)}</p>
 			{:else if problems === 0}
 				<h2 id="attention" class="sr-only">{L.attention}</h2>
 				<p class="flex items-center gap-2 px-4 py-4 text-sm sm:px-4.5">

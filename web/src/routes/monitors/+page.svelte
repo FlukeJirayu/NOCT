@@ -46,8 +46,6 @@
 	let deleteOpen = $state(false);
 	const wide = new MediaQuery('min-width: 64rem'); // Tailwind's lg: a table, not cards
 
-	$effect(() => monitors.use());
-
 	// The filters and the sort order. They are also in the URL, so Back and a reload keep them.
 	let view = $state.raw(viewFromUrl(page.url.searchParams));
 	const { q, status, type, tag, notAlerting, sort } = $derived(view);
@@ -230,9 +228,6 @@
 				)
 			: undefined}
 	>
-		{#if monitors.loaded && !monitors.connected}
-			<p role="status" class="text-sm text-muted-foreground">{t.home.reconnecting}</p>
-		{/if}
 		<Button href={resolve('/monitors/new')}><Plus />{t.monitor.add}</Button>
 	</PageHeader>
 

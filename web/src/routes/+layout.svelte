@@ -10,12 +10,20 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import LanguageToggle from '#lib/components/language-toggle.svelte';
+	import LiveStatus from '#lib/components/live-status.svelte';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
+	import { monitors } from '#lib/monitors.svelte.js';
 	import { t } from '#lib/strings.js';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
 	let menuOpen = $state(false);
+
+	// One live list for every page. A boolean: data.user is a new object on every navigation.
+	const signedIn = $derived(!!data.user);
+	$effect(() => {
+		if (signedIn) return monitors.use();
+	});
 
 	async function logout() {
 		menuOpen = false;
@@ -31,6 +39,8 @@
 </svelte:head>
 
 {#if data.user}
+	<!-- Here and not in the chip, so that moving to another page does not lose it. -->
+	<p class="sr-only" aria-live="polite">{monitors.text}</p>
 	<div class="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
 		<aside class="sticky top-0 hidden h-dvh border-r border-sidebar-border lg:block">
 			<AppNav username={data.user.username} onlogout={logout} />
@@ -46,6 +56,7 @@
 				<Menu />
 			</Button>
 			<a href={resolve('/')} class="rounded-sm" aria-label={t.appName}><AppLogo /></a>
+			<div class="ml-auto"><LiveStatus /></div>
 		</header>
 		<div class="min-w-0">{@render children()}</div>
 	</div>

@@ -21,6 +21,23 @@ const th = {
 		watch: 'เฝ้าดู',
 		system: 'ระบบ'
 	},
+	// The state of all monitors, in the header of every page.
+	live: {
+		label: 'สถานะรวม',
+		up: 'monitor ปกติทั้งหมด',
+		down: (n: number) => `ล่ม ${n}`,
+		warning: (n: number) => `เตือน ${n}`,
+		none: 'ยังไม่มี monitor',
+		idle: 'ไม่มีตัวที่กำลังเช็ก',
+		connecting: 'กำลังเชื่อมต่อ…',
+		reconnecting: 'กำลังเชื่อมต่อใหม่…',
+		disconnected: 'ขาดการเชื่อมต่อ',
+		paused: 'พักอัปเดตสด',
+		pausedHint: 'แท็บนี้อัปเดตทุก 1 นาที ถ้าอยากได้แบบสด ให้เปิด Noct น้อยแท็บลง',
+		unhealthy: 'ระบบเช็กไม่ทำงาน',
+		lastKnown: (what: string) => `ข้อมูลล่าสุดที่มี: ${what}`,
+		updated: (at: string) => `อัปเดตล่าสุด ${at}`
+	},
 	loggedInAs: (name: string) => `เข้าสู่ระบบในชื่อ ${name}`,
 	setup: {
 		title: 'สร้างบัญชีผู้ดูแล',
@@ -38,13 +55,11 @@ const th = {
 		empty: 'ยังไม่มี monitor',
 		title: 'Monitor ทั้งหมด',
 		loading: 'กำลังโหลด…',
-		reconnecting: 'ขาดการเชื่อมต่อแบบ realtime กำลังเชื่อมต่อใหม่…',
-		stale: 'กำลังเชื่อมต่อใหม่ ข้อมูลที่เห็นอาจไม่ล่าสุด',
+		stale: 'ข้อมูลที่เห็นอาจไม่ล่าสุด',
 		loadFailed: 'โหลดรายการ monitor ไม่สำเร็จ'
 	},
 	overview: {
 		title: 'ภาพรวม',
-		live: 'อัปเดตสด',
 		lastChecked: (at: string) => `เช็คล่าสุด ${at}`,
 		monitors: 'Monitor',
 		delta: {
@@ -793,6 +808,22 @@ const en: typeof th = {
 		watch: 'Watch',
 		system: 'System'
 	},
+	live: {
+		label: 'Overall status',
+		up: 'All monitors up',
+		down: (n: number) => `${n} down`,
+		warning: (n: number) => `${n} warning`,
+		none: 'No monitors yet',
+		idle: 'Nothing is being checked',
+		connecting: 'Connecting…',
+		reconnecting: 'Reconnecting…',
+		disconnected: 'Disconnected',
+		paused: 'Live updates paused',
+		pausedHint: 'This tab updates once a minute. For live updates, open Noct in fewer tabs',
+		unhealthy: 'Checks are not running',
+		lastKnown: (what: string) => `last known: ${what}`,
+		updated: (at: string) => `last update ${at}`
+	},
 	loggedInAs: (name: string) => `Logged in as ${name}`,
 	setup: {
 		title: 'Create the admin account',
@@ -810,13 +841,11 @@ const en: typeof th = {
 		empty: 'No monitors yet',
 		title: 'All monitors',
 		loading: 'Loading…',
-		reconnecting: 'Live updates lost. Reconnecting…',
-		stale: 'Reconnecting. What you see may be out of date.',
+		stale: 'This may be out of date',
 		loadFailed: 'Could not load the monitors'
 	},
 	overview: {
 		title: 'Overview',
-		live: 'Live',
 		lastChecked: (at: string) => `Last check ${at}`,
 		monitors: 'Monitors',
 		delta: {

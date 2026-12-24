@@ -9,8 +9,9 @@
 	type Props = {
 		status: components['schemas']['MonitorStatus'] | 'warning' | 'resolved' | 'ended';
 		text?: string;
+		icon?: typeof statusLook.up.icon; // in place of the status's own
 	};
-	let { status, text }: Props = $props();
+	let { status, text, icon }: Props = $props();
 
 	const words = {
 		...t.status,
@@ -18,7 +19,7 @@
 		resolved: t.incidents.recovered,
 		ended: t.incidents.states.resolved
 	};
-	const Icon = $derived(statusLook[status].icon);
+	const Icon = $derived(icon ?? statusLook[status].icon);
 </script>
 
 <span
