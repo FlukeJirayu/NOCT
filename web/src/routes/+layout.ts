@@ -15,7 +15,11 @@ export const prerender = false;
 let last: { user: components['schemas']['User'] } | null = null;
 const unavailable = () => last ?? error(503, 'server unavailable');
 
-export const load: LayoutLoad = async ({ url }) => {
+export const load: LayoutLoad = async ({ route, untrack, url: tracked }) => {
+	// Runs again when the page changes, not when only its query does: the monitor list keeps its
+	// filters there.
+	void route.id;
+	const url = untrack(() => new URL(tracked));
 	const setup = resolve('/setup');
 	const login = resolve('/login');
 
