@@ -207,11 +207,6 @@ const th = {
 			freeVram: 'VRAM ว่างต่ำกว่า 1 GiB',
 			utilisation: 'ใช้ GPU เกิน 95%'
 		},
-		presetNames: {
-			temperature: 'อุณหภูมิ GPU',
-			freeVram: 'VRAM ว่างของ GPU',
-			utilisation: 'การใช้งาน GPU'
-		},
 		fields: {
 			name: 'ชื่อ',
 			type: 'ประเภท',
@@ -764,11 +759,6 @@ const en: typeof th = {
 			temperature: 'Temperature above 85 °C',
 			freeVram: 'Free VRAM below 1 GiB',
 			utilisation: 'Utilisation above 95%'
-		},
-		presetNames: {
-			temperature: 'GPU temperature',
-			freeVram: 'GPU free VRAM',
-			utilisation: 'GPU utilisation'
 		},
 		fields: {
 			name: 'Name',

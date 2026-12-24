@@ -50,15 +50,18 @@ void test('formField maps metric errors to their inputs', () => {
 	assert.equal(formField('metric'), 'form');
 });
 
-const names = { temperature: 'GPU heat', freeVram: 'GPU VRAM', utilisation: 'GPU load' };
-
 void test('each preset fills the metric fields and nothing else', () => {
-	const f = { ...emptyForm(), type: 'metric' as const, labels: 'gpu=0', retries: 4 };
+	const f = {
+		...emptyForm(),
+		type: 'metric' as const,
+		name: 'my gpu',
+		labels: 'gpu=0',
+		retries: 4
+	};
 	const got = metricPresets.map((p) => {
-		const filled = applyPreset(f, p.id, names);
-		const { url, metric, op, threshold, aggregate, name } = filled;
-		assert.deepEqual(filled, { ...f, url, metric, op, threshold, aggregate, name });
-		assert.equal(name, names[p.kind]);
+		const filled = applyPreset(f, p.id);
+		const { url, metric, op, threshold, aggregate } = filled;
+		assert.deepEqual(filled, { ...f, url, metric, op, threshold, aggregate });
 		return [url, metric, op, threshold, aggregate].join(' ');
 	});
 	const nvidia = 'http://nvidia-gpu-exporter:9835/metrics';
@@ -77,20 +80,18 @@ void test('each preset fills the metric fields and nothing else', () => {
 	assert.equal(new Set(metricPresets.map((p) => p.id)).size, metricPresets.length);
 });
 
-void test('a preset keeps a typed URL and name, and replaces those of another preset', () => {
-	const first = applyPreset(emptyForm(), 'nvidia-temperature', names);
-	const second = applyPreset(first, 'dcgm-free-vram', names);
+void test('a preset keeps a typed URL and replaces that of another preset', () => {
+	const first = applyPreset(emptyForm(), 'nvidia-temperature');
+	const second = applyPreset(first, 'dcgm-free-vram');
 	assert.equal(second.url, 'http://dcgm-exporter:9400/metrics');
-	assert.equal(second.name, 'GPU VRAM');
 
-	const typed = { ...first, url: 'http://gpu:1234/metrics', name: 'my gpu' };
-	const kept = applyPreset(typed, 'dcgm-free-vram', names);
+	const typed = { ...first, url: 'http://gpu:1234/metrics' };
+	const kept = applyPreset(typed, 'dcgm-free-vram');
 	assert.equal(kept.url, typed.url);
-	assert.equal(kept.name, typed.name);
 	assert.equal(kept.metric, 'DCGM_FI_DEV_FB_FREE_BYTES');
 });
 
 void test('no preset leaves the form as it is', () => {
 	const f = emptyForm();
-	assert.equal(applyPreset(f, '', names), f);
+	assert.equal(applyPreset(f, ''), f);
 });

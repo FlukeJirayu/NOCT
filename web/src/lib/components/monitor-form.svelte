@@ -252,7 +252,7 @@
 								class="max-w-full"
 								aria-describedby="preset-hint"
 								onchange={(e: Event & { currentTarget: HTMLSelectElement }) =>
-									(f = applyPreset(f, e.currentTarget.value, t.monitor.presetNames))}
+									(f = applyPreset(f, e.currentTarget.value))}
 							>
 								<NativeSelect.Option value="">{L.presetNone}</NativeSelect.Option>
 								{#each exporters as exporter (exporter)}

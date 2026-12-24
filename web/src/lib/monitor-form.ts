@@ -100,28 +100,21 @@ export const metricPresets = [
 	{ id: 'dcgm-old-free-vram', exporter: 'dcgm-exporter ≤ 4.8', kind: 'freeVram', url: dcgm, metric: 'DCGM_FI_DEV_FB_FREE', op: 'lt', threshold: 1024, aggregate: 'min' },
 	{ id: 'dcgm-old-utilisation', exporter: 'dcgm-exporter ≤ 4.8', kind: 'utilisation', url: dcgm, metric: 'DCGM_FI_DEV_GPU_UTIL', op: 'gt', threshold: 95, aggregate: 'max' }
 ] as const;
-type PresetKind = (typeof metricPresets)[number]['kind'];
 
-// Fills the form from a preset. The URL and the name change only while they are untouched
-// or came from another preset. `names` holds the monitor name for each kind.
-export function applyPreset(
-	f: FormState,
-	id: string,
-	names: Record<PresetKind, string>
-): FormState {
+// Fills the metric fields from a preset. The URL changes only while it is untouched or came
+// from another preset.
+export function applyPreset(f: FormState, id: string): FormState {
 	const p = metricPresets.find((x) => x.id === id);
 	if (!p) return f;
 	const { metric, op, threshold, aggregate } = p;
 	const url = f.url.trim();
-	const name = f.name.trim();
 	return {
 		...f,
 		metric,
 		op,
 		threshold,
 		aggregate,
-		url: ['', 'https://', nvidia, dcgm].includes(url) ? p.url : f.url,
-		name: !name || Object.values(names).includes(name) ? names[p.kind] : f.name
+		url: ['', 'https://', nvidia, dcgm].includes(url) ? p.url : f.url
 	};
 }
 
