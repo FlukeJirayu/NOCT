@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Event is what a job carries: a snapshot taken when the alert fired, so later edits or
@@ -17,6 +18,7 @@ type Event struct {
 	Message         string    `json:"message"`
 	Time            time.Time `json:"time"`
 	DowntimeSeconds *int64    `json:"downtimeSeconds"`
+	URL             string    `json:"url,omitempty"` // page to open; set by Worker.Send
 }
 
 type Monitor struct {
@@ -24,6 +26,32 @@ type Monitor struct {
 	Name   string `json:"name"`
 	Type   string `json:"type"`
 	Target string `json:"target"`
+}
+
+// pageURL is the page an alert is about, or "" when Noct does not know its own address.
+// A test is about no monitor, so it opens the page it was sent from.
+func pageURL(base string, e Event) string {
+	switch {
+	case base == "":
+		return ""
+	case e.Event == "test":
+		return base + "/notifications"
+	default:
+		return fmt.Sprintf("%s/monitors/%d", base, e.Monitor.ID)
+	}
+}
+
+// withLink puts link on its own line after text. Only text is cut to fit limit characters:
+// a cut link would open the wrong page.
+func withLink(text, link string, limit int) string {
+	if link != "" {
+		link = "\n" + link
+	}
+	limit -= utf8.RuneCountInString(link)
+	if utf8.RuneCountInString(text) > limit {
+		text = string([]rune(text)[:limit-1]) + "…"
+	}
+	return text + link
 }
 
 // Text renders the chat message in the server's time zone.
