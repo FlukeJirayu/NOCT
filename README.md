@@ -616,7 +616,9 @@ With `DOCKER_HOST` set, Noct adds:
   uptime, slowest monitor and outages, each with its change from the same length of time before.
   Everything else on the page shows the present. A monitor that is newer than the range counts
   only for the time it has existed: one that was added 3 days ago shows its uptime over 3 days.
-  There is no change to show when there is no data to compare with.
+  The cards then say from when there is data. The changes count only monitors that were already
+  checked at the start of the length of time before, so with **30 days** the first ones appear
+  after 60 days. A dashed end of a line is a period that is not full, such as today.
 - **Live log viewer.** The server streams the log over SSE. The viewer has a line
   filter and a level filter (all, warnings and errors, errors only), colours lines by log
   level and keeps up to 5000 lines. It opens on the live tail; **Time** loads the last 15
@@ -954,17 +956,22 @@ channel, and null that the incident is from before Noct recorded this.
 **Overview.** `GET /api/v1/overview?range=24h` returns the uptime, average response time and
 outages of all monitors together. `range` is `24h` (the default), `7d` or `30d`. Every monitor
 weighs the same however often it is checked, and response time counts `http` monitors only.
-- `current` counts every monitor with data in the range, each over the time it has data in.
+- `current` counts every monitor with data in the range, each over the time it has data in, which
+  starts at `dataFrom` for the oldest.
   `24h` reads 10-minute data and the others hourly data, and the window starts on an edge of
   those, so it covers up to 10 minutes or an hour more than the range.
 - `previous` is the window of the same length before that. `change` is the difference, and counts
-  only monitors with data in both windows, so it can differ from `current` minus `previous`.
+  only monitors with data in both windows that reaches back to the first `bucketSeconds` of
+  `previous`, so it can differ from `current` minus `previous`. It is null for a monitor that is
+  younger than that: 48 hours for `24h`, 60 days for `30d`.
 - `points` has one entry per `bucketSeconds`, aligned to UTC: an hour for `24h`, 6 hours for `7d`
   and a day for `30d`. The last is the one in progress. For `7d` and `30d` the first counts only
-  its part inside the window. For `24h` the start of the window can fall in no point.
+  its part inside the window. `partial` marks both. For `24h` the start of the window can fall in
+  no point. `current` weighs every monitor the same over the whole range, and a point only those
+  with data in it, so `current` can be higher or lower than every point.
 - `outages` counts the incidents that were going on at some time in the range, also those that
-  started before it. `longestSeconds` counts only the time inside the range. `previousCount` is
-  null when Noct has no data from the start of the window before.
+  started before it. `longestSeconds` counts only the time inside the range. `comparable` has the
+  count in the range and in the window before, over the monitors that `change` counts.
 - `uptime30d` is over 30 days whatever the range. It reads hourly data from a full hour, so it can
   differ slightly from a monitor's own page.
 - `slowest` is the `http` monitor with the highest average in the range. The lowest id wins a tie.

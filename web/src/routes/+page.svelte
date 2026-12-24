@@ -43,7 +43,14 @@
 	import { shortTime } from '#lib/short-time.js';
 	import type { Cell } from '#lib/status-grid.js';
 	import { statusLook } from '#lib/status-look.js';
-	import { ramTrend, responseScale, sparkRange, uptimeScale, verdict } from '#lib/trend.js';
+	import {
+		ramTrend,
+		responseScale,
+		sparkRange,
+		splitPartial,
+		uptimeScale,
+		verdict
+	} from '#lib/trend.js';
 	import { locale, t } from '#lib/strings.js';
 
 	type Change = components['schemas']['RecentChange'];
@@ -147,6 +154,12 @@
 		void range;
 		untrack(() => void loadOverview());
 	});
+	// Take a value that is not a choice, or is the default, out of the address.
+	$effect(() => {
+		const given = page.url.searchParams.getAll('range');
+		if (page.route.id === '/' && given.length && (range === '24h' || given.length > 1))
+			setRange(range);
+	});
 
 	function refresh() {
 		void loadChanges();
@@ -218,9 +231,15 @@
 	);
 	const overviewMessage = $derived(!overview && overviewFailed ? t.detail.loadFailed : undefined);
 	const response = $derived(overview?.points.map((p) => p.avgResponseMs) ?? []);
-	const responseRange = $derived(sparkRange(response));
 	const uptime = $derived(overview?.points.map((p) => p.uptime) ?? []);
-	const uptimeRange = $derived(sparkRange(uptime));
+	const partial = $derived(overview?.points.map((p) => p.partial) ?? []);
+	// Under a number that covers less than the range: when Noct has no data from the first point.
+	const sinceText = $derived.by(() => {
+		const from = Date.parse(overview?.dataFrom ?? '');
+		return overview && from >= Date.parse(overview.points[1].time)
+			? (text: string) => M.since(text, dayClock.format(from))
+			: (text: string) => text;
+	});
 	const responseDelta = $derived.by(() => {
 		const n = overview?.change.avgResponseMs ?? null;
 		if (n === null) return null;
@@ -257,13 +276,13 @@
 	const O = L.outages;
 	const outages = $derived(overview?.outages);
 	const outageDelta = $derived.by(() => {
-		if (!outages || outages.previousCount === null) return null;
-		const n = outages.count - outages.previousCount;
+		if (!outages?.comparable) return null;
+		const n = outages.comparable.count - outages.comparable.previousCount;
 		return {
 			n,
-			text: L.delta.count(n),
+			text: n ? L.delta.count(n) : L.delta.none,
 			basis: L.delta.basis(span),
-			label: L.delta.vsBefore(span)
+			label: L.delta.sameMonitors(span)
 		};
 	});
 	const outageBars = $derived.by(() => {
@@ -272,12 +291,14 @@
 		const busiest = Math.max(4, ...points.map((p) => p.outages)); // one alone is a short bar
 		return points.map((p) => {
 			const from = Date.parse(p.time);
-			const when = dayClock.formatRange(from, from + bucketSeconds * 1000);
+			const time = dayClock.formatRange(from, from + bucketSeconds * 1000);
+			const when = !p.partial ? time : p === points[0] ? O.cut(time) : O.soFar(time);
 			const empty = p.uptime === null && !p.outages; // no checks, so no news is not good news
 			return {
 				title: empty ? O.barNoData(when) : O.bar(when, p.outages),
 				height: p.outages ? Math.max(20, pct(p.outages, busiest)) : 0,
-				empty
+				empty,
+				partial: p.partial
 			};
 		});
 	});
@@ -657,14 +678,21 @@
 	{#snippet line(
 		values: (number | null)[],
 		what: string,
-		scale: { min: number; max: number },
-		min: string,
-		max: string
+		scaleOf: (range: { min: number; max: number }) => { min: number; max: number },
+		text: (n: number) => string
 	)}
-		<Sparkline {values} {scale} label={M.line(what, per, min, max)} />
-		<p class="mt-1 text-xs text-muted-foreground tabular-nums" aria-hidden="true">
-			{M.range(min, max)}
-		</p>
+		{const all = $derived(sparkRange(values))}
+		{const full = $derived(sparkRange(splitPartial(values, partial).full))}
+		{#if all}
+			<div title={M.partial}>
+				<Sparkline {values} {partial} scale={scaleOf(all)} label={M.line(what, per)} />
+				{#if full}
+					<p class="mt-1 text-xs text-muted-foreground tabular-nums">
+						{M.range(per, text(full.min), text(full.max))}
+					</p>
+				{/if}
+			</div>
+		{/if}
 	{/snippet}
 	<section aria-labelledby="range" aria-busy={switching}>
 		<h2 id="range" class="mb-3 text-sm font-semibold text-muted-foreground">
@@ -672,7 +700,7 @@
 		</h2>
 		<!-- The delay keeps a quick answer from flashing. -->
 		<div
-			class="grid grid-cols-1 gap-3 transition-opacity sm:grid-cols-2 2xl:grid-cols-4 {switching
+			class="grid grid-cols-1 gap-3 transition-opacity md:grid-cols-2 min-[110rem]:grid-cols-4 {switching
 				? 'opacity-50 delay-150'
 				: ''}"
 		>
@@ -680,36 +708,24 @@
 				title={M.titled(M.response, span)}
 				value={overview?.current.avgResponseMs ?? '–'}
 				unit={overview?.current.avgResponseMs == null ? undefined : 'ms'}
-				sub={overview?.current.avgResponseMs == null ? noResponse : M.httpOnly}
+				sub={overview?.current.avgResponseMs == null ? noResponse : sinceText(M.httpAverage)}
 				delta={responseDelta}
 				loading={overviewLoading}
 				message={overviewMessage}
 			>
-				{#if responseRange}{@render line(
-						response,
-						M.response,
-						responseScale(responseRange),
-						t.monitor.ms(responseRange.min),
-						t.monitor.ms(responseRange.max)
-					)}{/if}
+				{@render line(response, M.response, responseScale, t.monitor.ms)}
 			</MetricCard>
 
 			<MetricCard
 				title={M.titled(M.uptime, span)}
 				value={overview?.current.uptime ?? '–'}
 				unit={overview?.current.uptime == null ? undefined : '%'}
-				sub={overview?.current.uptime == null ? noUptime : M.allTypes}
+				sub={overview?.current.uptime == null ? noUptime : sinceText(M.allAverage)}
 				delta={uptimeDelta}
 				loading={overviewLoading}
 				message={overviewMessage}
 			>
-				{#if uptimeRange}{@render line(
-						uptime,
-						M.uptime,
-						uptimeScale(uptimeRange),
-						`${uptimeRange.min}%`,
-						`${uptimeRange.max}%`
-					)}{/if}
+				{@render line(uptime, M.uptime, uptimeScale, (n) => `${n}%`)}
 			</MetricCard>
 
 			<MetricCard
@@ -730,7 +746,7 @@
 				sub={noMonitors
 					? t.home.empty
 					: outages?.longestSeconds == null
-						? O.none
+						? sinceText(O.none)
 						: O.sub(outages.monitors, t.incidents.duration(durationParts(outages.longestSeconds)))}
 				delta={outageDelta}
 				loading={overviewLoading}
@@ -741,7 +757,9 @@
 						<div class="flex h-full flex-1 items-end" title={bar.title}>
 							{#if !bar.empty}
 								<div
-									class="w-full {bar.height ? 'rounded-t-xs bg-status-down' : 'h-0.5 bg-muted'}"
+									class="w-full {bar.height
+										? 'rounded-t-xs bg-status-down'
+										: 'h-0.5 bg-muted'} {bar.partial ? 'opacity-60' : ''}"
 									style={bar.height ? `height: ${bar.height}%` : ''}
 								></div>
 							{/if}

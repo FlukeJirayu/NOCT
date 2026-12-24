@@ -1555,12 +1555,18 @@ components:
 
     Overview:
       type: object
-      required: [range, bucketSeconds, current, previous, change, points, uptime30d, slowest, outages]
+      required: [range, bucketSeconds, dataFrom, current, previous, change, points, uptime30d, slowest, outages]
       properties:
         range: { $ref: "#/components/schemas/OverviewRange" }
         bucketSeconds:
           type: integer
           description: Length of one point in `points`
+        dataFrom:
+          type: [string, "null"]
+          format: date-time
+          description: |
+            Start of the oldest data in `current`. Later than the start of the range when Noct is
+            newer than that. null = no data
         current:
           description: The range up to now, over every monitor with data in it
           allOf:
@@ -1568,13 +1574,16 @@ components:
         previous:
           description: |
             The window of the same length before `current`, over every monitor with data in it.
-            Use `change` to compare: the monitors in the two windows can differ.
+            Use `change` to compare: the monitors in the two windows can differ, and one can have
+            data in only a part of this one.
           allOf:
             - $ref: "#/components/schemas/OverviewTotals"
         change:
           description: |
-            `current` minus `previous`, each number over only the monitors that have data for
-            it in both windows, so adding a monitor does not move it.
+            The change from `previous` to `current`, each number over only the monitors that have
+            it in both windows and have data from the first `bucketSeconds` of `previous`. A
+            monitor that is younger than both windows together is left out, so neither adding
+            one nor comparing with a window it was hardly in moves the change.
           allOf:
             - $ref: "#/components/schemas/OverviewChange"
         points:
@@ -1585,7 +1594,8 @@ components:
             One per `bucketSeconds`, aligned to UTC, oldest first, each over every monitor with
             data in it. The last is the one in progress. With `7d` and `30d` the first counts only
             its part inside the window. With `24h` the start of the window, less than an hour, can
-            fall in no point.
+            fall in no point. `current` weighs every monitor the same over the whole range, and a
+            point only those with data in it, so `current` can be outside the points' range.
           items: { $ref: "#/components/schemas/OverviewPoint" }
         uptime30d:
           type: [number, "null"]
@@ -1604,7 +1614,7 @@ components:
       description: |
         Incidents that were going on at some time in the range, the same ones that `GET /incidents`
         lists with `from` set to that long ago. One that started before the range counts once.
-      required: [count, monitors, longestSeconds, ongoing, previousCount]
+      required: [count, monitors, longestSeconds, ongoing, comparable]
       properties:
         count: { type: integer }
         monitors: { type: integer, description: How many monitors they belong to }
@@ -1613,12 +1623,20 @@ components:
           format: int64
           description: The longest one, counting only its time inside the range. null = no outages
         ongoing: { type: integer, description: How many have not ended }
-        previousCount:
-          type: [integer, "null"]
+        comparable:
           description: |
-            The same count for the window before. An outage that spans the edge is in both. null
-            when no monitor has data from the first `bucketSeconds` of that window: Noct did not
-            watch all of it, so the counts cannot be compared.
+            The counts to compare with the window before, over only the monitors that count in
+            `change.uptime`. An outage that spans the edge is in both. null = no such monitor
+          oneOf:
+            - $ref: "#/components/schemas/OverviewOutageChange"
+            - type: "null"
+
+    OverviewOutageChange:
+      type: object
+      required: [count, previousCount]
+      properties:
+        count: { type: integer, description: Outages in the range }
+        previousCount: { type: integer, description: Outages in the window before }
 
     OverviewTotals:
       type: object
@@ -1644,9 +1662,12 @@ components:
 
     OverviewPoint:
       type: object
-      required: [time, uptime, avgResponseMs, outages]
+      required: [time, partial, uptime, avgResponseMs, outages]
       properties:
         time: { type: string, format: date-time, description: Start of the bucket }
+        partial:
+          type: boolean
+          description: Covers less than `bucketSeconds`, because it is in progress or starts before the range
         uptime: { type: [number, "null"], description: null = no data }
         avgResponseMs: { type: [integer, "null"], description: null = no data }
         outages: { type: integer, description: Outages going on at some time in the bucket. One that lasts is in several }

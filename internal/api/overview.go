@@ -70,17 +70,25 @@ type monitorTotals struct {
 	id            int64
 	name          string
 	current, prev totals
+	watched       bool // has data from the start of the previous window
+}
+
+// comparable tells whether the two windows of a monitor may be compared.
+func (m monitorTotals) comparable() bool {
+	_, current := m.current.uptime()
+	_, previous := m.prev.uptime()
+	return m.watched && current && previous
 }
 
 // average returns the mean of every monitor with a value in each window, and the mean change of
-// those with one in both, so that adding a monitor does not move the change.
+// the comparable ones, so that a new monitor does not move the change.
 func average(ms []monitorTotals, value func(totals) (float64, bool)) (current, previous, change mean) {
 	for _, m := range ms {
 		c, okC := value(m.current)
 		p, okP := value(m.prev)
 		current.add(c, okC)
 		previous.add(p, okP)
-		change.add(c-p, okC && okP)
+		change.add(c-p, okC && okP && m.comparable())
 	}
 	return current, previous, change
 }
@@ -126,9 +134,9 @@ func overviewTotals(ctx context.Context, r *store.Queries, bucket time.Duration,
 
 func overview(ctx context.Context, r *store.Queries, rng OverviewRange, now time.Time) (Overview, error) {
 	w := overviewRanges[rng]
-	since := floorMs(now.Add(-2*w.length), w.bucket)
+	since, split := floorMs(now.Add(-2*w.length), w.bucket), floorMs(now.Add(-w.length), w.bucket)
 	rows, err := overviewTotals(ctx, r, w.bucket, store.OverviewTotals10mParams{
-		Step: w.step.Milliseconds(), Split: floorMs(now.Add(-w.length), w.bucket), Since: since,
+		Step: w.step.Milliseconds(), Split: split, Since: since,
 	})
 	if err != nil {
 		return Overview{}, err
@@ -145,19 +153,19 @@ func overview(ctx context.Context, r *store.Queries, rng OverviewRange, now time
 	step := w.step.Milliseconds()
 	first := floorMs(now, w.step) - int64(w.points-1)*step
 	uptime, response := make([]mean, w.points), make([]mean, w.points)
-	watched := false // from the start of the window before
+	dataFrom := int64(math.MaxInt64)
 	var ms []monitorTotals
 	for _, row := range rows { // ordered by monitor
 		if len(ms) == 0 || ms[len(ms)-1].id != row.ID {
-			ms = append(ms, monitorTotals{id: row.ID, name: row.Name})
+			ms = append(ms, monitorTotals{id: row.ID, name: row.Name, watched: row.FirstBucket < since+step})
 		}
 		m := &ms[len(ms)-1]
-		watched = watched || row.FirstBucket < since+step
 		if row.IsCurrent == 0 {
 			m.prev.add(row)
 			continue
 		}
 		m.current.add(row)
+		dataFrom = min(dataFrom, row.FirstBucket)
 		// The window can start before the first point, and a clock set back leaves later rows.
 		if i := (row.Point - first) / step; row.Point >= first && i < int64(w.points) {
 			var t totals
@@ -169,14 +177,25 @@ func overview(ctx context.Context, r *store.Queries, rng OverviewRange, now time
 
 	out := Overview{Range: rng, BucketSeconds: int(w.step.Seconds()), Points: make([]OverviewPoint, w.points)}
 	for i := range out.Points {
-		out.Points[i] = OverviewPoint{Time: time.UnixMilli(first + int64(i)*step).UTC(), Uptime: uptime[i].pct(), AvgResponseMs: response[i].ms()}
+		start := first + int64(i)*step
+		out.Points[i] = OverviewPoint{Time: time.UnixMilli(start).UTC(), Partial: start < split || start+step > now.UnixMilli(), Uptime: uptime[i].pct(), AvgResponseMs: response[i].ms()}
 	}
 	up, upPrev, upChange := average(ms, totals.uptime)
 	resp, respPrev, respChange := average(ms, totals.response)
 	out.Current = OverviewTotals{Uptime: up.pct(), AvgResponseMs: resp.ms()}
 	out.Previous = OverviewTotals{Uptime: upPrev.pct(), AvgResponseMs: respPrev.ms()}
 	out.Change = OverviewChange{Uptime: upChange.change(), AvgResponseMs: respChange.ms()}
-	out.addOutages(incidents, now, w.length, watched)
+	if dataFrom != math.MaxInt64 {
+		t := time.UnixMilli(dataFrom).UTC()
+		out.DataFrom = &t
+	}
+	comparable := map[int64]bool{}
+	for _, m := range ms {
+		if m.comparable() {
+			comparable[m.id] = true
+		}
+	}
+	out.addOutages(incidents, now, w.length, comparable)
 
 	var up30 mean
 	for _, t := range month {
@@ -194,19 +213,18 @@ func overview(ctx context.Context, r *store.Queries, rng OverviewRange, now time
 	return out, nil
 }
 
-// addOutages counts the incidents that were going on in the window, in each point and in the
-// window before. incidents holds every one since that window began; watched tells whether the
-// count for it can be trusted.
-func (o *Overview) addOutages(incidents []store.OverviewIncidentsRow, now time.Time, length time.Duration, watched bool) {
+// addOutages counts the incidents that were going on in the window and in each point, and those of
+// the comparable monitors also in the window before. incidents holds every one since that began.
+func (o *Overview) addOutages(incidents []store.OverviewIncidentsRow, now time.Time, length time.Duration, comparable map[int64]bool) {
 	from, to := now.Add(-length).UnixMilli(), now.UnixMilli()
 	step := int64(o.BucketSeconds) * 1000
 	first := o.Points[0].Time.UnixMilli()
 	monitors := map[int64]bool{}
-	previous := 0
+	var pair OverviewOutageChange
 	var longest int64
 	for _, i := range incidents {
-		if i.StartedAt < from {
-			previous++
+		if i.StartedAt < from && comparable[i.MonitorID] {
+			pair.PreviousCount++
 		}
 		end := to
 		if i.EndedAt != nil {
@@ -216,6 +234,9 @@ func (o *Overview) addOutages(incidents []store.OverviewIncidentsRow, now time.T
 			continue
 		}
 		o.Outages.Count++
+		if comparable[i.MonitorID] {
+			pair.Count++
+		}
 		if i.EndedAt == nil {
 			o.Outages.Ongoing++
 		}
@@ -235,7 +256,7 @@ func (o *Overview) addOutages(incidents []store.OverviewIncidentsRow, now time.T
 		longest /= 1000
 		o.Outages.LongestSeconds = &longest
 	}
-	if watched {
-		o.Outages.PreviousCount = &previous
+	if len(comparable) > 0 {
+		o.Outages.Comparable = &pair
 	}
 }

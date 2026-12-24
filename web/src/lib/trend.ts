@@ -35,6 +35,15 @@ export function sparkRange(values: (number | null)[]) {
 
 type Range = { min: number; max: number };
 
+// The line through the full points, and the pieces that lead to a partial one: a point of a few
+// minutes says less than one of a day, so it is drawn differently.
+export function splitPartial(values: (number | null)[], partial: boolean[]) {
+	return {
+		full: values.map((v, i) => (partial[i] ? null : v)),
+		rest: values.map((v, i) => (partial[i - 1] || partial[i] || partial[i + 1] ? v : null))
+	};
+}
+
 // The scale of an uptime line: 100 at the top and at least 5 points tall, so that a dip to
 // 99.99 looks as small as it is.
 export function uptimeScale(range: Range): Range {

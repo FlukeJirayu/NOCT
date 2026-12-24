@@ -80,19 +80,21 @@ const th = {
 			response: 'Response เฉลี่ย',
 			slowest: 'Monitor ที่ช้าสุด',
 			httpOnly: 'เฉพาะ monitor แบบ HTTP',
-			allTypes: 'monitor ทุกชนิด',
 			failed: 'โหลดตัวเลขไม่สำเร็จ',
 			stale: 'อัปเดตไม่สำเร็จ กำลังแสดงตัวเลขล่าสุดที่มี',
 			otherRange: (span: string) => `โหลดไม่สำเร็จ ยังแสดงตัวเลขของช่วง ${span}`,
-			range: (min: string, max: string) => `ต่ำสุด ${min} · สูงสุด ${max}`,
+			httpAverage: 'monitor แบบ HTTP เฉลี่ยรายตัว',
+			allAverage: 'monitor ทุกชนิด เฉลี่ยรายตัว',
+			since: (text: string, date: string) => `${text} · มีข้อมูลตั้งแต่ ${date}`,
+			range: (per: string, min: string, max: string) => `${per}: ต่ำสุด ${min} · สูงสุด ${max}`,
+			partial: 'เส้นประคือช่วงที่ยังไม่ครบ จึงไม่นับในค่าต่ำสุดและสูงสุด',
 			noHttp: 'ยังไม่มี monitor แบบ HTTP',
 			noResults: 'ไม่มีผลการเช็คในช่วงนี้',
 			noResponse: 'ไม่มีการเช็ค HTTP ที่สำเร็จในช่วงนี้',
 			uptime: 'Uptime',
 			per: (hours: number) =>
 				hours === 1 ? 'รายชั่วโมง' : hours === 24 ? 'รายวัน' : `ทุก ${hours} ชั่วโมง`,
-			line: (what: string, per: string, min: string, max: string) =>
-				`${what} ${per} ต่ำสุด ${min} สูงสุด ${max}`
+			line: (what: string, per: string) => `กราฟ ${what} ${per}`
 		},
 		health: {
 			title: 'สุขภาพ service',
@@ -144,8 +146,10 @@ const th = {
 			ongoing: (n: number) => `ยังล่มอยู่ ${n}`,
 			see: 'ดูรายการล่ม',
 			chart: (per: string) => `กราฟจำนวนการล่ม${per}`,
-			bar: (when: string, n: number) => `${when} ล่ม ${n} ครั้ง`,
+			bar: (when: string, n: number) => `${when} มีการล่มในช่วงนี้ ${n} ครั้ง`,
 			barNoData: (when: string) => `${when} ไม่มีข้อมูล`,
+			soFar: (when: string) => `${when} (ยังไม่จบช่วง)`,
+			cut: (when: string) => `${when} (นับเฉพาะส่วนที่อยู่ในช่วงที่เลือก)`,
 			start: (span: string) => `${span} ก่อน`
 		},
 		now: 'ตอนนี้',
@@ -874,19 +878,22 @@ const en: typeof th = {
 			response: 'Average response',
 			slowest: 'Slowest monitor',
 			httpOnly: 'HTTP monitors only',
-			allTypes: 'All monitor types',
 			failed: 'Could not load the numbers',
 			stale: 'Could not refresh, showing the last numbers',
 			otherRange: (span: string) => `Could not load, still showing the last ${span}`,
-			range: (min: string, max: string) => `Low ${min} · High ${max}`,
+			httpAverage: 'HTTP monitors, average per monitor',
+			allAverage: 'All monitor types, average per monitor',
+			since: (text: string, date: string) => `${text} · data since ${date}`,
+			range: (per: string, min: string, max: string) =>
+				`${per[0].toUpperCase()}${per.slice(1)}: low ${min} · high ${max}`,
+			partial: 'Dashed: not a full period, so left out of low and high',
 			noHttp: 'No HTTP monitors yet',
 			noResults: 'No check results in this range',
 			noResponse: 'No successful HTTP check in this range',
 			uptime: 'Uptime',
 			per: (hours: number) =>
 				hours === 1 ? 'per hour' : hours === 24 ? 'per day' : `per ${hours} hours`,
-			line: (what: string, per: string, min: string, max: string) =>
-				`${what} ${per}, lowest ${min}, highest ${max}`
+			line: (what: string, per: string) => `Chart of ${what} ${per}`
 		},
 		health: {
 			title: 'Service health',
@@ -941,8 +948,11 @@ const en: typeof th = {
 			ongoing: (n: number) => `${n} ongoing`,
 			see: 'See incidents',
 			chart: (per: string) => `Chart of outages ${per}`,
-			bar: (when: string, n: number) => `${when}: ${n} ${n === 1 ? 'outage' : 'outages'}`,
+			bar: (when: string, n: number) =>
+				`${when}: ${n} ${n === 1 ? 'outage' : 'outages'} going on in this period`,
 			barNoData: (when: string) => `${when}: no data`,
+			soFar: (when: string) => `${when} (so far)`,
+			cut: (when: string) => `${when} (only the part in the chosen range)`,
 			start: (span: string) => `${span} ago`
 		},
 		now: 'Now',

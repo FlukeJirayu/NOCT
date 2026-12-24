@@ -1056,23 +1056,33 @@ export interface components {
             range: components["schemas"]["OverviewRange"];
             /** @description Length of one point in `points` */
             bucketSeconds: number;
+            /**
+             * Format: date-time
+             * @description Start of the oldest data in `current`. Later than the start of the range when Noct is
+             *     newer than that. null = no data
+             */
+            dataFrom: string | null;
             /** @description The range up to now, over every monitor with data in it */
             current: components["schemas"]["OverviewTotals"];
             /**
              * @description The window of the same length before `current`, over every monitor with data in it.
-             *     Use `change` to compare: the monitors in the two windows can differ.
+             *     Use `change` to compare: the monitors in the two windows can differ, and one can have
+             *     data in only a part of this one.
              */
             previous: components["schemas"]["OverviewTotals"];
             /**
-             * @description `current` minus `previous`, each number over only the monitors that have data for
-             *     it in both windows, so adding a monitor does not move it.
+             * @description The change from `previous` to `current`, each number over only the monitors that have
+             *     it in both windows and have data from the first `bucketSeconds` of `previous`. A
+             *     monitor that is younger than both windows together is left out, so neither adding
+             *     one nor comparing with a window it was hardly in moves the change.
              */
             change: components["schemas"]["OverviewChange"];
             /**
              * @description One per `bucketSeconds`, aligned to UTC, oldest first, each over every monitor with
              *     data in it. The last is the one in progress. With `7d` and `30d` the first counts only
              *     its part inside the window. With `24h` the start of the window, less than an hour, can
-             *     fall in no point.
+             *     fall in no point. `current` weighs every monitor the same over the whole range, and a
+             *     point only those with data in it, so `current` can be outside the points' range.
              */
             points: components["schemas"]["OverviewPoint"][];
             /**
@@ -1100,11 +1110,16 @@ export interface components {
             /** @description How many have not ended */
             ongoing: number;
             /**
-             * @description The same count for the window before. An outage that spans the edge is in both. null
-             *     when no monitor has data from the first `bucketSeconds` of that window: Noct did not
-             *     watch all of it, so the counts cannot be compared.
+             * @description The counts to compare with the window before, over only the monitors that count in
+             *     `change.uptime`. An outage that spans the edge is in both. null = no such monitor
              */
-            previousCount: number | null;
+            comparable: components["schemas"]["OverviewOutageChange"] | null;
+        };
+        OverviewOutageChange: {
+            /** @description Outages in the range */
+            count: number;
+            /** @description Outages in the window before */
+            previousCount: number;
         };
         OverviewTotals: {
             /** @description Percent, 2 decimals. null = no data */
@@ -1124,6 +1139,8 @@ export interface components {
              * @description Start of the bucket
              */
             time: string;
+            /** @description Covers less than `bucketSeconds`, because it is in progress or starts before the range */
+            partial: boolean;
             /** @description null = no data */
             uptime: number | null;
             /** @description null = no data */

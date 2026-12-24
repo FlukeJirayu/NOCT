@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ramTrend, responseScale, sparkPath, sparkRange, uptimeScale, verdict } from './trend.ts';
+import {
+	ramTrend,
+	responseScale,
+	sparkPath,
+	sparkRange,
+	splitPartial,
+	uptimeScale,
+	verdict
+} from './trend.ts';
 
 const HOUR = 3_600_000;
 const now = Date.parse('2026-12-24T12:00:00Z');
@@ -67,4 +75,12 @@ void test('responseScale centres a steady line and leaves a wide range alone', (
 	assert.deepEqual(responseScale({ min: 190, max: 200 }), { min: 175, max: 215 });
 	assert.deepEqual(responseScale({ min: 100, max: 300 }), { min: 100, max: 300 });
 	assert.deepEqual(responseScale({ min: 0, max: 1 }), { min: 0, max: 5 });
+});
+
+void test('splitPartial keeps a partial point out of the line and of its lowest value', () => {
+	const values = [70, 99, 98, 99, 60];
+	const { full, rest } = splitPartial(values, [true, false, false, false, true]);
+	assert.deepEqual(full, [null, 99, 98, 99, null]);
+	assert.deepEqual(rest, [70, 99, null, 99, 60]);
+	assert.deepEqual(sparkRange(full), { min: 98, max: 99 });
 });

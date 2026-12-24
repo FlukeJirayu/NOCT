@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { sparkPath } from '#lib/trend.js';
+	import { sparkPath, sparkRange, splitPartial } from '#lib/trend.js';
 
 	// A small trend line with no axes; null is a gap. Decorative unless label describes it.
 	// scale is what the bottom and the top stand for; by default the line fills the height.
@@ -7,10 +7,12 @@
 		values: (number | null)[];
 		label?: string;
 		scale?: { min: number; max: number };
+		partial?: boolean[]; // points that cover less time than the others: dashed
 	};
-	let { values, label, scale }: Props = $props();
+	let { values, label, scale = sparkRange(values) ?? undefined, partial = [] }: Props = $props();
 	const W = 200;
 	const H = 32;
+	const parts = $derived(splitPartial(values, partial));
 </script>
 
 <svg
@@ -21,13 +23,16 @@
 	aria-label={label}
 	aria-hidden={label ? undefined : 'true'}
 >
-	<path
-		d={sparkPath(values, W, H, scale)}
-		fill="none"
-		stroke="currentColor"
-		stroke-width="2"
-		stroke-linejoin="round"
-		stroke-linecap="round"
-		vector-effect="non-scaling-stroke"
-	/>
+	{#each [parts.full, parts.rest] as line, i (i)}
+		<path
+			d={sparkPath(line, W, H, scale ?? null)}
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2"
+			stroke-dasharray={i ? '2 4' : undefined}
+			stroke-linejoin="round"
+			stroke-linecap="round"
+			vector-effect="non-scaling-stroke"
+		/>
+	{/each}
 </svg>
