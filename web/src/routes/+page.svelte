@@ -17,6 +17,7 @@
 	import Activity from '@lucide/svelte/icons/activity';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CirclePause from '@lucide/svelte/icons/circle-pause';
+	import CircleQuestionMark from '@lucide/svelte/icons/circle-question-mark';
 	import CircleX from '@lucide/svelte/icons/circle-x';
 	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
 	import Pin from '@lucide/svelte/icons/pin';
@@ -43,7 +44,7 @@
 	import { daysAgo, expiringDomains } from '#lib/domains.js';
 	import { durationParts } from '#lib/incidents.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
-	import { pinnedShown } from '#lib/monitor-list.js';
+	import { pinnedShown, shownStatus } from '#lib/monitor-list.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { keepSlots, ramSegments, TOP } from '#lib/ram-bar.js';
 	import { shortTime } from '#lib/short-time.js';
@@ -92,10 +93,11 @@
 		minute: '2-digit'
 	});
 
-	const up = $derived(monitors.items.filter((m) => m.status === 'up').length);
+	const up = $derived(monitors.items.filter((m) => shownStatus(m) === 'up').length);
+	const unknownCount = $derived(monitors.items.filter((m) => shownStatus(m) === 'unknown').length);
 	const troubled = $derived(
 		monitors.items
-			.filter((m) => m.status === 'down' || m.status === 'pending')
+			.filter((m) => ['down', 'pending'].includes(shownStatus(m)))
 			.toSorted((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name, locale))
 	);
 
@@ -223,8 +225,10 @@
 	const noChannel = $derived(!noMonitors && data.channels?.length === 0);
 	const domains = $derived(expiringDomains(monitors.items));
 	const expiring = $derived(certs.length + domains.length);
-	const problems = $derived(troubled.length + expiring + heavy.length + (noChannel ? 1 : 0));
-	const warnCount = $derived(problems - downCount - expiring);
+	const problems = $derived(
+		troubled.length + expiring + heavy.length + (noChannel ? 1 : 0) + (unknownCount ? 1 : 0)
+	);
+	const warnCount = $derived(problems - downCount - expiring - (unknownCount ? 1 : 0));
 
 	const M = L.metrics;
 	// The cards name the range of the numbers on screen: after a new choice that is the old one
@@ -327,12 +331,15 @@
 		);
 	const monitorCells = $derived(
 		sorted(
-			monitors.items.map((m) => ({
-				key: String(m.id),
-				href: resolve('/monitors/[id]', { id: String(m.id) }),
-				label: L.health.cell(m.name, t.status[m.status]),
-				state: m.status === 'paused' ? ('idle' as const) : m.status
-			}))
+			monitors.items.map((m) => {
+				const status = shownStatus(m);
+				return {
+					key: String(m.id),
+					href: resolve('/monitors/[id]', { id: String(m.id) }),
+					label: L.health.cell(m.name, status === 'unknown' ? t.bar.unknown : t.status[status]),
+					state: status === 'paused' ? ('idle' as const) : status
+				};
+			})
 		)
 	);
 	// A stopped container is grey, not red: a job that finished is not an outage. Red comes
@@ -363,6 +370,7 @@
 				['up', CircleCheck, 'text-status-up', t.status.up],
 				['down', CircleX, 'text-status-down', t.status.down],
 				['pending', TriangleAlert, 'text-status-pending', L.warn],
+				['unknown', CircleQuestionMark, 'text-status-unknown', t.status.unknown],
 				// Not all that are in maintenance: one that passes is up here.
 				['maintenance', Wrench, 'text-status-maintenance', L.health.planned],
 				['idle', CirclePause, 'text-status-paused', L.health.idle]
@@ -535,6 +543,12 @@
 								{downCount}
 							</span>
 						{/if}
+						{#if unknownCount}
+							<span class="inline-flex items-center gap-1 text-sm font-medium text-status-unknown">
+								<CircleQuestionMark class="size-4" aria-hidden="true" />{t.status.unknown}
+								{unknownCount}
+							</span>
+						{/if}
 						{#if warnCount}{@render warn(`${L.warn} ${warnCount}`)}{/if}
 						{#if expiring}{@render warn(`${L.expiry} ${expiring}`, CalendarClock)}{/if}
 					</p>
@@ -579,6 +593,23 @@
 							</a>
 						</li>
 					{/each}
+					{#if unknownCount}
+						<li class="border-t">
+							<a
+								href={resolve('/containers')}
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
+							>
+								<span class="w-24 shrink-0"><StatusBadge status="unknown" /></span>
+								<span class="min-w-0 flex-[1_1_18rem]">
+									<span class="block font-semibold">{L.noDocker}</span>
+									<span class="block text-status-unknown">{L.noDockerBody(unknownCount)}</span>
+								</span>
+								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
+									{L.seeContainers}<ArrowRight class="size-3.5" aria-hidden="true" />
+								</span>
+							</a>
+						</li>
+					{/if}
 					{#if noChannel}
 						<li class="border-t">
 							<a
@@ -737,14 +768,16 @@
 				value={health === null ? '–' : `${health}%`}
 				sub={!monitors.loaded
 					? undefined
-					: active
-						? T.healthOf(up, active)
-						: failingPlanned
-							? t.live.maintenance(monitors.inMaintenance)
-							: T.allPaused}
+					: unknownCount
+						? T.unknown(unknownCount)
+						: active
+							? T.healthOf(up, active)
+							: failingPlanned
+								? t.live.maintenance(monitors.inMaintenance)
+								: T.allPaused}
 				href={resolve('/monitors')}
 				icon={HeartPulse}
-				tone={health === null ? undefined : downCount ? 'down' : health < 100 ? 'pending' : 'up'}
+				tone={downCount ? 'down' : pendingCount ? 'pending' : health === 100 ? 'up' : undefined}
 			/>
 			<StatTile
 				label={L.monitors}
@@ -808,7 +841,7 @@
 						>
 							<span class="truncate text-sm font-medium" title={m.name}>{m.name}</span>
 							<span class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-								<StatusBadge status={m.status} />
+								<StatusBadge status={shownStatus(m)} />
 								{#if m.maintenance?.active && m.status !== 'maintenance'}
 									<StatusBadge status="maintenance" />
 								{/if}

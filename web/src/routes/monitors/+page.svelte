@@ -33,6 +33,7 @@
 		nextSort,
 		noFilters,
 		pickedMonitors,
+		shownStatus,
 		sortMonitors,
 		statuses,
 		tickedAfterAction,
@@ -110,13 +111,15 @@
 	);
 	const pinnedCount = $derived(monitors.items.filter((m) => m.pinned).length);
 	const notAlertingCount = $derived(monitors.items.filter(alertsNobody).length);
-	const sorted = $derived(
-		sortMonitors(
+	const shownStatuses = $derived(monitors.items.map((m) => `${m.id}:${shownStatus(m)}`).join());
+	const sorted = $derived.by(() => {
+		void shownStatuses;
+		return sortMonitors(
 			filterMonitors(monitors.items, { q, status, type, tag, notAlerting, pinned }),
 			sort,
 			locale
-		)
-	);
+		);
+	});
 	// While someone is in the list, live updates change the rows but not which ones are shown or
 	// where, so that a click cannot land on another monitor. The ids it holds, or null.
 	let held = $state.raw<number[] | null>(null);

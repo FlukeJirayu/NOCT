@@ -13,7 +13,7 @@
 	import * as Command from '#lib/components/ui/command/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { containerKind } from '#lib/containers.js';
-	import { inOrder, searchFields, statuses } from '#lib/monitor-list.js';
+	import { inOrder, isProblem, searchFields, shownStatus, statuses } from '#lib/monitor-list.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { navGroups } from '#lib/nav.js';
 	import { isMac, search } from '#lib/search-box.svelte.js';
@@ -72,14 +72,12 @@
 		void [search.open, monitors.loaded, containersReady];
 		const query = text;
 		return untrack(() => {
-			const items = query
-				? monitors.items
-				: monitors.items.filter((m) => m.status === 'down' || m.status === 'pending');
+			const items = query ? monitors.items : monitors.items.filter(isProblem);
 			return {
 				monitors: searchItems(items, query, (m) => ({
 					name: m.name,
 					others: searchFields(m),
-					problem: statuses.indexOf(m.status) * 2 + (m.pinned ? 0 : 1)
+					problem: statuses.indexOf(shownStatus(m)) * 2 + (m.pinned ? 0 : 1)
 				})).map((m) => m.id),
 				containers: query
 					? searchItems(containers, query, (c) => ({
@@ -255,10 +253,10 @@
 							{@render result(
 								`monitor:${m.id}`,
 								resolve('/monitors/[id]', { id: String(m.id) }),
-								statusLook[m.status],
+								statusLook[shownStatus(m)],
 								m.name,
 								[t.typeShort[m.type], m.target, ...m.tags].filter(Boolean).join(' · '),
-								t.status[m.status]
+								t.status[shownStatus(m)]
 							)}
 						{/each}
 						{#if matches.length > MAX}

@@ -7,10 +7,12 @@ import {
 	filterMonitors,
 	hasStatus,
 	inOrder,
+	isProblem,
 	nextSort,
 	noFilters,
 	pickedMonitors,
 	pinnedShown,
+	shownStatus,
 	sortMonitors,
 	tickedAfterAction,
 	tickedAfterFilter,
@@ -26,6 +28,7 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			type: 'http',
 			status: 'up',
 			tags: ['web'],
+			recent: [],
 			alerts: 'ok',
 			pinned: true,
 			maintenance: null
@@ -36,6 +39,7 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			type: 'http',
 			status: 'up',
 			tags: ['web'],
+			recent: [],
 			alerts: 'none',
 			pinned: false,
 			maintenance: null
@@ -46,6 +50,7 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			type: 'http',
 			status: 'down',
 			tags: ['web'],
+			recent: [],
 			alerts: 'failing',
 			pinned: false,
 			maintenance: null
@@ -56,6 +61,7 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			type: 'tcp',
 			status: 'down',
 			tags: [],
+			recent: [],
 			alerts: 'none',
 			pinned: false,
 			maintenance: null
@@ -66,6 +72,7 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			type: 'http',
 			status: 'paused',
 			tags: [],
+			recent: [],
 			alerts: 'none',
 			pinned: false,
 			maintenance: null
@@ -89,6 +96,60 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 	assert.deepEqual(names({ notAlerting: true, status: 'paused' }), []);
 });
 
+void test('shownStatus: a check that Docker did not answer hides the last status', () => {
+	const beats = (...s: ('up' | 'down' | 'unknown')[]) =>
+		s.map((status) => ({ status, time: '2026-01-01T00:00:00Z' }));
+	assert.equal(shownStatus({ status: 'up', recent: beats('up', 'unknown') }), 'unknown');
+	assert.equal(shownStatus({ status: 'down', recent: beats('down', 'unknown') }), 'unknown');
+	assert.equal(shownStatus({ status: 'up', recent: beats('unknown', 'up') }), 'up');
+	assert.equal(shownStatus({ status: 'paused', recent: beats('unknown') }), 'paused');
+	assert.equal(shownStatus({ status: 'maintenance', recent: beats('unknown') }), 'maintenance');
+	assert.equal(shownStatus({ status: 'pending', recent: [] }), 'pending');
+	const m = {
+		name: 'web',
+		target: 'web',
+		type: 'docker' as const,
+		status: 'up' as const,
+		recent: beats('unknown')
+	};
+	const items = [{ ...m, tags: [], alerts: 'ok' as const, pinned: false, maintenance: null }];
+	const f = { q: '', type: null, tag: null, notAlerting: false, pinned: false };
+	assert.equal(filterMonitors(items, { ...f, status: 'unknown' }).length, 1);
+	assert.equal(filterMonitors(items, { ...f, status: 'up' }).length, 0);
+});
+
+void test('unknown is a problem: it is listed above maintenance and every monitor that is up', () => {
+	const row = (
+		name: string,
+		status: 'up' | 'down' | 'pending' | 'maintenance' | 'paused',
+		last = status
+	) => ({
+		pinned: false,
+		name,
+		status,
+		recent: [{ status: last, time: '2026-01-01T00:00:00Z' }],
+		lastResponseMs: null,
+		uptime24h: null
+	});
+	const unknown = { ...row('u', 'up'), recent: [{ status: 'unknown' as const, time: '' }] };
+	const pinned = { ...row('p', 'up'), pinned: true };
+	const rows = [
+		row('a', 'up'),
+		pinned,
+		row('b', 'paused'),
+		row('m', 'maintenance'),
+		unknown,
+		row('y', 'pending'),
+		row('z', 'down')
+	];
+	const sorted = sortMonitors(rows, null, 'en');
+	assert.deepEqual(
+		sorted.map((m) => m.name),
+		['z', 'y', 'u', 'm', 'p', 'a', 'b']
+	);
+	assert.deepEqual(sorted.map(isProblem), [true, true, true, false, false, false, false]);
+});
+
 void test('pickedMonitors applies an action only to rows that are shown', () => {
 	const rows: (Parameters<typeof filterMonitors>[0][number] & { id: number })[] = [
 		{
@@ -98,6 +159,7 @@ void test('pickedMonitors applies an action only to rows that are shown', () => 
 			type: 'http',
 			status: 'up',
 			tags: [],
+			recent: [],
 			alerts: 'none',
 			pinned: false,
 			maintenance: null
@@ -109,6 +171,7 @@ void test('pickedMonitors applies an action only to rows that are shown', () => 
 			type: 'http',
 			status: 'down',
 			tags: [],
+			recent: [],
 			alerts: 'none',
 			pinned: false,
 			maintenance: null
@@ -120,6 +183,7 @@ void test('pickedMonitors applies an action only to rows that are shown', () => 
 			type: 'http',
 			status: 'down',
 			tags: [],
+			recent: [],
 			alerts: 'ok',
 			pinned: false,
 			maintenance: null
@@ -147,6 +211,7 @@ const row = (id: number, name: string, over: Partial<Row> = {}): Row => ({
 	id,
 	name,
 	status: 'up',
+	recent: [],
 	lastResponseMs: null,
 	uptime24h: null,
 	pinned: false,
@@ -349,10 +414,10 @@ void test('bulkProblem tells no answer from a refusal', () => {
 void test('the maintenance filter also shows a monitor that passes its checks in a window', () => {
 	const span = { startsAt: '', until: '', windowId: 1, name: 'w' };
 	const items = [
-		{ status: 'up' as const, maintenance: { ...span, active: true } },
-		{ status: 'up' as const, maintenance: { ...span, active: false } }, // starts later
-		{ status: 'maintenance' as const, maintenance: { ...span, active: true } },
-		{ status: 'up' as const, maintenance: null }
+		{ status: 'up' as const, recent: [], maintenance: { ...span, active: true } },
+		{ status: 'up' as const, recent: [], maintenance: { ...span, active: false } }, // starts later
+		{ status: 'maintenance' as const, recent: [], maintenance: { ...span, active: true } },
+		{ status: 'up' as const, recent: [], maintenance: null }
 	];
 	assert.deepEqual(
 		items.map((m) => hasStatus(m, 'maintenance')),

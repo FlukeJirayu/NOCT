@@ -666,8 +666,8 @@ down    ──(passes)───────────────────�
   monitor that Noct created for a container is still deleted when the container is gone, and
   the pin goes with it.
 - **The monitor list can be sorted.** It starts with problems first: down, then pending, then
-  monitors that fail during [maintenance](#maintenance-windows), then pinned monitors, then the
-  rest. The other orders ignore pins. On a wide screen, click a
+  unknown, then monitors that fail during [maintenance](#maintenance-windows), then pinned
+  monitors, then the rest. The other orders ignore pins. On a wide screen, click a
   column header to sort by name, last response or 24-hour uptime: the first click sorts
   ascending, the second descending, and the third goes back to problems first. **Status** is
   already the sorted column at the start, so its first click puts problems last and its second

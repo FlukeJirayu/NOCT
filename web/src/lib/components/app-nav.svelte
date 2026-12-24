@@ -8,7 +8,7 @@
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { pinnedShown } from '#lib/monitor-list.js';
+	import { pinnedShown, shownStatus } from '#lib/monitor-list.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { navGroups } from '#lib/nav.js';
 	import { statusLook } from '#lib/status-look.js';
@@ -80,9 +80,9 @@
 				<ul aria-labelledby="{uid}-pinned" class="grid grid-cols-1 gap-0.5 pb-3">
 					{#each pins.shown as m (m.id)}
 						{const href = $derived(resolve('/monitors/[id]', { id: String(m.id) }))}
-						{const look = $derived(old ? statusLook.paused : statusLook[m.status])}
+						{const look = $derived(old ? statusLook.paused : statusLook[shownStatus(m)])}
 						{const Icon = $derived(old ? CircleQuestionMark : look.icon)}
-						{const word = $derived(t.status[m.status])}
+						{const word = $derived(t.status[shownStatus(m)])}
 						<li>
 							<a
 								{href}
