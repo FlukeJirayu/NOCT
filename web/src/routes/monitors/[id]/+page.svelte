@@ -113,13 +113,15 @@
 		});
 	});
 
-	// The changes hold only the value from when the state began, so a metric monitor also
-	// reads the message of its latest check.
+	// The changes hold only the value from when the state began, so a metric or disk
+	// monitor also reads the message of its latest check.
 	const F = t.monitor.fields;
 	const metric = $derived(data.monitor.metric);
+	const disk = $derived(data.monitor.disk);
+	const reads = $derived(!!(metric || disk));
 	let latestBeat = $state<{ id: number; message: string | null } | null>(null);
-	const latest = $derived(metric && latestBeat?.id === id ? latestBeat.message : null);
-	const checkedAt = $derived(metric ? live?.lastCheckedAt : null);
+	const latest = $derived(reads && latestBeat?.id === id ? latestBeat.message : null);
+	const checkedAt = $derived(reads ? live?.lastCheckedAt : null);
 	$effect(() => {
 		if (!checkedAt) return;
 		let stale = false;
@@ -238,8 +240,8 @@
 					text={current ? t.dashboard.forSpan(t.status[status], spanText(current.time)) : undefined}
 				/>
 			</p>
-			<!-- While a metric is up, its message at the change is an old value: see the latest one. -->
-			{#if current?.message && !(metric && status === 'up')}<p
+			<!-- While a metric or disk is up, its message at the change is an old value: see the latest one. -->
+			{#if current?.message && !(reads && status === 'up')}<p
 					class="mt-1 text-base break-words {tone}"
 				>
 					{causeText(current.message)}
@@ -288,7 +290,7 @@
 	</section>
 
 	<dl
-		class="grid grid-cols-2 gap-3 {data.monitor.memory
+		class="grid grid-cols-2 gap-3 {data.monitor.memory || disk
 			? 'xl:grid-cols-4'
 			: certDays === null
 				? 'sm:grid-cols-3 xl:grid-cols-5'
@@ -304,7 +306,7 @@
 				{/if}
 			</div>
 		{/each}
-		{#if !data.monitor.memory}
+		{#if !data.monitor.memory && !disk}
 			<div class="panel px-4 py-3.5 max-sm:last:odd:col-span-2">
 				<dt class="text-[0.8125rem] text-muted-foreground">{L.avgResponse}</dt>
 				{#if s?.avgResponseMs24h == null}
@@ -346,7 +348,7 @@
 			names={data.monitor.memory.containers ?? []}
 			version={live?.lastCheckedAt}
 		/>
-	{:else}
+	{:else if !disk}
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
 				<h2 class="font-semibold">{L.chartTitle}</h2>
@@ -473,6 +475,16 @@
 				<div>
 					<dt class="text-[0.8125rem] text-muted-foreground">{L.aggregate}</dt>
 					<dd>{F.aggregates[metric.aggregate]}</dd>
+				</div>
+			{/if}
+			{#if disk}
+				<div class="col-span-full">
+					<dt class="text-[0.8125rem] text-muted-foreground">{F.path}</dt>
+					<dd class="font-mono text-[0.8125rem] break-all">{disk.path}</dd>
+				</div>
+				<div>
+					<dt class="text-[0.8125rem] text-muted-foreground">{F.diskThreshold}</dt>
+					<dd>{disk.threshold}</dd>
 				</div>
 			{/if}
 			{#if data.monitor.tags.length}

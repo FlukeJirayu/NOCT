@@ -13,6 +13,7 @@ func TestMonitorTypes(t *testing.T) {
 		{"name": "gw", "type": "ping", "intervalSeconds": 60, "ping": map[string]any{"host": "::1"}},
 		{"name": "mx", "type": "dns", "intervalSeconds": 60, "dns": map[string]any{"host": "_dmarc.example.com", "recordType": "TXT", "resolver": "127.0.0.1:1"}},
 		{"name": "gpu", "type": "metric", "intervalSeconds": 60, "metric": map[string]any{"url": "http://127.0.0.1:1/metrics", "metric": "gpu_temp", "op": "gt", "threshold": 85}},
+		{"name": "root", "type": "disk", "intervalSeconds": 60, "disk": map[string]any{"threshold": 85}},
 	} {
 		var m Monitor
 		if res := c.do("POST", "/monitors", body, &m); res.StatusCode != 201 {
@@ -31,13 +32,17 @@ func TestMonitorTypes(t *testing.T) {
 			if m.Metric == nil || m.Metric.Labels == nil || len(*m.Metric.Labels) != 0 || m.Metric.Aggregate == nil || *m.Metric.Aggregate != Max {
 				t.Errorf("metric config = %+v, want labels {} and aggregate max", m.Metric)
 			}
+		case Disk:
+			if m.Disk == nil || m.Disk.Path == nil || *m.Disk.Path != "/" {
+				t.Errorf("disk config = %+v, want path default /", m.Disk)
+			}
 		}
 	}
 	got := map[string]string{}
 	for _, m := range c.list() {
 		got[m.Name] = m.Target
 	}
-	if got["db"] != "127.0.0.1:1" || got["gw"] != "::1" || got["mx"] != "TXT _dmarc.example.com" || got["gpu"] != "gpu_temp <= 85 (127.0.0.1:1)" {
+	if got["db"] != "127.0.0.1:1" || got["gw"] != "::1" || got["mx"] != "TXT _dmarc.example.com" || got["gpu"] != "gpu_temp <= 85 (127.0.0.1:1)" || got["root"] != "/ <= 85%" {
 		t.Errorf("targets = %v", got)
 	}
 }

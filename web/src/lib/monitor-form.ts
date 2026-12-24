@@ -20,12 +20,13 @@ export type FormState = {
 	expectedValue: string;
 	containers: string[]; // docker, memory
 	memoryOf: 'host' | 'containers';
-	threshold: number | null; // memory, metric
+	threshold: number | null; // memory, metric, disk
 	unit: 'percent' | 'mb';
 	metric: string;
 	labels: string; // "name=value" per line
 	aggregate: MetricConfig['aggregate'];
 	op: MetricConfig['op'];
+	path: string; // disk
 	method: Method;
 	body: string;
 	headers: string; // "Name: value" per line
@@ -63,6 +64,7 @@ export const emptyForm = (): FormState => ({
 	labels: '',
 	aggregate: 'max',
 	op: 'gt',
+	path: '/',
 	method: 'GET',
 	body: '',
 	headers: '',
@@ -82,7 +84,7 @@ export const emptyForm = (): FormState => ({
 	notificationIds: []
 });
 
-// Memory starts at 90%. No threshold suits every metric, so that one starts empty.
+// Memory and disk start at 90%. No threshold suits every metric, so that one starts empty.
 export const withType = (f: FormState, type: MonitorType): FormState => ({
 	...f,
 	type,
@@ -167,6 +169,7 @@ export function fromMonitor(m: Monitor): FormState {
 				.map(([k, v]) => `${k}=${v}`)
 				.join('\n')
 		});
+	if (m.disk) Object.assign(f, m.disk);
 	if (m.dns)
 		Object.assign(f, {
 			host: m.dns.host,
@@ -187,6 +190,14 @@ export function fromMonitor(m: Monitor): FormState {
 		tags: m.tags.join(', '),
 		notificationIds: m.notificationIds
 	};
+}
+
+// Why the server refuses a disk path; null when it does not.
+export function pathProblem(path: string): 'start' | 'control' | 'long' | null {
+	const p = path.trim();
+	if (!p.startsWith('/')) return 'start';
+	if (/\p{Cc}/u.test(p)) return 'control';
+	return [...p].length > 4096 ? 'long' : null;
 }
 
 // The first label line that cannot be sent as typed: no name=value, or a name used before.
@@ -247,6 +258,8 @@ export function toInput(f: FormState): MonitorInput {
 					unit: f.unit
 				}
 			};
+		case 'disk':
+			return { ...base, disk: { path: f.path.trim(), threshold: f.threshold ?? 0 } };
 		case 'metric':
 			return {
 				...base,
@@ -298,7 +311,7 @@ export function toInput(f: FormState): MonitorInput {
 // that the server accepts, and the password must not show then either.
 export const hideUserInfo = (url: string) => url.replace(/^([a-z]+:\/\/)[^/?#]*@/i, '$1');
 
-const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker', 'memory', 'metric'];
+const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker', 'memory', 'metric', 'disk'];
 
 // Maps a 422 field such as "tcp.host" or "http.acceptedStatusCodes.0" to a form field.
 export function formField(apiField: string): keyof FormState | 'form' {

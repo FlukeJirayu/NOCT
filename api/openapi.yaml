@@ -979,12 +979,13 @@ components:
 
     MonitorType:
       type: string
-      enum: [http, tcp, ping, dns, push, docker, memory, metric]
+      enum: [http, tcp, ping, dns, push, docker, memory, metric, disk]
 
     MonitorInput:
       type: object
       description: |
-        Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` / `memory` / `metric` must be set, matching `type`.
+        Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` / `memory` / `metric` / `disk` must be
+        set, matching `type`.
         Flat shape (instead of oneOf) keeps oapi-codegen and openapi-typescript output simple.
         `timeoutSeconds` must be below `intervalSeconds` and `retryIntervalSeconds`.
       required: [name, type]
@@ -1041,6 +1042,7 @@ components:
         docker: { $ref: "#/components/schemas/DockerConfig" }
         memory: { $ref: "#/components/schemas/MemoryConfig" }
         metric: { $ref: "#/components/schemas/MetricConfig" }
+        disk: { $ref: "#/components/schemas/DiskConfig" }
 
     BulkInput:
       type: object
@@ -1240,6 +1242,32 @@ components:
           enum: [gt, lt]
           description: "Down while the value is: gt = greater than, lt = less than the threshold"
         threshold: { type: number, format: double }
+
+    DiskConfig:
+      type: object
+      required: [threshold]
+      description: |
+        Measures the filesystem that holds `path` on each check. Down while it is fuller than
+        the threshold, and when the path is missing, is not a directory or cannot be read.
+        The percentage is that of `df`: used / (used + available to unprivileged users),
+        rounded up. Needs Linux or macOS.
+      properties:
+        path:
+          type: string
+          pattern: "^/"
+          maxLength: 4096
+          default: /
+          description: |
+            Absolute path of a directory as Noct sees it, without control characters. The
+            default works with and without a container: in a container, `/data` (or `/`) already
+            measures the host disk that holds Docker's data. Mount something only to watch
+            another disk.
+          examples: [/data]
+        threshold:
+          type: integer
+          minimum: 1
+          maximum: 99
+          description: Percent. Usage equal to the threshold is up
 
     HostMemory:
       type: object

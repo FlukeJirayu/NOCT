@@ -598,9 +598,10 @@ export interface components {
          */
         MonitorStatus: "up" | "down" | "pending" | "maintenance" | "paused";
         /** @enum {string} */
-        MonitorType: "http" | "tcp" | "ping" | "dns" | "push" | "docker" | "memory" | "metric";
+        MonitorType: "http" | "tcp" | "ping" | "dns" | "push" | "docker" | "memory" | "metric" | "disk";
         /**
-         * @description Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` / `memory` / `metric` must be set, matching `type`.
+         * @description Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` / `memory` / `metric` / `disk` must be
+         *     set, matching `type`.
          *     Flat shape (instead of oneOf) keeps oapi-codegen and openapi-typescript output simple.
          *     `timeoutSeconds` must be below `intervalSeconds` and `retryIntervalSeconds`.
          */
@@ -648,6 +649,7 @@ export interface components {
             docker?: components["schemas"]["DockerConfig"];
             memory?: components["schemas"]["MemoryConfig"];
             metric?: components["schemas"]["MetricConfig"];
+            disk?: components["schemas"]["DiskConfig"];
         };
         BulkInput: {
             /** @description Monitor ids */
@@ -823,6 +825,25 @@ export interface components {
              */
             op: "gt" | "lt";
             /** Format: double */
+            threshold: number;
+        };
+        /**
+         * @description Measures the filesystem that holds `path` on each check. Down while it is fuller than
+         *     the threshold, and when the path is missing, is not a directory or cannot be read.
+         *     The percentage is that of `df`: used / (used + available to unprivileged users),
+         *     rounded up. Needs Linux or macOS.
+         */
+        DiskConfig: {
+            /**
+             * @description Absolute path of a directory as Noct sees it, without control characters. The
+             *     default works with and without a container: in a container, `/data` (or `/`) already
+             *     measures the host disk that holds Docker's data. Mount something only to watch
+             *     another disk.
+             * @default /
+             * @example /data
+             */
+            path: string;
+            /** @description Percent. Usage equal to the threshold is up */
             threshold: number;
         };
         /** @description The machine Noct runs on. used + cache + free = total */
