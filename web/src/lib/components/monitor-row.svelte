@@ -34,7 +34,7 @@
 			{paused ? 'opacity-60' : ''}"
 	>
 		<span class="min-w-0">
-			<span class="block truncate font-semibold">{m.name}</span>
+			<span class="block font-semibold wrap-anywhere">{m.name}</span>
 			<span class="block truncate text-[0.8125rem] text-muted-foreground">
 				{t.typeShort[m.type]} · {m.target}
 			</span>
