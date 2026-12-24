@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"unicode/utf8"
 )
 
 // DiscordConfig is the stored config of a discord channel.
@@ -31,10 +30,8 @@ func ValidDiscordURL(s string) bool {
 
 const discordMaxContent = 2000
 
-func sendDiscord(ctx context.Context, c *http.Client, cfg DiscordConfig, text string) error {
-	if utf8.RuneCountInString(text) > discordMaxContent {
-		text = string([]rune(text)[:discordMaxContent-1]) + "…"
-	}
+func sendDiscord(ctx context.Context, c *http.Client, cfg DiscordConfig, text, link string) error {
+	text = withLink(text, link, discordMaxContent)
 	body, _ := json.Marshal(map[string]any{
 		"content": text,
 		// A monitor name or message with @everyone must not ping anyone.
