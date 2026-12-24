@@ -183,7 +183,11 @@
 	// Keep the newest line in view while following.
 	$effect(() => {
 		void shown;
-		if (follow && box) requestAnimationFrame(() => box && (box.scrollTop = box.scrollHeight));
+		if (follow)
+			requestAnimationFrame(() => {
+				// Checked again: the user may have scrolled up since.
+				if (follow && box) box.scrollTop = box.scrollHeight;
+			});
 	});
 
 	function onscroll() {
@@ -308,13 +312,17 @@
 	</div>
 
 	<div class="relative min-h-0 flex-1">
+		<!-- aria-live off: a backlog of 1000 lines must not be read out. Scroll anchoring moves the
+		     log up when old lines are dropped, which would look like the user leaving the end. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard users must be able to scroll the log) -->
 		<div
 			bind:this={box}
 			{onscroll}
 			role="log"
+			aria-live="off"
 			aria-label={L.logLabel(list.join(', '))}
 			tabindex="0"
+			style:overflow-anchor={follow ? 'none' : 'auto'}
 			class="h-full overflow-auto rounded-xl border bg-card p-3 font-mono text-xs leading-5"
 		>
 			{#if trimmed}<p class="mb-2 text-muted-foreground">{L.trimmed(MAX_LINES)}</p>{/if}
