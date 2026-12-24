@@ -74,7 +74,8 @@ var validBodies = map[string][]string{
 	"ImportConfiguration": {importBody(
 		slices.Concat(monitorBodies, []string{`{"name":"p","type":"push","push":{},"paused":true,"channels":[{"type":"webhook","name":"c"}],"pushToken":"` + strings.Repeat("a", 32) + `","secrets":[]}`}),
 		slices.Concat(channelBodies, []string{`{"name":"s","type":"webhook","webhook":{"url":"http://127.0.0.1:1"},"secrets":["webhook.secret"]}`}))},
-	"CreateApiKey": {`{"name":"k","expiresAt":"2999-01-01T00:00:00Z","scope":"read"}`},
+	"CreateApiKey":   {`{"name":"k","expiresAt":"2999-01-01T00:00:00Z","scope":"read"}`},
+	"UpdateSettings": {`{"alertLanguage":"th"}`},
 }
 
 // refusedBodies has the properties that no valid body can have, by operation: a read-only one and

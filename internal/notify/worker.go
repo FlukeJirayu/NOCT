@@ -71,6 +71,9 @@ func (w *Worker) Send(ctx context.Context, typ, config string, e Event) error {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	e.URL = pageURL(w.BaseURL, e)
+	if catalogue[e.Language] == nil { // queued by a version that had only Thai; see in
+		e.Language = Thai
+	}
 	bad := func(err error) error { return fmt.Errorf("bad stored config: %w", err) }
 	switch typ {
 	case "discord":

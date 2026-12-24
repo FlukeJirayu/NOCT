@@ -8,6 +8,7 @@
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
+	import AlertLanguage from '#lib/components/alert-language.svelte';
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import NotificationDialog from '#lib/components/notification-dialog.svelte';
@@ -156,6 +157,8 @@
 			{/each}
 		</ul>
 	{/if}
+
+	<AlertLanguage settings={data.settings} onretry={refresh} />
 </main>
 
 <NotificationDialog bind:open={formOpen} {editing} onsaved={refresh} />

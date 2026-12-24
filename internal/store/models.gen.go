@@ -164,6 +164,11 @@ type Session struct {
 	ExpiresAt int64
 }
 
+type Setting struct {
+	Key   string
+	Value string
+}
+
 type StatusChange struct {
 	MonitorID      int64
 	Time           int64

@@ -21,6 +21,7 @@ type Event struct {
 	Status          string    `json:"status"`
 	PreviousStatus  *string   `json:"previousStatus"`
 	Message         string    `json:"message"`
+	Language        string    `json:"language"` // th | en: of the alert, set when it fired
 	Time            time.Time `json:"time"`
 	DowntimeSeconds *int64    `json:"downtimeSeconds"`
 	Domain          string    `json:"domain,omitempty"`      // domain.expiring only
@@ -61,46 +62,36 @@ func withLink(text, link string, limit int) string {
 	return text + link
 }
 
+// Sample is an example alert, to show what a language looks like.
+func Sample(language string) string {
+	down := int64(3 * 60)
+	return Text(Event{Event: "monitor.up", Language: language, Monitor: Monitor{Name: "example.com", Target: "https://example.com"},
+		DowntimeSeconds: &down, Time: time.Now()})
+}
+
 // Text renders the chat message in the server's time zone.
 func Text(e Event) string {
-	head := map[string]string{
-		"monitor.down":       "[🔴 Down]",
-		"monitor.up":         "[✅ Up]",
-		"monitor.still_down": "[🔴 ยังล่มอยู่]",
-		"test":               "[🔔 ทดสอบ]",
-	}[e.Event]
-	if e.Event == "cert.expiring" { // one line
-		return "[⚠️ Cert] " + e.Monitor.Name + ": " + e.Message
+	l := in(e.Language)
+	about := l.event(e.Event)
+	switch e.Event {
+	case "cert.expiring": // one line
+		return about.head + " " + e.Monitor.Name + ": " + e.Message
+	case "domain.expiring": // the message names the monitors: there can be several
+		return about.head + " " + e.Message
 	}
-	if e.Event == "domain.expiring" { // the message names the monitors: there can be several
-		return "[⚠️ Domain] " + e.Message
-	}
-	lines := []string{head + " " + e.Monitor.Name}
-	if e.Event == "test" {
-		lines = append(lines, "ช่องทางนี้รับข้อความแจ้งเตือนได้แล้ว")
+	lines := []string{about.head + " " + e.Monitor.Name}
+	if e.Event == "test" { // not in Message, which a webhook gets empty
+		lines = append(lines, about.message(Facts{}))
 	}
 	if e.Message != "" {
 		lines = append(lines, e.Message)
 	}
 	if e.DowntimeSeconds != nil {
-		lines = append(lines, "ล่มไป "+duration(*e.DowntimeSeconds))
+		lines = append(lines, fmt.Sprintf(l.wasDown, l.duration(*e.DowntimeSeconds)))
 	}
 	if e.Monitor.Target != "" {
 		lines = append(lines, e.Monitor.Target)
 	}
-	lines = append(lines, fmt.Sprintf("เวลา (%s): %s", time.Local, e.Time.Local().Format(time.DateTime)))
+	lines = append(lines, fmt.Sprintf(l.time, time.Local, e.Time.Local().Format(l.clock)))
 	return strings.Join(lines, "\n")
-}
-
-func duration(s int64) string {
-	switch {
-	case s < 60:
-		return fmt.Sprintf("%d วินาที", s)
-	case s < 3600:
-		return fmt.Sprintf("%d นาที", s/60)
-	case s < 86400:
-		return fmt.Sprintf("%d ชั่วโมง %d นาที", s/3600, s%3600/60)
-	default:
-		return fmt.Sprintf("%d วัน %d ชั่วโมง", s/86400, s%86400/3600)
-	}
 }
