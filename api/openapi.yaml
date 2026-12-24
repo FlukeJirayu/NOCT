@@ -633,7 +633,8 @@ paths:
         `text/event-stream`. Each message has `event:` = one of
         `heartbeat`, `monitor.updated`, `monitor.deleted`, and `data:` = JSON matching
         the schema below (the variant is chosen by `event:`; `data` has no type field).
-        Server sends `: ping` every 25s and does not replay missed events, so the
+        Server also sends `event: ping` with `data: {}` every 25s, so a client that gets
+        nothing for a minute can reconnect. It does not replay missed events, so the
         client should refetch `/monitors` after reconnect. For an API key with scope `read`,
         `target` is shortened as in `GET /monitors`.
       responses:

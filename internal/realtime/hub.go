@@ -14,7 +14,11 @@ import (
 // A dropped client reconnects and refetches, which is cheaper than blocking publishers.
 const clientBuffer = 256
 
-const pingEvery = 25 * time.Second
+// An event and not a comment, so that a browser page can tell a quiet stream from a dead one.
+const (
+	pingEvery = 25 * time.Second
+	pingEvent = "event: ping\ndata: {}\n\n"
+)
 
 type Hub struct {
 	mu      sync.Mutex
@@ -163,7 +167,7 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, owner string, masked
 		case <-r.Context().Done():
 			return
 		case <-ping.C:
-			msg = []byte(": ping\n\n")
+			msg = []byte(pingEvent)
 		case m, ok := <-c:
 			if !ok {
 				return

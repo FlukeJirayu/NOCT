@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -26,6 +27,21 @@ func TestSlowClientDropped(t *testing.T) {
 	if len(h.clients) != 0 {
 		t.Error("dropped client still registered")
 	}
+}
+
+// The page reopens a stream that is silent for 60s, so a quiet one must send ping events.
+func TestQuietStreamSendsPingEvents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		rec := httptest.NewRecorder()
+		go NewHub().ServeHTTP(rec, httptest.NewRequestWithContext(ctx, "GET", "/", nil))
+		time.Sleep(55 * time.Second)
+		cancel()
+		synctest.Wait()
+		if want := ": connected\n\n" + strings.Repeat("event: ping\ndata: {}\n\n", 2); rec.Body.String() != want {
+			t.Errorf("got %q, want %q", rec.Body, want)
+		}
+	})
 }
 
 func TestCloseEndsStreams(t *testing.T) {
