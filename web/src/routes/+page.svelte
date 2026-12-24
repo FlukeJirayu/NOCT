@@ -190,7 +190,7 @@
 					<li class="border-t">
 						<a
 							href={step.href}
-							class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 hover:bg-muted sm:px-4.5"
+							class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 						>
 							<span class="min-w-0 flex-[1_1_16rem]">
 								<span class="block font-semibold">{i + 1}. {step.title}</span>
@@ -258,7 +258,7 @@
 						<li class="border-t">
 							<a
 								href={monitorUrl(m.id)}
-								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-muted sm:px-4.5"
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 							>
 								<span class="w-24 shrink-0"><StatusBadge status={m.status} /></span>
 								<span class="min-w-0 flex-[1_1_18rem]">
@@ -287,9 +287,7 @@
 										)}
 									{/if}
 								</span>
-								<span
-									class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary"
-								>
+								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
 									{L.seeCause}<ArrowRight class="size-3.5" aria-hidden="true" />
 								</span>
 							</a>
@@ -299,16 +297,14 @@
 						<li class="border-t">
 							<a
 								href={resolve('/notifications')}
-								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-muted sm:px-4.5"
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 							>
-								<span class="w-24 shrink-0">{@render warn(L.warn)}</span>
+								<span class="w-24 shrink-0"><StatusBadge status="warning" /></span>
 								<span class="min-w-0 flex-[1_1_18rem]">
 									<span class="block font-semibold">{L.noChannel}</span>
 									<span class="block text-status-pending">{L.noChannelBody}</span>
 								</span>
-								<span
-									class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary"
-								>
+								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
 									{t.notify.add}<ArrowRight class="size-3.5" aria-hidden="true" />
 								</span>
 							</a>
@@ -318,9 +314,9 @@
 						<li class="border-t">
 							<a
 								href={resolve('/containers/[name]', { name: c.name })}
-								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-muted sm:px-4.5"
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 							>
-								<span class="w-24 shrink-0">{@render warn(L.warn)}</span>
+								<span class="w-24 shrink-0"><StatusBadge status="warning" /></span>
 								<span class="min-w-0 flex-[1_1_18rem]">
 									<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
 										<span class="font-mono text-[0.84375rem] font-semibold break-all">
@@ -345,9 +341,7 @@
 								<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
 									{#if c.growth}{L.growingSince(length(c.growth.since))}{/if}
 								</span>
-								<span
-									class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary"
-								>
+								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
 									{L.seeContainer}<ArrowRight class="size-3.5" aria-hidden="true" />
 								</span>
 							</a>
@@ -474,7 +468,7 @@
 
 	<div class="grid grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]">
 		<section class="panel p-4 sm:p-4.5">
-			<h2 class="mb-2 font-medium">{L.events}</h2>
+			<h2 class="mb-2 font-semibold">{L.events}</h2>
 			{#if recent?.length}
 				<ul class="text-sm">
 					{#each recent as c, i (i)}
@@ -517,8 +511,8 @@
 
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-2 flex items-center justify-between gap-3">
-				<h2 class="font-medium">{L.top}</h2>
-				<a href={resolve('/memory')} class="text-[0.8125rem] text-primary hover:underline">
+				<h2 class="font-semibold">{L.top}</h2>
+				<a href={resolve('/memory')} class="text-[0.8125rem] text-link hover:underline">
 					{L.seeAll}
 				</a>
 			</div>
@@ -532,7 +526,7 @@
 							>
 								<span class="truncate font-mono text-[0.8125rem]">{c.name}</span>
 								<span class="tabular-nums">{formatBytes(c.usedBytes)}</span>
-								<span class="col-span-2 h-1.5 rounded-xs bg-muted" aria-hidden="true">
+								<span class="col-span-2 h-1.5 rounded-xs bg-accent" aria-hidden="true">
 									<span
 										class="block h-full rounded-xs {nearLimit(c)
 											? 'bg-status-pending'

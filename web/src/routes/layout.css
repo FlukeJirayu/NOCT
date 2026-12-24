@@ -11,87 +11,95 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-	/* Noct palette: primary #007E75, mint #47ECC3, ink #092A33, wash #E7F8F3. */
-	--background: oklch(1 0 0);
-	--foreground: #092a33;
-	--card: oklch(1 0 0);
-	--card-foreground: #092a33;
-	--popover: oklch(1 0 0);
-	--popover-foreground: #092a33;
+	color-scheme: light;
+	/* Neutral greys with the Noct brand colour (#007E75, mint #47ECC3 in dark mode) kept for
+	   the primary button, the selected menu icon and the focus ring. Every text colour below
+	   reaches 4.5:1 on background, card, muted and accent. */
+	--background: #f5f6f6;
+	--foreground: #111817;
+	--card: #ffffff;
+	--card-foreground: #111817;
+	--popover: #ffffff;
+	--popover-foreground: #111817;
 	--primary: #007e75;
-	--primary-foreground: oklch(1 0 0);
-	--secondary: oklch(0.955 0.008 180);
-	--secondary-foreground: oklch(0.205 0 0);
-	--muted: oklch(0.965 0.005 180);
-	--muted-foreground: oklch(0.5 0.015 180);
-	--accent: #e7f8f3;
-	--accent-foreground: #092a33;
-	--destructive: oklch(0.577 0.245 27.325);
-	--border: oklch(0.91 0.006 180);
-	--input: oklch(0.85 0.01 180);
+	--primary-foreground: #ffffff;
+	--secondary: #f0f2f1;
+	--secondary-foreground: #111817;
+	--muted: #f0f2f1;
+	--muted-foreground: #4a5453;
+	/* Group headings, chart axes, placeholders, times in lists. */
+	--subtle-foreground: #5c6665;
+	--accent: #e4e8e7;
+	--accent-foreground: #111817;
+	--destructive: #b92525;
+	--border: #e0e4e3;
+	--input: #c6cccb;
 	--ring: #007e75;
+	/* Link text. --primary as text on --muted is below 4.5:1 in light mode. */
+	--link: #00645d;
 	/* Lines compared in one chart. Checked for colour blindness in this order; keep it. */
 	--chart-1: #257de0;
 	--chart-2: #f47230;
 	--chart-3: #00b894;
 	--chart-4: #f2a600;
-	--chart-5: oklch(0.269 0 0);
+	--chart-5: #7449d6;
 	--radius: 0.5rem;
-	--sidebar: #f4f8f6;
-	--sidebar-foreground: #092a33;
+	--sidebar: #fbfbfb;
+	--sidebar-foreground: #111817;
 	--sidebar-primary: #007e75;
-	--sidebar-primary-foreground: oklch(1 0 0);
-	--sidebar-accent: #e2efea;
-	--sidebar-accent-foreground: #092a33;
-	--sidebar-border: oklch(0.91 0.006 180);
-	--sidebar-ring: oklch(0.708 0 0);
+	--sidebar-primary-foreground: #ffffff;
+	--sidebar-accent: #e4e8e7;
+	--sidebar-accent-foreground: #111817;
+	--sidebar-border: #e0e4e3;
+	--sidebar-ring: #007e75;
 	/* Monitor status. Always pair the colour with an icon or text. */
-	--status-up: oklch(0.52 0.11 158);
-	--status-down: oklch(0.54 0.19 25);
-	--status-pending: oklch(0.54 0.11 75);
-	--status-maintenance: oklch(0.52 0.13 255);
-	--status-paused: oklch(0.52 0 0);
+	--status-up: #14703c;
+	--status-down: #b92525;
+	--status-pending: #825400;
+	--status-maintenance: #2459b0;
+	--status-paused: #565f5e;
 }
 
 .dark {
-	/* Dark mode: the guide's mint #47ECC3 on a near-black green, darker than its night
-	   background #061F26 so thin lines and muted status colours stand out. */
-	--background: #0c100f;
-	--foreground: oklch(0.985 0 0);
-	--card: #111716;
-	--card-foreground: oklch(0.985 0 0);
-	--popover: #141b19;
-	--popover-foreground: oklch(0.985 0 0);
+	color-scheme: dark;
+	--background: #0f1010;
+	--foreground: #f4f5f5;
+	--card: #171818;
+	--card-foreground: #f4f5f5;
+	--popover: #171818;
+	--popover-foreground: #f4f5f5;
 	--primary: #47ecc3;
 	--primary-foreground: #092a33;
-	--secondary: #1c2523;
-	--secondary-foreground: oklch(0.985 0 0);
-	--muted: #19211f;
-	--muted-foreground: oklch(0.72 0.015 175);
-	--accent: #1c2826;
-	--accent-foreground: oklch(0.985 0 0);
-	--destructive: oklch(0.7 0.15 22);
-	--border: oklch(1 0.02 170 / 11%);
-	--input: oklch(1 0.02 170 / 20%);
+	--secondary: #1f2121;
+	--secondary-foreground: #f4f5f5;
+	--muted: #1f2121;
+	--muted-foreground: #b0b5b4;
+	--subtle-foreground: #949a99;
+	--accent: #2a2c2c;
+	--accent-foreground: #f4f5f5;
+	--destructive: #ff7b72;
+	--border: #282a2a;
+	--input: #3a3d3d;
 	--ring: #47ecc3;
+	--link: #47ecc3;
 	--chart-1: #338ced;
 	--chart-2: #e76624;
 	--chart-3: #00a888;
 	--chart-4: #d28e05;
-	--chart-5: oklch(0.269 0 0);
-	--sidebar: #060908;
-	--sidebar-foreground: oklch(0.985 0 0);
+	--chart-5: #8f6cf0;
+	--sidebar: #0a0b0b;
+	--sidebar-foreground: #f4f5f5;
 	--sidebar-primary: #47ecc3;
-	--sidebar-primary-foreground: oklch(0.985 0 0);
-	--sidebar-accent: #16211e;
-	--sidebar-accent-foreground: oklch(0.985 0 0);
-	--sidebar-border: oklch(1 0.02 170 / 11%);
-	--sidebar-ring: oklch(0.556 0 0);
-	--status-up: oklch(0.74 0.09 160);
-	--status-down: oklch(0.7 0.15 22);
-	--status-pending: oklch(0.8 0.1 82);
-	--status-maintenance: oklch(0.72 0.1 255);
-	--status-paused: oklch(0.68 0 0);
+	--sidebar-primary-foreground: #092a33;
+	--sidebar-accent: #2a2c2c;
+	--sidebar-accent-foreground: #f4f5f5;
+	--sidebar-border: #282a2a;
+	--sidebar-ring: #47ecc3;
+	--status-up: #5fc98a;
+	--status-down: #ff7b72;
+	--status-pending: #f0b849;
+	--status-maintenance: #7fb2f7;
+	--status-paused: #a5abaa;
 }
 
 @theme inline {
@@ -122,6 +130,8 @@
 	--color-accent-foreground: var(--accent-foreground);
 	--color-accent: var(--accent);
 	--color-muted-foreground: var(--muted-foreground);
+	--color-subtle-foreground: var(--subtle-foreground);
+	--color-link: var(--link);
 	--color-muted: var(--muted);
 	--color-secondary-foreground: var(--secondary-foreground);
 	--color-secondary: var(--secondary);
@@ -155,7 +165,7 @@
 @utility panel-down {
 	@apply rounded-xl border;
 	border-color: color-mix(in srgb, var(--status-down) 45%, var(--card));
-	background: color-mix(in srgb, var(--status-down) 10%, var(--card));
+	background: color-mix(in srgb, var(--status-down) 6%, var(--card));
 }
 @utility row-down {
 	background: color-mix(in srgb, var(--status-down) 6%, var(--card));
@@ -163,7 +173,7 @@
 
 @layer base {
 	* {
-		@apply border-border outline-ring/50;
+		@apply border-border outline-ring;
 	}
 	body {
 		@apply bg-background text-foreground;
@@ -171,4 +181,13 @@
 	html {
 		@apply font-sans;
 	}
+}
+
+/* uPlot ships fixed colours for its crosshair and drag selection. */
+.u-cursor-x,
+.u-cursor-y {
+	border-color: var(--muted-foreground) !important;
+}
+.u-select {
+	background: color-mix(in srgb, var(--foreground) 10%, transparent) !important;
 }

@@ -3,13 +3,12 @@
 	import Moon from '@lucide/svelte/icons/moon';
 	import Sun from '@lucide/svelte/icons/sun';
 	import { t } from '#lib/strings.js';
+	import { setDark, theme } from '#lib/theme.svelte.js';
 
-	let dark = $state(document.documentElement.classList.contains('dark'));
+	const dark = $derived(theme.dark);
 
 	function toggle() {
-		dark = !dark;
-		document.documentElement.classList.toggle('dark', dark);
-		localStorage.setItem('theme', dark ? 'dark' : 'light');
+		setDark(!dark);
 	}
 </script>
 

@@ -10,7 +10,7 @@
 	class="grid grid-cols-1 gap-4 panel p-4 sm:p-4.5 xl:grid-cols-[15rem_minmax(0,40rem)] xl:gap-10"
 >
 	<div class="grid max-w-xl content-start gap-1">
-		<h2 class="font-medium">{title}</h2>
+		<h2 class="font-semibold">{title}</h2>
 		{#if description}<p class="text-sm text-muted-foreground">{description}</p>{/if}
 	</div>
 	<div class="max-w-2xl min-w-0">{@render children()}</div>
