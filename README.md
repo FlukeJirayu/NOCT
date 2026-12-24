@@ -33,6 +33,7 @@ signed webhook.
 - [Upgrade](#upgrade)
 - [Roll back](#roll-back)
 - [Backup](#backup)
+- [Move Noct to another machine](#move-noct-to-another-machine)
 - [Configuration](#configuration)
 - [Monitor types](#monitor-types)
 - [How a check becomes an alert](#how-a-check-becomes-an-alert)
@@ -353,6 +354,60 @@ database /data/monitor.db was written by a newer Noct version: its schema versio
 Run the newer version again, or restore a backup from before the upgrade as under
 [Roll back](#roll-back).
 
+## Move Noct to another machine
+
+Settings has a card that writes all monitors and notification channels to a JSON file and reads
+such a file on another Noct.
+
+1. On the old machine, open Settings and press **Export to a file**. Tick **Include passwords
+   and tokens** to move them too.
+2. Install Noct on the new machine and create the admin account.
+3. There, open Settings and choose the file under **Import from a file**. Noct first shows what
+   it would create, skip and refuse, and changes nothing until you press **Import**.
+4. Follow the links in the result to enter what the file did not have.
+
+To move everything, history and account included, move the database instead: make a
+[backup](#backup) and [restore](#restore) it on the new machine. An export is for a fresh start
+with the same settings, or for adding them to a Noct that already has others.
+
+| In the file | Not in the file |
+|---|---|
+| Monitors of every type with all their settings, tags and paused state | Check history, status changes and uptime |
+| Notification channels, and which monitor uses which | The admin account, sessions and API keys |
+| | Settings from environment variables, such as `PUBLIC_URL` |
+
+**Secrets.** Without the option, the file has nothing that a
+[read-only API key](#api-metrics-and-automation) cannot see. These are left out, and `secrets`
+of each item lists them:
+- header values and the body of an `http` monitor, and the token of a `push` monitor
+- everything in the URL of an `http` or `metric` monitor and of a webhook channel except the
+  scheme, host and port. A path can be a secret, so this includes a harmless one like `/health`
+- Discord webhook URLs, Telegram bot tokens, SMTP passwords and webhook signing secrets
+
+With the option, the file has all of them in plain text. Keep it in a safe place and delete it
+after the import.
+
+**What an import does with a missing secret:**
+- A monitor that lacks a URL, header or body is created paused. Enter the value, then resume it.
+- A channel is created and linked, but shows an error and cannot send until you enter the
+  missing value. Then send a test message, which clears the error. Without only its signing
+  secret, a webhook still sends, unsigned.
+- A `push` monitor gets a new token, so its push URL changes: update the program that sends the
+  signal. With secrets in the file it keeps its token, but the host in the URL is the new one.
+
+**Importing twice** creates nothing twice. Monitors are matched by name, and channels by type
+and name; one that exists is skipped. A name that occurs twice, in the file or in Noct, is
+reported and not imported, so rename one first. An import never deletes anything.
+
+**After the import** the monitors run at once, without a restart. A monitor that is down on the
+new machine sends a normal alert after its retries. Stop the old Noct first if you do not want
+alerts from both.
+
+A `docker` monitor needs `DOCKER_HOST` on the new machine and is refused without it. A file can
+have at most 1 MiB and 1000 monitors; move a larger installation with a database backup.
+
+The same is in the API, see [Export and import](#api-metrics-and-automation).
+
 ## Configuration
 
 Configuration is through environment variables. There is no config file. Two settings also
@@ -423,8 +478,8 @@ certificate in front of it:
 Recreate the container to apply the changes.
 
 With an `https` `PUBLIC_URL`, Noct refuses these requests with `403` unless they arrived over
-`https`, because they carry a password or a key: login, creating the admin account, changing
-the password and creating an API key. A request counts as `https` when it comes from an
+`https`, because they can carry passwords or keys: login, creating the admin account, changing
+the password, creating an API key, and exporting or importing settings. A request counts as `https` when it comes from an
 address in `TRUSTED_PROXIES` and `X-Forwarded-Proto` is `https`. If the header has several
 values, each must be `https`. From any other address the header is ignored, also from
 `localhost`.
@@ -866,6 +921,28 @@ One monitor that fails does not stop the others, so check `failed` also when the
 `200`. `reason` is `not_found` or `error`; for `error` the log has the cause. Invalid input,
 such as an unknown channel, is a `422` and changes nothing.
 
+**Export and import.** `GET /api/v1/export` returns the file described under
+[Move Noct to another machine](#move-noct-to-another-machine). `?secrets=true` includes the
+secrets and needs a key with full access. `POST /api/v1/import` takes the file:
+
+```bash
+curl -H 'Authorization: Bearer noct_...' -o noct.json 'https://old.example.com/api/v1/export?secrets=true'
+curl -X POST 'https://new.example.com/api/v1/import?dryRun=true' \
+  -H 'Authorization: Bearer noct_...' -H 'Content-Type: application/json' -d @noct.json
+```
+
+- `dryRun=true` answers what would happen and writes nothing.
+- `mode=update` overwrites monitors and channels that exist, instead of skipping them. A secret
+  that the file does not have keeps its stored value, unless the address changes too: then the
+  item is refused with `address_differs`, because the secret would go to another host. Links to
+  channels are added and never removed.
+- The answer has `created` and `updated` (counts), `skipped`, `failed` (with a `reason`),
+  `needsSecrets` and `unlinked` (channels that could not be linked). One item that fails does not
+  stop the others, so check `failed` also when the answer is `200`. A `422` means that the file
+  itself is invalid and nothing was changed.
+- Unknown fields in the file are ignored. A file with an unknown `noct.format` is refused.
+- When `PUBLIC_URL` is https, both requests must arrive over https, as a login must.
+
 **Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
 newest first. Filter with `since` and `status`, for example `?status=down` for outages.
 
@@ -985,8 +1062,8 @@ Send these alerts by a route that does not go through Noct.
   streams opened with that credential, not only future requests.
 - **Secrets on disk.** Notification secrets (bot tokens, SMTP passwords, webhook keys)
   are stored in plaintext in `monitor.db`, so protect that file, which is created with
-  mode `0600`. The API never returns these after they are saved, and hides other secrets, such
-  as push tokens, from a read-only API key.
+  mode `0600`. The API returns these after they are saved only in an export with
+  `secrets=true`, and hides other secrets, such as push tokens, from a read-only API key.
 - **Private targets are allowed.** Monitors may point at private and loopback addresses,
   since checking the LAN is the point of self-hosting. Anyone with the admin login can
   make the server probe its own network.
