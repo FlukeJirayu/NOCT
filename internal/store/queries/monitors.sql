@@ -25,6 +25,9 @@ RETURNING *;
 -- name: SetMonitorStatus :exec
 UPDATE monitors SET status = ? WHERE id = ?;
 
+-- name: SetMonitorPushToken :exec
+UPDATE monitors SET push_token = ? WHERE id = ?;
+
 -- name: SetMonitorCert :exec
 UPDATE monitors SET cert_expires_at = ?, cert_issuer = ? WHERE id = ?;
 

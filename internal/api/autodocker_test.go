@@ -397,7 +397,7 @@ func TestAutoMonitorJoinKeepsEdit(t *testing.T) {
 	go func() { done <- w.poll(context.Background(), start.Add(minUptime)) }()
 	time.Sleep(100 * time.Millisecond) // the watcher gets as far as it can
 	in := MonitorInput{Name: "renamed", Type: Docker, Docker: &DockerConfig{Containers: []string{"shop-web", "shop-db"}}, IntervalSeconds: new(120), TimeoutSeconds: new(10)}
-	_, err := w.s.updateMonitor(context.Background(), UpdateMonitorRequestObject{MonitorId: m.Id, Body: &in}, nil)
+	_, err := w.s.updateMonitor(context.Background(), UpdateMonitorRequestObject{MonitorId: m.Id, Body: &in}, nil, nil)
 	w.s.editMu.Unlock()
 	if err := errors.Join(err, <-done); err != nil {
 		t.Fatal(err)

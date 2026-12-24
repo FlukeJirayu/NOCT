@@ -409,6 +409,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Monitors and notification channels as one JSON file
+         * @description For moving Noct to another machine with `POST /import`. The file has no history, users,
+         *     sessions or API keys, and names channels instead of using ids. Without `secrets=true` it
+         *     has nothing that an API key with scope `read` cannot see: a URL is cut to its scheme,
+         *     host and port, other secrets are left out, and `secrets` of each item lists the fields.
+         */
+        get: operations["exportConfiguration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create monitors and notification channels from an exported file
+         * @description Finds existing monitors by name and channels by type and name. Never deletes anything.
+         *     A 422 means that the file as a whole is invalid and nothing was changed. Otherwise the
+         *     answer is 200 and one item that fails does not stop the others. Unknown fields are
+         *     ignored. The body can have at most 1 MiB.
+         *
+         *     An item whose secret is not in the file is created without it and listed in
+         *     `needsSecrets`: a monitor starts paused, a channel shows an error until the secret is
+         *     entered. A push monitor without `pushToken` gets a new token, so its push URL changes.
+         *     Imported monitors are checked at once, and alert as any new monitor does.
+         */
+        post: operations["importConfiguration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/events": {
         parameters: {
             query?: never;
@@ -1164,6 +1215,98 @@ export interface components {
             webhook?: {
                 url: string;
             };
+        };
+        /** @description The file of `GET /export` and `POST /import` */
+        Configuration: {
+            noct: {
+                /**
+                 * @description Format of this file. A Noct that does not know it refuses the file
+                 * @enum {integer}
+                 */
+                format: 1;
+                /** @description The Noct version that wrote the file */
+                version?: string;
+                /** Format: date-time */
+                exportedAt?: string;
+            };
+            monitors: components["schemas"]["ConfigurationMonitor"][];
+            notifications: components["schemas"]["ConfigurationNotification"][];
+        };
+        /** @description `notificationIds` is not written and is ignored on import: ids differ between machines */
+        ConfigurationMonitor: components["schemas"]["MonitorInput"] & {
+            /** @default false */
+            paused: boolean;
+            /** @description The notifications of the monitor */
+            channels?: components["schemas"]["ChannelRef"][];
+            /** @description Secret. The token in the URL of a push monitor */
+            pushToken?: string;
+            secrets?: components["schemas"]["RemovedSecrets"];
+        };
+        ConfigurationNotification: components["schemas"]["NotificationInput"] & {
+            secrets?: components["schemas"]["RemovedSecrets"];
+        };
+        /**
+         * @description Fields of this item whose value is not in the file, such as `http.headers.Authorization`.
+         *     For a URL field, the file has only the scheme, host and port.
+         */
+        RemovedSecrets: string[];
+        ChannelRef: {
+            type: components["schemas"]["NotificationType"];
+            name: string;
+        };
+        ImportResult: {
+            dryRun: boolean;
+            created: components["schemas"]["ImportCount"];
+            updated: components["schemas"]["ImportCount"];
+            /** @description Items that exist already */
+            skipped: {
+                kind: components["schemas"]["ImportKind"];
+                name: string;
+            }[];
+            failed: components["schemas"]["ImportFailure"][];
+            /** @description Items that were created or updated but lack a secret */
+            needsSecrets: components["schemas"]["ImportNeedsSecrets"][];
+            /** @description Links to channels that were not made, because the channel is missing, failed or not unique */
+            unlinked: {
+                monitor: string;
+                channel: components["schemas"]["ChannelRef"];
+            }[];
+        };
+        ImportCount: {
+            monitors: number;
+            notifications: number;
+        };
+        /** @enum {string} */
+        ImportKind: "monitor" | "notification";
+        ImportFailure: {
+            kind: components["schemas"]["ImportKind"];
+            name: string;
+            /**
+             * @description `duplicate_in_file`, `duplicate_here`: the name is not unique, so the match would be
+             *     a guess. `type_differs`: the existing monitor has another type. `address_differs`:
+             *     keeping the stored secrets would send them to another host. `invalid`: see `errors`.
+             *     `error`: the server could not do it; the log says why.
+             * @enum {string}
+             */
+            reason: "duplicate_in_file" | "duplicate_here" | "type_differs" | "address_differs" | "push_token_in_use" | "invalid" | "error";
+            /** @description Field errors, for `invalid` */
+            errors: {
+                field: string;
+                message: string;
+            }[];
+        };
+        ImportNeedsSecrets: {
+            kind: components["schemas"]["ImportKind"];
+            /**
+             * Format: int64
+             * @description null for an item that does not exist yet, in a dry run
+             */
+            id: number | null;
+            name: string;
+            /** @description `pushToken`: the monitor has a new push URL */
+            fields: string[];
+            /** @description The monitor does not run until it is resumed */
+            paused: boolean;
         };
         /**
          * @description `read`: only reading, with push tokens, header values, request bodies and all of a URL
@@ -2021,6 +2164,77 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    exportConfiguration: {
+        parameters: {
+            query?: {
+                /** @description Include passwords, tokens and full URLs. Refused for an API key with scope `read` */
+                secrets?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Configuration"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `secrets=true` with an API key of scope `read` (`type` is `urn:noct:read-only-key`), or the request did not arrive over https, see the `HttpsRequired` response. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importConfiguration: {
+        parameters: {
+            query?: {
+                /** @description Only answer what would happen */
+                dryRun?: boolean;
+                /**
+                 * @description What to do with an item that exists. `create` skips it. `update` replaces its
+                 *     settings and adds missing links to channels, but removes no link, and a secret that
+                 *     the file does not have keeps its stored value.
+                 */
+                mode?: "create" | "update";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Configuration"];
+            };
+        };
+        responses: {
+            /** @description What was done, and what was not */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["HttpsRequired"];
+            422: components["responses"]["ValidationError"];
         };
     };
     streamEvents: {

@@ -62,9 +62,11 @@ func csrf(next http.Handler) http.Handler {
 // httpsRequired is the problem type of a refusal by needsHTTPS. The web UI matches on it.
 const httpsRequired = "urn:noct:https-required"
 
-// needsHTTPS lists the operations that carry a password, the setup token or a new API key.
+// needsHTTPS lists the operations that carry a password, the setup token, a new API key or a
+// configuration file, which can hold every secret.
 // With an https PUBLIC_URL they are refused over plain http. oapi-codegen capitalizes the ids.
-var needsHTTPS = map[string]bool{"Setup": true, "Login": true, "ChangePassword": true, "CreateApiKey": true}
+var needsHTTPS = map[string]bool{"Setup": true, "Login": true, "ChangePassword": true, "CreateApiKey": true,
+	"ExportConfiguration": true, "ImportConfiguration": true}
 
 // readOnlyKey is the problem type of a refusal because of the scope of the API key.
 const readOnlyKey = "urn:noct:read-only-key"
@@ -96,6 +98,10 @@ func (l *refusalLog[K]) allow(source K, now time.Time) bool {
 func (s *Server) contract(router routers.Router, next http.Handler) http.Handler {
 	refusals := refusalLog[netip.Addr]{last: map[netip.Addr]time.Time{}}
 	keyRefusals := refusalLog[string]{last: map[string]time.Time{}}
+	opts := &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, MultiError: true}
+	// By default the text of every error has the whole schema in it, which nobody reads: a file
+	// of 1 MiB with only mistakes would take 20 s to refuse.
+	opts.WithCustomSchemaErrorFunc(func(err *openapi3.SchemaError) string { return err.Reason })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), keyClientIP, s.Sessions.Config.ClientIP(r))
 		ctx = context.WithValue(ctx, keyBaseURL, baseURL(s.Sessions.Config, r))
@@ -161,7 +167,7 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 			Request:    rr,
 			PathParams: params,
 			Route:      route,
-			Options:    &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, MultiError: true},
+			Options:    opts,
 		})
 		var tooLarge *http.MaxBytesError
 		switch {
@@ -236,6 +242,9 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, ctx contex
 	return context.WithValue(ctx, keyCredential, sessionOwner(token)), nil
 }
 
+// maxFieldErrors keeps the answer to a broken import file short; a form never has this many.
+const maxFieldErrors = 100
+
 // validationProblem maps kin-openapi errors to 422 with per-field errors, or 400 when
 // the body or a parameter could not be parsed at all.
 func validationProblem(err error) Problem {
@@ -292,6 +301,6 @@ func validationProblem(err error) Problem {
 		Field   string `json:"field"`
 		Message string `json:"message"`
 	}{}
-	*p.Errors = append(*p.Errors, fields...)
+	*p.Errors = append(*p.Errors, fields[:min(len(fields), maxFieldErrors)]...)
 	return p
 }

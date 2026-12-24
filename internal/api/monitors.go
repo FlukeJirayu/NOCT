@@ -132,11 +132,18 @@ func setNotifications(ctx context.Context, q *store.Queries, monitorID int64, id
 }
 
 func (s *Server) CreateMonitor(ctx context.Context, req CreateMonitorRequestObject) (CreateMonitorResponseObject, error) {
-	return s.createMonitor(ctx, req, nil)
+	return s.createMonitor(ctx, req, createOptions{})
 }
 
-// createMonitor is POST /monitors; auto is the row's auto_containers.
-func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObject, auto []string) (CreateMonitorResponseObject, error) {
+// createOptions is what POST /monitors has no field for.
+type createOptions struct {
+	auto      []string // auto_containers of the row
+	paused    bool
+	pushToken string // "" makes a new one
+}
+
+// createMonitor is POST /monitors.
+func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObject, opt createOptions) (CreateMonitorResponseObject, error) {
 	notifs, err := store.New(s.Store.R).ListNotificationRefs(ctx)
 	if err != nil {
 		return nil, err
@@ -157,10 +164,16 @@ func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObje
 	now := time.Now().UnixMilli()
 	var pushToken *string
 	if f.typ == Push {
-		b := make([]byte, 24)
-		_, _ = rand.Read(b)
-		t := base64.RawURLEncoding.EncodeToString(b) // 32 characters
-		pushToken = &t
+		if opt.pushToken == "" {
+			b := make([]byte, 24)
+			_, _ = rand.Read(b)
+			opt.pushToken = base64.RawURLEncoding.EncodeToString(b) // 32 characters
+		}
+		pushToken = &opt.pushToken
+	}
+	status := Pending
+	if opt.paused {
+		status = Paused
 	}
 	var row store.Monitor
 	err = s.Store.Tx(ctx, func(q *store.Queries) error {
@@ -168,8 +181,8 @@ func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObje
 		row, err = q.CreateMonitor(ctx, store.CreateMonitorParams{
 			PushToken: pushToken,
 			Name:      f.name, Type: string(f.typ), IntervalS: f.interval, RetryIntervalS: f.retryInterval, TimeoutS: f.timeout,
-			Retries: f.retries, ResendEvery: f.resendEvery, UpsideDown: f.upsideDown, Status: string(Pending),
-			Tags: f.tags, Config: f.config, CreatedAt: now, UpdatedAt: now, AutoContainers: autoJSON(auto),
+			Retries: f.retries, ResendEvery: f.resendEvery, UpsideDown: f.upsideDown, Status: string(status),
+			Tags: f.tags, Config: f.config, CreatedAt: now, UpdatedAt: now, AutoContainers: autoJSON(opt.auto),
 		})
 		if err != nil {
 			return err
@@ -196,11 +209,12 @@ func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObje
 func (s *Server) UpdateMonitor(ctx context.Context, req UpdateMonitorRequestObject) (UpdateMonitorResponseObject, error) {
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
-	return s.updateMonitor(ctx, req, nil)
+	return s.updateMonitor(ctx, req, nil, nil)
 }
 
-// updateMonitor is PUT /monitors/{id}; auto is the row's new auto_containers. Call with editMu held.
-func (s *Server) updateMonitor(ctx context.Context, req UpdateMonitorRequestObject, auto []string) (UpdateMonitorResponseObject, error) {
+// updateMonitor is PUT /monitors/{id}; auto is the row's new auto_containers and pushToken its
+// new push token, nil to keep it. Call with editMu held.
+func (s *Server) updateMonitor(ctx context.Context, req UpdateMonitorRequestObject, auto []string, pushToken *string) (UpdateMonitorResponseObject, error) {
 	r := store.New(s.Store.R)
 	old, err := r.GetMonitor(ctx, req.MonitorId)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -231,6 +245,11 @@ func (s *Server) updateMonitor(ctx context.Context, req UpdateMonitorRequestObje
 		})
 		if err != nil {
 			return err
+		}
+		if pushToken != nil {
+			if err := q.SetMonitorPushToken(ctx, store.SetMonitorPushTokenParams{PushToken: pushToken, ID: old.ID}); err != nil {
+				return err
+			}
 		}
 		if f.config != old.Config { // new target: the stored cert belongs to the old one
 			if err := q.SetMonitorCert(ctx, store.SetMonitorCertParams{ID: old.ID}); err != nil {

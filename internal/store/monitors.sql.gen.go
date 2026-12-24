@@ -403,6 +403,20 @@ func (q *Queries) SetMonitorCert(ctx context.Context, arg SetMonitorCertParams) 
 	return err
 }
 
+const setMonitorPushToken = `-- name: SetMonitorPushToken :exec
+UPDATE monitors SET push_token = ? WHERE id = ?
+`
+
+type SetMonitorPushTokenParams struct {
+	PushToken *string
+	ID        int64
+}
+
+func (q *Queries) SetMonitorPushToken(ctx context.Context, arg SetMonitorPushTokenParams) error {
+	_, err := q.db.ExecContext(ctx, setMonitorPushToken, arg.PushToken, arg.ID)
+	return err
+}
+
 const setMonitorStatus = `-- name: SetMonitorStatus :exec
 UPDATE monitors SET status = ? WHERE id = ?
 `

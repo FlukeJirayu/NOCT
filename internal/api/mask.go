@@ -4,6 +4,7 @@ import "net/url"
 
 // What a read-only API key sees instead of a value that could let it act: anyone with a push
 // token can report for that monitor, and headers, bodies and URLs can carry credentials.
+// GET /export leaves out the same values, for every credential, unless asked for secrets.
 // TestReadOnlyKeyOperations and TestReadOnlyKeyEvents fail when an answer still has one.
 
 const masked = "***"
@@ -33,6 +34,12 @@ func maskMonitor(m *Monitor) {
 	}
 	if m.Push != nil {
 		m.Push = &PushConfig{}
+	}
+}
+
+func maskNotification(n *Notification) { // toNotification leaves out every other secret
+	if n.Webhook != nil {
+		n.Webhook.Url = maskURL(n.Webhook.Url)
 	}
 }
 

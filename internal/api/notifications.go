@@ -10,6 +10,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,10 +64,15 @@ func toNotification(n store.Notification) Notification {
 }
 
 // notificationConfig validates in and returns the config to store. stored is the current
-// config on PUT ("" on POST); a secret sent as "" keeps its stored value.
-func notificationConfig(in NotificationInput, stored string) (string, []fieldError) {
+// config on PUT ("" on POST); a secret sent as "" keeps its stored value. Fields in missing are
+// not checked: an import may lack their value.
+func notificationConfig(in NotificationInput, stored string, missing ...string) (string, []fieldError) {
 	var errs []fieldError
-	add := func(f, m string) { errs = append(errs, fieldError{Field: f, Message: m}) }
+	add := func(f, m string) {
+		if !slices.Contains(missing, f) {
+			errs = append(errs, fieldError{Field: f, Message: m})
+		}
+	}
 	set := map[NotificationType]bool{Line: in.Line != nil, Discord: in.Discord != nil, Telegram: in.Telegram != nil, Email: in.Email != nil, Webhook: in.Webhook != nil}
 	for t, ok := range set {
 		if ok && t != in.Type {
@@ -186,8 +192,8 @@ func (s *Server) ListNotifications(ctx context.Context, _ ListNotificationsReque
 	items := make([]Notification, len(rows))
 	for i, r := range rows {
 		items[i] = toNotification(r)
-		if w := items[i].Webhook; w != nil && readOnlyFrom(ctx) {
-			w.Url = maskURL(w.Url)
+		if readOnlyFrom(ctx) {
+			maskNotification(&items[i])
 		}
 	}
 	return ListNotifications200JSONResponse{Items: items}, nil

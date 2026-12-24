@@ -253,7 +253,7 @@ func (r *Runner) Push(id int64, up bool, msg string, responseMs *int) error {
 	return nil
 }
 
-// Added schedules a new monitor for an immediate first check.
+// Added schedules a new monitor for an immediate first check, unless it is paused.
 func (r *Runner) Added(row store.Monitor) error {
 	l, err := newLive(row, monitor.State{Status: monitor.Status(row.Status)})
 	if err != nil {
@@ -262,7 +262,9 @@ func (r *Runner) Added(row store.Monitor) error {
 	r.mu.Lock()
 	r.live[row.ID] = l
 	r.mu.Unlock()
-	r.schedule(row.ID, firstDelay(row))
+	if l.state.Status != monitor.Paused {
+		r.schedule(row.ID, firstDelay(row))
+	}
 	return nil
 }
 

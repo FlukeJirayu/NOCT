@@ -326,7 +326,7 @@ func (s *Server) setContainers(ctx context.Context, row store.Monitor, container
 		IntervalSeconds: &m.IntervalSeconds, RetryIntervalSeconds: m.RetryIntervalSeconds, TimeoutSeconds: &m.TimeoutSeconds,
 		Retries: &m.Retries, ResendEveryChecks: &m.ResendEveryChecks, UpsideDown: &m.UpsideDown, Tags: &m.Tags,
 	}
-	res, err := s.updateMonitor(ctx, UpdateMonitorRequestObject{MonitorId: m.Id, Body: &in}, auto)
+	res, err := s.updateMonitor(ctx, UpdateMonitorRequestObject{MonitorId: m.Id, Body: &in}, auto, nil)
 	if err != nil {
 		return err
 	}
@@ -344,7 +344,7 @@ func (s *Server) autoMonitor(ctx context.Context, name, container string) error 
 		IntervalSeconds: new(60), TimeoutSeconds: new(10), Retries: new(1), ResendEveryChecks: new(0),
 		UpsideDown: new(false), Tags: &[]string{"docker", "auto"},
 	}
-	res, err := s.createMonitor(ctx, CreateMonitorRequestObject{Body: &in}, []string{container})
+	res, err := s.createMonitor(ctx, CreateMonitorRequestObject{Body: &in}, createOptions{auto: []string{container}})
 	if err != nil {
 		return err
 	}

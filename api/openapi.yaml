@@ -623,6 +623,84 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  # ---------- export and import ----------
+  /export:
+    get:
+      tags: [system]
+      operationId: exportConfiguration
+      summary: Monitors and notification channels as one JSON file
+      description: |
+        For moving Noct to another machine with `POST /import`. The file has no history, users,
+        sessions or API keys, and names channels instead of using ids. Without `secrets=true` it
+        has nothing that an API key with scope `read` cannot see: a URL is cut to its scheme,
+        host and port, other secrets are left out, and `secrets` of each item lists the fields.
+      parameters:
+        - name: secrets
+          in: query
+          schema: { type: boolean, default: false }
+          description: Include passwords, tokens and full URLs. Refused for an API key with scope `read`
+      responses:
+        "200":
+          description: The file
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+            Cache-Control:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Configuration" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: >
+            `secrets=true` with an API key of scope `read` (`type` is `urn:noct:read-only-key`),
+            or the request did not arrive over https, see the `HttpsRequired` response.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /import:
+    post:
+      tags: [system]
+      operationId: importConfiguration
+      summary: Create monitors and notification channels from an exported file
+      description: |
+        Finds existing monitors by name and channels by type and name. Never deletes anything.
+        A 422 means that the file as a whole is invalid and nothing was changed. Otherwise the
+        answer is 200 and one item that fails does not stop the others. Unknown fields are
+        ignored. The body can have at most 1 MiB.
+
+        An item whose secret is not in the file is created without it and listed in
+        `needsSecrets`: a monitor starts paused, a channel shows an error until the secret is
+        entered. A push monitor without `pushToken` gets a new token, so its push URL changes.
+        Imported monitors are checked at once, and alert as any new monitor does.
+      parameters:
+        - name: dryRun
+          in: query
+          schema: { type: boolean, default: false }
+          description: Only answer what would happen
+        - name: mode
+          in: query
+          schema: { type: string, enum: [create, update], default: create }
+          description: |
+            What to do with an item that exists. `create` skips it. `update` replaces its
+            settings and adds missing links to channels, but removes no link, and a secret that
+            the file does not have keeps its stored value.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Configuration" }
+      responses:
+        "200":
+          description: What was done, and what was not
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/HttpsRequired" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
   # ---------- realtime ----------
   /events:
     get:
@@ -1678,6 +1756,154 @@ components:
           required: [url]
           properties:
             url: { type: string }
+
+    Configuration:
+      type: object
+      description: The file of `GET /export` and `POST /import`
+      required: [noct, monitors, notifications]
+      properties:
+        noct:
+          type: object
+          required: [format]
+          properties:
+            format:
+              type: integer
+              enum: [1]
+              description: Format of this file. A Noct that does not know it refuses the file
+            version: { type: string, description: The Noct version that wrote the file }
+            exportedAt: { type: string, format: date-time }
+        monitors:
+          type: array
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/ConfigurationMonitor" }
+        notifications:
+          type: array
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/ConfigurationNotification" }
+
+    ConfigurationMonitor:
+      description: "`notificationIds` is not written and is ignored on import: ids differ between machines"
+      allOf:
+        - $ref: "#/components/schemas/MonitorInput"
+        - type: object
+          properties:
+            paused: { type: boolean, default: false }
+            channels:
+              type: array
+              maxItems: 1000
+              items: { $ref: "#/components/schemas/ChannelRef" }
+              description: The notifications of the monitor
+            pushToken:
+              type: string
+              pattern: "^[A-Za-z0-9_-]{32}$"
+              description: Secret. The token in the URL of a push monitor
+            secrets: { $ref: "#/components/schemas/RemovedSecrets" }
+
+    ConfigurationNotification:
+      allOf:
+        - $ref: "#/components/schemas/NotificationInput"
+        - type: object
+          properties:
+            secrets: { $ref: "#/components/schemas/RemovedSecrets" }
+
+    RemovedSecrets:
+      type: array
+      maxItems: 1000
+      items: { type: string }
+      description: |
+        Fields of this item whose value is not in the file, such as `http.headers.Authorization`.
+        For a URL field, the file has only the scheme, host and port.
+
+    ChannelRef:
+      type: object
+      required: [type, name]
+      properties:
+        type: { $ref: "#/components/schemas/NotificationType" }
+        name: { type: string }
+
+    ImportResult:
+      type: object
+      required: [dryRun, created, updated, skipped, failed, needsSecrets, unlinked]
+      properties:
+        dryRun: { type: boolean }
+        created: { $ref: "#/components/schemas/ImportCount" }
+        updated: { $ref: "#/components/schemas/ImportCount" }
+        skipped:
+          type: array
+          description: Items that exist already
+          items:
+            type: object
+            required: [kind, name]
+            properties:
+              kind: { $ref: "#/components/schemas/ImportKind" }
+              name: { type: string }
+        failed:
+          type: array
+          items: { $ref: "#/components/schemas/ImportFailure" }
+        needsSecrets:
+          type: array
+          description: Items that were created or updated but lack a secret
+          items: { $ref: "#/components/schemas/ImportNeedsSecrets" }
+        unlinked:
+          type: array
+          description: Links to channels that were not made, because the channel is missing, failed or not unique
+          items:
+            type: object
+            required: [monitor, channel]
+            properties:
+              monitor: { type: string }
+              channel: { $ref: "#/components/schemas/ChannelRef" }
+
+    ImportCount:
+      type: object
+      required: [monitors, notifications]
+      properties:
+        monitors: { type: integer }
+        notifications: { type: integer }
+
+    ImportKind:
+      type: string
+      enum: [monitor, notification]
+
+    ImportFailure:
+      type: object
+      required: [kind, name, reason, errors]
+      properties:
+        kind: { $ref: "#/components/schemas/ImportKind" }
+        name: { type: string }
+        reason:
+          type: string
+          enum: [duplicate_in_file, duplicate_here, type_differs, address_differs, push_token_in_use, invalid, error]
+          description: |
+            `duplicate_in_file`, `duplicate_here`: the name is not unique, so the match would be
+            a guess. `type_differs`: the existing monitor has another type. `address_differs`:
+            keeping the stored secrets would send them to another host. `invalid`: see `errors`.
+            `error`: the server could not do it; the log says why.
+        errors:
+          type: array
+          description: Field errors, for `invalid`
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+
+    ImportNeedsSecrets:
+      type: object
+      required: [kind, id, name, fields, paused]
+      properties:
+        kind: { $ref: "#/components/schemas/ImportKind" }
+        id:
+          type: [integer, "null"]
+          format: int64
+          description: null for an item that does not exist yet, in a dry run
+        name: { type: string }
+        fields:
+          type: array
+          items: { type: string }
+          description: "`pushToken`: the monitor has a new push URL"
+        paused: { type: boolean, description: The monitor does not run until it is resumed }
 
     ApiKeyScope:
       type: string

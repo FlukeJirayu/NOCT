@@ -28,6 +28,9 @@ func Sign(secret string, body []byte) string {
 // carries only the HTTP status: echoing the reply body would let the test button read
 // internal pages (decided 22 Dec 2026). Redirects are not followed for the same reason.
 func sendWebhook(ctx context.Context, c *http.Client, cfg WebhookConfig, e Event) error {
+	if cfg.URL == "" {
+		return ErrSecretMissing
+	}
 	body, _ := json.Marshal(e)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.URL, bytes.NewReader(body))
 	if err != nil {
