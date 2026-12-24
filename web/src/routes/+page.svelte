@@ -27,7 +27,14 @@
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import type { Cell } from '#lib/status-grid.js';
-	import { outageTrend, ramTrend, sparkRange, verdict } from '#lib/trend.js';
+	import {
+		outageTrend,
+		ramTrend,
+		responseScale,
+		sparkRange,
+		uptimeScale,
+		verdict
+	} from '#lib/trend.js';
 	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
@@ -80,26 +87,40 @@
 
 	let overview = $state<Overview | null>(null); // kept when a later request fails
 	let overviewFailed = $state(false);
+	let overviewRequest = 0;
 
 	async function loadOverview() {
+		const mine = ++overviewRequest;
 		const { data: latest } = await api.GET('/overview').catch(() => ({ data: undefined }));
+		if (mine !== overviewRequest) return;
 		overviewFailed = !latest;
 		if (latest) overview = latest;
 	}
 
-	// Again whenever a monitor changes status, and each minute so old outages drop out.
-	const statuses = $derived(monitors.items.map((m) => `${m.id}:${m.status}`).join());
-	$effect(() => {
-		void statuses;
+	function refresh() {
 		void loadChanges();
 		void loadOverview();
+	}
+
+	// Again a second after monitors change status, so that many at once make one request, and
+	// each minute so old outages drop out.
+	const statuses = $derived(monitors.items.map((m) => `${m.id}:${m.status}`).join());
+	let first = true;
+	$effect(() => {
+		void statuses;
+		if (first) {
+			first = false;
+			refresh();
+			return;
+		}
+		const timer = setTimeout(refresh, 1000);
+		return () => clearTimeout(timer);
 	});
 	$effect(() => {
 		const timer = setInterval(() => {
 			if (document.hidden) return;
 			void invalidate('app:memory');
-			void loadChanges();
-			void loadOverview();
+			refresh();
 		}, MINUTE);
 		return () => clearInterval(timer);
 	});
@@ -141,6 +162,7 @@
 
 	const M = L.metrics;
 	const overviewLoading = $derived(!overview && !overviewFailed);
+	const overviewStale = $derived(overview !== null && overviewFailed);
 	const overviewMessage = $derived(!overview && overviewFailed ? t.detail.loadFailed : undefined);
 	const response = $derived(overview?.points.map((p) => p.avgResponseMs) ?? []);
 	const responseRange = $derived(sparkRange(response));
@@ -593,59 +615,72 @@
 		</section>
 	{/if}
 
-	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-		<MetricCard
-			title={M.response}
-			value={overview?.current.avgResponseMs ?? '–'}
-			unit={overview?.current.avgResponseMs == null ? undefined : 'ms'}
-			sub={overview?.current.avgResponseMs == null ? noResponse : M.httpOnly}
-			delta={responseDelta}
-			loading={overviewLoading}
-			message={overviewMessage}
-		>
-			{#if responseRange}
-				<Sparkline
-					values={response}
-					label={M.hourly(
+	{#snippet line(
+		values: (number | null)[],
+		what: string,
+		scale: { min: number; max: number },
+		min: string,
+		max: string
+	)}
+		<Sparkline {values} {scale} label={M.hourly(what, min, max)} />
+		<p class="mt-1 text-xs text-muted-foreground tabular-nums" aria-hidden="true">
+			{M.range(min, max)}
+		</p>
+	{/snippet}
+	<div>
+		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+			<MetricCard
+				title={M.response}
+				value={overview?.current.avgResponseMs ?? '–'}
+				unit={overview?.current.avgResponseMs == null ? undefined : 'ms'}
+				sub={overview?.current.avgResponseMs == null ? noResponse : M.httpOnly}
+				delta={responseDelta}
+				loading={overviewLoading}
+				message={overviewMessage}
+			>
+				{#if responseRange}{@render line(
+						response,
 						M.response,
+						responseScale(responseRange),
 						t.monitor.ms(responseRange.min),
 						t.monitor.ms(responseRange.max)
-					)}
-				/>
-			{/if}
-		</MetricCard>
+					)}{/if}
+			</MetricCard>
 
-		<MetricCard
-			title={M.uptime}
-			value={overview?.current.uptime ?? '–'}
-			unit={overview?.current.uptime == null ? undefined : '%'}
-			sub={overview?.current.uptime == null ? noUptime : M.allTypes}
-			delta={uptimeDelta}
-			loading={overviewLoading}
-			message={overviewMessage}
-		>
-			{#if uptimeRange}
-				<Sparkline
-					values={uptime}
-					label={M.hourly(M.uptimeLine, `${uptimeRange.min}%`, `${uptimeRange.max}%`)}
-				/>
-			{/if}
-		</MetricCard>
+			<MetricCard
+				title={M.uptime}
+				value={overview?.current.uptime ?? '–'}
+				unit={overview?.current.uptime == null ? undefined : '%'}
+				sub={overview?.current.uptime == null ? noUptime : M.allTypes}
+				delta={uptimeDelta}
+				loading={overviewLoading}
+				message={overviewMessage}
+			>
+				{#if uptimeRange}{@render line(
+						uptime,
+						M.uptimeLine,
+						uptimeScale(uptimeRange),
+						`${uptimeRange.min}%`,
+						`${uptimeRange.max}%`
+					)}{/if}
+			</MetricCard>
 
-		<MetricCard
-			class="sm:max-lg:col-span-2"
-			title={M.slowest}
-			value={overview?.slowest?.avgResponseMs ?? '–'}
-			unit={overview?.slowest ? 'ms' : undefined}
-			sub={overview?.slowest?.name ?? noResponse}
-			href={overview?.slowest ? monitorUrl(overview.slowest.id) : undefined}
-			loading={overviewLoading}
-			message={overviewMessage}
-		>
-			{#if overview?.slowest}
-				<p class="text-xs text-muted-foreground">{M.httpOnly}</p>
-			{/if}
-		</MetricCard>
+			<MetricCard
+				class="sm:max-lg:col-span-2"
+				title={M.slowest}
+				value={overview?.slowest?.avgResponseMs ?? '–'}
+				unit={overview?.slowest ? 'ms' : undefined}
+				name={overview?.slowest?.name}
+				sub={overview?.slowest ? M.httpOnly : noResponse}
+				href={overview?.slowest ? monitorUrl(overview.slowest.id) : undefined}
+				loading={overviewLoading}
+				message={overviewMessage}
+			/>
+		</div>
+		<!-- Always in the page, so that a screen reader announces the text when it appears. -->
+		<p role="status" class="text-sm text-muted-foreground {overviewStale ? 'mt-2' : ''}">
+			{overviewStale ? M.stale : ''}
+		</p>
 	</div>
 
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

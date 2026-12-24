@@ -21,7 +21,7 @@
 </script>
 
 <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller passes a resolve()d href -->
-<a {href} class="block min-w-0 panel px-4 py-3.5 hover:bg-muted">
+<a {href} class="block min-w-0 panel px-4 py-3.5 hover:bg-muted max-[22rem]:px-3">
 	<span class="flex items-center gap-1.5">
 		<Icon
 			class="size-3.5 shrink-0 {tone ? colour[tone] : 'text-muted-foreground'}"

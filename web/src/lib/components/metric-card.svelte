@@ -12,6 +12,7 @@
 		title: string;
 		value?: string | number;
 		unit?: string;
+		name?: string; // what the number belongs to; part of the link
 		sub?: string;
 		delta?: { n: number; text: string; label: string } | null;
 		href?: string;
@@ -24,6 +25,7 @@
 		title,
 		value,
 		unit,
+		name,
 		sub,
 		delta,
 		href,
@@ -36,19 +38,42 @@
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- the caller passes a resolve()d href -->
 <section class="min-w-0 panel p-4 {cls}" aria-busy={loading}>
-	<div class="flex items-center justify-between gap-2">
-		<h2 class="text-[0.8125rem] text-muted-foreground">{title}</h2>
-		{#if delta}
+	<div class="flex flex-wrap items-start justify-between gap-x-2">
+		<div class="min-w-0">
+			<h2 class="text-[0.8125rem] text-muted-foreground">{title}</h2>
+			{#if !loading && !message}
+				<svelte:element
+					this={href ? 'a' : 'p'}
+					{href}
+					aria-label={href
+						? `${title}: ${name ? `${name}, ` : ''}${value}${unit ? ` ${unit}` : ''}`
+						: undefined}
+					class="mt-1 block {href ? 'hover:underline' : ''}"
+				>
+					<span class="block text-[1.625rem] leading-[2.125rem] font-semibold tabular-nums">
+						{value}
+						{#if unit}<span class="text-[0.9375rem] text-muted-foreground">{unit}</span>{/if}
+					</span>
+					{#if name}
+						<span class="block text-sm font-medium wrap-anywhere text-link">{name}</span>
+					{/if}
+				</svelte:element>
+			{/if}
+		</div>
+		{#if delta && !message}
 			<!-- Neutral colour: a change is not a status, and red is kept for 'down'. -->
-			<span
-				class="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 text-xs leading-5 text-muted-foreground tabular-nums"
+			<div
+				class="ml-auto shrink-0 text-right text-xs leading-5 whitespace-nowrap text-muted-foreground"
 				title={delta.label}
 			>
-				{#if delta.n > 0}<TrendingUp class="size-3.5" aria-hidden="true" />
-				{:else if delta.n < 0}<TrendingDown class="size-3.5" aria-hidden="true" />
-				{:else}<Minus class="size-3.5" aria-hidden="true" />{/if}
-				{delta.text}<span class="sr-only">, {delta.label}</span>
-			</span>
+				<span class="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 tabular-nums">
+					{#if delta.n > 0}<TrendingUp class="size-3.5" aria-hidden="true" />
+					{:else if delta.n < 0}<TrendingDown class="size-3.5" aria-hidden="true" />
+					{:else}<Minus class="size-3.5" aria-hidden="true" />{/if}
+					{delta.text}<span class="sr-only">, {delta.label}</span>
+				</span>
+				<span class="mt-0.5 block" aria-hidden="true">{t.overview.delta.basis}</span>
+			</div>
 		{/if}
 	</div>
 	{#if loading}
@@ -59,22 +84,7 @@
 	{:else if message}
 		<p class="mt-2 text-sm text-muted-foreground">{message}</p>
 	{:else}
-		<svelte:element
-			this={href ? 'a' : 'p'}
-			{href}
-			aria-label={href
-				? `${title}: ${value}${unit ? ` ${unit}` : ''}${sub ? `, ${sub}` : ''}`
-				: undefined}
-			class="mt-1 block text-[1.625rem] leading-[2.125rem] font-semibold tabular-nums {href
-				? 'hover:underline'
-				: ''}"
-		>
-			{value}
-			{#if unit}<span class="text-[0.9375rem] text-muted-foreground">{unit}</span>{/if}
-		</svelte:element>
-		{#if sub}
-			<p class="text-[0.8125rem] wrap-anywhere text-muted-foreground tabular-nums">{sub}</p>
-		{/if}
+		{#if sub}<p class="text-[0.8125rem] text-muted-foreground tabular-nums">{sub}</p>{/if}
 		{#if children}<div class="mt-2">{@render children()}</div>{/if}
 	{/if}
 </section>

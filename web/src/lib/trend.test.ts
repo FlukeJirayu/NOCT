@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { outageTrend, ramTrend, sparkPath, sparkRange, verdict } from './trend.ts';
+import {
+	outageTrend,
+	ramTrend,
+	responseScale,
+	sparkPath,
+	sparkRange,
+	uptimeScale,
+	verdict
+} from './trend.ts';
 
 const HOUR = 3_600_000;
 const now = Date.parse('2026-12-24T12:00:00Z');
@@ -83,4 +91,19 @@ void test('verdict reads a change by which direction is better', () => {
 	assert.equal(verdict(0.3, 'higher'), 'better');
 	assert.equal(verdict(0, 'higher'), 'same');
 	assert.equal(verdict(-0, 'lower'), 'same');
+});
+
+void test('uptimeScale keeps a tiny dip tiny and reaches the bottom at 95 or the lowest value', () => {
+	assert.deepEqual(uptimeScale({ min: 99.99, max: 100 }), { min: 95, max: 100 });
+	assert.deepEqual(uptimeScale({ min: 40, max: 98 }), { min: 40, max: 100 });
+	assert.equal(
+		sparkPath([100, 99.99, 95], 100, 20, uptimeScale({ min: 95, max: 100 })),
+		'M0.0 0.0 L50.0 0.0 L100.0 20.0'
+	);
+});
+
+void test('responseScale centres a steady line and leaves a wide range alone', () => {
+	assert.deepEqual(responseScale({ min: 190, max: 200 }), { min: 175, max: 215 });
+	assert.deepEqual(responseScale({ min: 100, max: 300 }), { min: 100, max: 300 });
+	assert.deepEqual(responseScale({ min: 0, max: 1 }), { min: 0, max: 5 });
 });

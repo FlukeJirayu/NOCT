@@ -58,18 +58,39 @@ export function sparkRange(values: (number | null)[]) {
 	return known.length < 2 ? null : { min: Math.min(...known), max: Math.max(...known) };
 }
 
+type Range = { min: number; max: number };
+
+// The scale of an uptime line: 100 at the top and at least 5 points tall, so that a dip to
+// 99.99 looks as small as it is.
+export function uptimeScale(range: Range): Range {
+	return { min: Math.min(95, range.min), max: 100 };
+}
+
+// The scale of a response time line: at least 20% of the highest value and 5 ms tall, with
+// the line in the middle, so that noise does not look like a spike.
+export function responseScale({ min, max }: Range): Range {
+	const span = Math.max(max - min, max * 0.2, 5);
+	const low = Math.max(0, (min + max - span) / 2);
+	return { min: low, max: low + span };
+}
+
 // An SVG path through values, in a box of the given size. Low values sit at the bottom.
+// scale sets the values at the bottom and the top; by default the line fills the box.
 // null leaves a gap; a value with a gap on both sides becomes a dot.
-export function sparkPath(values: (number | null)[], width: number, height: number) {
-	const range = sparkRange(values);
-	if (!range) return '';
-	const span = range.max - range.min;
+export function sparkPath(
+	values: (number | null)[],
+	width: number,
+	height: number,
+	scale: Range | null = sparkRange(values)
+) {
+	if (!scale) return '';
+	const span = scale.max - scale.min;
 	const step = width / (values.length - 1);
 	const known = (i: number) => (values[i] ?? null) !== null;
 	return values
 		.flatMap((v, i) => {
 			if (v === null) return [];
-			const y = span ? height - ((v - range.min) / span) * height : height / 2;
+			const y = span ? height - ((v - scale.min) / span) * height : height / 2;
 			const point = `${known(i - 1) ? 'L' : 'M'}${(i * step).toFixed(1)} ${y.toFixed(1)}`;
 			return known(i - 1) || known(i + 1) ? point : `${point} h0`;
 		})

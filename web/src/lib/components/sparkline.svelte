@@ -2,7 +2,13 @@
 	import { sparkPath } from '#lib/trend.js';
 
 	// A small trend line with no axes; null is a gap. Decorative unless label describes it.
-	let { values, label }: { values: (number | null)[]; label?: string } = $props();
+	// scale is what the bottom and the top stand for; by default the line fills the height.
+	type Props = {
+		values: (number | null)[];
+		label?: string;
+		scale?: { min: number; max: number };
+	};
+	let { values, label, scale }: Props = $props();
 	const W = 200;
 	const H = 32;
 </script>
@@ -16,7 +22,7 @@
 	aria-hidden={label ? undefined : 'true'}
 >
 	<path
-		d={sparkPath(values, W, H)}
+		d={sparkPath(values, W, H, scale)}
 		fill="none"
 		stroke="currentColor"
 		stroke-width="2"
