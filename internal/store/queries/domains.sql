@@ -2,11 +2,11 @@
 SELECT * FROM domains;
 
 -- name: SaveDomain :exec
-INSERT OR REPLACE INTO domains (name, state, error, expires_at, registrar, checked_at, next_check_at, failures, alerted_days)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO domains (name, state, error, expires_at, registrar, found_at, checked_at, next_check_at, failures, alerted_days, missing_alerted)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: SetDomainAlerted :exec
-UPDATE domains SET alerted_days = ? WHERE name = ?;
+UPDATE domains SET alerted_days = ?, missing_alerted = ? WHERE name = ?;
 
 -- name: DeleteDomain :exec
 DELETE FROM domains WHERE name = ?;

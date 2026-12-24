@@ -27,15 +27,17 @@ type DockerSeen struct {
 }
 
 type Domain struct {
-	Name        string
-	State       string
-	Error       *string
-	ExpiresAt   *int64
-	Registrar   *string
-	CheckedAt   int64
-	NextCheckAt int64
-	Failures    int64
-	AlertedDays *int64
+	Name           string
+	State          string
+	Error          *string
+	ExpiresAt      *int64
+	Registrar      *string
+	FoundAt        *int64
+	CheckedAt      int64
+	NextCheckAt    int64
+	Failures       int64
+	AlertedDays    *int64
+	MissingAlerted int64
 }
 
 type Heartbeats10m struct {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { expiringDomains } from './domains.ts';
+import { daysAgo, domainPhase, expiringDomains } from './domains.ts';
 
 type Monitor = Parameters<typeof expiringDomains>[0][number];
 
@@ -39,4 +39,22 @@ void test('each expiring domain is listed once, soonest first', () => {
 			['example.in.th', [5]]
 		]
 	);
+});
+
+void test('an old date is not called expired, and a missing domain keeps its row', () => {
+	const of = (state: string, daysLeft: number, expired = false) => {
+		const m = monitor(1, 'example.com', daysLeft);
+		Object.assign(m.domain!, { state, expired });
+		return m;
+	};
+	const phase = (m: Monitor) => domainPhase(m.domain!);
+	assert.equal(phase(of('ok', 0)), 'left');
+	assert.equal(phase(of('ok', -1, true)), 'expired');
+	assert.equal(phase(of('error', -1)), 'checking');
+	assert.equal(phase(monitor(1, 'example.com', null)), null);
+	assert.deepEqual(
+		expiringDomains([of('not_found', 200)]).map((d) => d.phase),
+		['missing']
+	);
+	assert.deepEqual([daysAgo(-1), daysAgo(-2)], [0, 1]);
 });

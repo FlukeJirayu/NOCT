@@ -144,7 +144,7 @@ func TestOneLookupAndAlertPerDomain(t *testing.T) {
 		t.Fatalf("%d alerts, want 1 for each of 2 channels: %+v", len(got), got)
 	}
 	want := "โดเมน example.com จะหมดอายุในอีก 10 วัน (2027-01-11)\nmonitor ที่ใช้: site, api 0, api 1, api 2, api 3 และอีก 2 ตัว"
-	if ev := got[0]; ev.Event != "domain.expiring" || ev.Domain != "example.com" || ev.Message != want || ev.Monitor.ID != first || ev.Monitor.Target != "https://www.example.com/" {
+	if ev := got[0]; ev.Event != "domain.expiring" || ev.Domain != "example.com" || ev.DomainState != "expiring" || ev.Message != want || ev.Monitor.ID != first || ev.Monitor.Target != "https://www.example.com/" {
 		t.Errorf("event = %+v", ev)
 	}
 	var incidents int
@@ -200,26 +200,27 @@ func TestAlertRules(t *testing.T) {
 	for name, tc := range map[string]struct {
 		left    time.Duration
 		state   string
-		checked time.Duration // after now
+		found   time.Duration // after now
 		alerted *int64
 		mark    int64
 		due     bool
 	}{
-		"far":                         {31 * day, OK, 0, nil, 0, false},
-		"30":                          {30*day + time.Hour, OK, 0, nil, 30, true},
-		"30 again":                    {20 * day, OK, 0, marks(30), 0, false},
-		"first seen at 5":             {5 * day, OK, 0, nil, 7, true},
-		"hours left":                  {5 * time.Hour, OK, 0, marks(7), 1, true},
-		"expired":                     {-time.Hour, OK, 0, marks(1), expired, true},
-		"expired again":               {-day, OK, 0, marks(expired), 0, false},
-		"expired since the lookup":    {-time.Hour, OK, -2 * time.Hour, marks(1), 0, false},
-		"expired, last lookup failed": {-time.Hour, Failed, 0, marks(1), 0, false},
-		"near, last lookup failed":    {6 * day, Failed, 0, marks(14), 7, true},
-		"no longer known":             {6 * day, NotFound, 0, nil, 0, false},
-		"no longer published":         {6 * day, NoRDAP, 0, nil, 0, false},
+		"far":                               {31 * day, OK, 0, nil, 0, false},
+		"30":                                {30*day + time.Hour, OK, 0, nil, 30, true},
+		"30 again":                          {20 * day, OK, 0, marks(30), 0, false},
+		"first seen at 5":                   {5 * day, OK, 0, nil, 7, true},
+		"hours left":                        {5 * time.Hour, OK, 0, marks(7), 1, true},
+		"expired":                           {-time.Hour, OK, 0, marks(1), expired, true},
+		"expired again":                     {-day, OK, 0, marks(expired), 0, false},
+		"expired since the lookup":          {-time.Hour, OK, -2 * time.Hour, marks(1), 0, false},
+		"expired, last lookup failed":       {-time.Hour, Failed, -2 * time.Hour, marks(1), 0, false},
+		"known expired, last lookup failed": {-time.Hour, Failed, 0, marks(1), expired, true},
+		"near, last lookup failed":          {6 * day, Failed, 0, marks(14), 7, true},
+		"no longer known":                   {6 * day, NotFound, 0, nil, 0, false},
+		"no longer published":               {6 * day, NoRDAP, 0, nil, 0, false},
 	} {
 		at := now.Add(tc.left).UnixMilli()
-		d := store.Domain{State: tc.state, ExpiresAt: &at, CheckedAt: now.Add(tc.checked).UnixMilli(), AlertedDays: tc.alerted}
+		d := store.Domain{State: tc.state, ExpiresAt: &at, FoundAt: marks(now.Add(tc.found).UnixMilli()), AlertedDays: tc.alerted}
 		mark, due := dueMark(d, now)
 		if due != tc.due || due && mark != tc.mark {
 			t.Errorf("%s: %d %v, want %d %v", name, mark, due, tc.mark, tc.due)
@@ -286,6 +287,135 @@ func TestBackoff(t *testing.T) {
 	e.job.jitter = func(limit time.Duration) time.Duration { return limit - 1 }
 	e.pass(day)
 	next(26*time.Hour - time.Millisecond)
+}
+
+// Right after the date, the registry is asked again: most domains renew on that day.
+func TestLookupAtExpiry(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("site", "https://example.com/", e.channel())
+	expires := e.now.Add(3 * time.Hour)
+	e.res["example.com"] = Result{State: OK, ExpiresAt: expires}
+	e.job.jitter = func(limit time.Duration) time.Duration { return limit }
+	e.pass(0)
+	if got := time.UnixMilli(e.row("example.com").NextCheckAt); got != time.UnixMilli(expires.Add(10*time.Minute).UnixMilli()) {
+		t.Errorf("next lookup at %s, want 10 minutes after %s", got, expires)
+	}
+	e.res["example.com"] = Result{State: OK, ExpiresAt: expires.Add(365 * day)}
+	for range 5 * 60 {
+		e.pass(time.Minute)
+	}
+	if n := len(e.alerts()); len(e.lookups) != 2 || n != 1 {
+		t.Errorf("%d lookups and %d alerts, want 2 and only the one before the date", len(e.lookups), n)
+	}
+	// A server that asks for a longer pause gets it.
+	e.res["example.com"] = Result{State: Failed, Error: "x", RetryAfter: 3 * day}
+	e.now = expires.Add(365*day - time.Hour)
+	e.pass(0)
+	if got := time.UnixMilli(e.row("example.com").NextCheckAt).Sub(e.now); got != 3*day {
+		t.Errorf("next lookup in %s, want 72h", got)
+	}
+}
+
+// A domain that the registry stops listing alerts once, until it is listed again.
+func TestNoLongerListed(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("site", "https://example.com/", e.channel())
+	e.monitor("typo", "https://example.net/", e.channel()) // never had a date
+	expires := e.now.Add(200 * day)
+	ok, missing := Result{State: OK, ExpiresAt: expires}, Result{State: NotFound}
+	e.res["example.com"], e.res["example.net"] = ok, missing
+	e.pass(0)
+	for i, r := range []struct {
+		res    Result
+		alerts int
+	}{{missing, 1}, {missing, 1}, {Result{State: Failed, Error: "x"}, 1}, {missing, 1}, {ok, 1}, {missing, 2}, {missing, 2}} {
+		e.res["example.com"] = r.res
+		e.pass(day)
+		if d := e.row("example.com"); r.res.State == Failed && (d.State != NotFound || d.Error == nil) {
+			t.Errorf("step %d: %+v, want still not found, with the error", i, d)
+		}
+		if n := len(e.alerts()); n != r.alerts {
+			t.Errorf("step %d: %d alerts, want %d", i, n, r.alerts)
+		}
+	}
+	ev := e.alerts()[0]
+	if ev.Event != "domain.expiring" || ev.DomainState != "not_found" || !strings.HasPrefix(ev.Message, "ทะเบียนไม่มีโดเมน example.com แล้ว (วันหมดอายุที่ทราบล่าสุด 2027-07-20)") {
+		t.Errorf("event = %+v", ev)
+	}
+	if d := e.row("example.com"); d.State != NotFound || *d.ExpiresAt != expires.UnixMilli() {
+		t.Errorf("row = %+v, want the last known date", d)
+	}
+}
+
+// A domain that was not asked about, as its server wants a pause, did not fail.
+func TestHeldIsNoFailure(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("a", "https://example.com/")
+	e.monitor("b", "https://example.net/")
+	e.res["example.com"] = Result{State: OK, ExpiresAt: e.now.Add(200 * day)}
+	e.res["example.net"] = Result{Held: true, RetryAfter: 2 * time.Hour}
+	e.pass(0)
+	if rows, _ := e.st.ListDomains(t.Context()); len(rows) != 1 {
+		t.Errorf("rows = %+v, want none for a domain that was never asked about", rows)
+	}
+	before := e.row("example.com")
+	e.res["example.com"] = Result{Held: true, RetryAfter: time.Hour}
+	e.pass(day)
+	want := before
+	want.NextCheckAt = e.now.Add(time.Hour).UnixMilli()
+	if got := e.row("example.com"); toJSON(got) != toJSON(want) || e.log.Len() != 0 {
+		t.Errorf("row = %s, want %s; log %s", toJSON(got), toJSON(want), e.log)
+	}
+	n := len(e.lookups)
+	e.pass(59 * time.Minute)
+	if len(e.lookups) != n {
+		t.Error("looked up during the pause")
+	}
+	e.pass(time.Minute)
+	if len(e.lookups) != n+1 {
+		t.Error("not looked up after the pause")
+	}
+}
+
+func toJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func TestPauseBetweenLookups(t *testing.T) {
+	e := newEnv(t)
+	e.job.pause = 40 * time.Millisecond
+	var at []time.Time
+	e.job.lookup = func(context.Context, string) Result {
+		at = append(at, time.Now())
+		return Result{State: NoRDAP}
+	}
+	for _, d := range []string{"com", "net", "org"} {
+		e.monitor(d, "https://example."+d+"/")
+	}
+	e.pass(0)
+	if len(at) != 3 || at[1].Sub(at[0]) < e.job.pause || at[2].Sub(at[1]) < e.job.pause {
+		t.Errorf("lookups at %v, want %s between them", at, e.job.pause)
+	}
+}
+
+// A lookup made while the clock was years ahead does not stop the later ones, in this process
+// or after a restart.
+func TestWrongClock(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		e := newEnv(t)
+		e.monitor("site", "https://example.com/")
+		e.res["example.com"] = Result{State: NoRDAP}
+		e.pass(10 * 365 * day)
+		if restart {
+			e.job.notBefore = map[string]time.Time{}
+		}
+		e.pass(-10 * 365 * day)
+		e.pass(time.Minute)
+		if len(e.lookups) != 2 {
+			t.Errorf("restart %v: %d lookups, want 2", restart, len(e.lookups))
+		}
+	}
 }
 
 // A registry without dates is a normal answer: no alert, no warning in the log, asked daily.

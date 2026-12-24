@@ -25,11 +25,12 @@ var Thresholds = []int64{30, 14, 7, 1}
 const (
 	expired = 0 // the mark after the thresholds
 
-	passEvery   = time.Minute
-	lookupPause = time.Second // between two lookups, so many domains are not one burst
-	lookupEvery = 24 * time.Hour
-	keepUnused  = 30 * 24 * time.Hour // so turning the option off and on does not ask or alert again
-	maxNames    = 5                   // monitors named in an alert
+	passEvery    = time.Minute
+	lookupPause  = time.Second // between two lookups, so many domains are not one burst
+	lookupEvery  = 24 * time.Hour
+	expiredCheck = 5 * time.Minute     // after the expiry date, plus up to as much again
+	keepUnused   = 30 * 24 * time.Hour // so turning the option off and on does not ask or alert again
+	maxNames     = 5                   // monitors named in an alert
 )
 
 // backoff after each failed lookup in a row; the last one repeats.
@@ -102,8 +103,8 @@ func (j *Job) Pass(ctx context.Context) error {
 	asked := false
 	for _, name := range slices.Sorted(maps.Keys(used)) {
 		d, ok := known[name]
-		if !ok || j.due(d) {
-			if j.now().Before(j.notBefore[name]) {
+		if !ok || !j.waiting(time.UnixMilli(d.NextCheckAt)) {
+			if j.waiting(j.notBefore[name]) {
 				continue
 			}
 			if asked {
@@ -112,13 +113,20 @@ func (j *Job) Pass(ctx context.Context) error {
 				case <-time.After(j.pause):
 				}
 			}
-			asked = true
 			res := j.lookup(ctx, name)
 			if ctx.Err() != nil {
 				return ctx.Err() // cut by shutdown: not a result
 			}
-			d = j.record(name, d, res)
+			if res.Held { // not asked, so neither a result nor a failure
+				d.NextCheckAt = j.now().Add(res.RetryAfter).UnixMilli()
+			} else {
+				asked = true
+				d = j.record(name, d, res)
+			}
 			j.notBefore[name] = time.UnixMilli(d.NextCheckAt)
+			if d.State == "" { // held before its first lookup
+				continue
+			}
 			if err := j.st.SaveDomain(ctx, store.SaveDomainParams(d)); err != nil {
 				return err
 			}
@@ -137,15 +145,20 @@ func (j *Job) Pass(ctx context.Context) error {
 	return nil
 }
 
-func (j *Job) due(d store.Domain) bool {
-	wait := time.UnixMilli(d.NextCheckAt).Sub(j.now())
-	return wait <= 0 || wait > maxRetryAfter+lookupEvery // the clock was wrong when it was set
+// waiting reports that a lookup planned for at is still to come. A plan too far ahead was made
+// while the clock was wrong, and does not count.
+func (j *Job) waiting(at time.Time) bool {
+	wait := at.Sub(j.now())
+	return wait > 0 && wait <= maxRetryAfter+lookupEvery
 }
 
 // record is d after a lookup.
 func (j *Job) record(name string, d store.Domain, res Result) store.Domain {
 	now := j.now()
-	d.Name, d.State, d.Error, d.CheckedAt = name, res.State, nil, now.UnixMilli()
+	d.Name, d.Error, d.CheckedAt = name, nil, now.UnixMilli()
+	if res.State != Failed || d.State != NotFound { // an error does not bring the domain back
+		d.State = res.State
+	}
 	wait := lookupEvery
 	if res.State == Failed {
 		j.log.Warn("domain lookup failed, will retry", "domain", name, "err", res.Error)
@@ -155,7 +168,11 @@ func (j *Job) record(name string, d store.Domain, res Result) store.Domain {
 	} else {
 		d.Failures = 0
 	}
+	if res.State == OK || res.State == NoRDAP { // the registry knows the domain
+		d.MissingAlerted = 0
+	}
 	if res.State == OK {
+		d.FoundAt = &d.CheckedAt
 		at := res.ExpiresAt.UnixMilli()
 		// Renewed. A date that only moves by hours is the same registration.
 		if d.ExpiresAt != nil && at-*d.ExpiresAt >= (24*time.Hour).Milliseconds() {
@@ -166,7 +183,14 @@ func (j *Job) record(name string, d store.Domain, res Result) store.Domain {
 			d.Registrar = &res.Registrar
 		}
 	}
-	d.NextCheckAt = now.Add(max(wait+j.jitter(wait/12), res.RetryAfter)).UnixMilli()
+	wait += j.jitter(wait / 12)
+	// Ask again right after the date passes, to tell a renewed domain from an expired one.
+	if d.ExpiresAt != nil && (d.State == OK || d.State == Failed) {
+		if left := time.UnixMilli(*d.ExpiresAt).Sub(now); left > 0 {
+			wait = min(wait, left+expiredCheck+j.jitter(expiredCheck))
+		}
+	}
+	d.NextCheckAt = now.Add(max(wait, res.RetryAfter)).UnixMilli()
 	return d
 }
 
@@ -175,9 +199,15 @@ func DaysLeft(expiresAt, now time.Time) int64 {
 	return int64(math.Floor(expiresAt.Sub(now).Hours() / 24))
 }
 
+// Expired reports that the date has passed and the registry still gave it afterwards. Many
+// domains renew on that day, so until then an old date says nothing.
+func Expired(d store.Domain, now time.Time) bool {
+	return d.ExpiresAt != nil && d.FoundAt != nil && *d.ExpiresAt <= now.UnixMilli() && *d.FoundAt >= *d.ExpiresAt
+}
+
 // dueMark is the mark to alert now. As for certificates, only the smallest one reached counts,
 // so a domain first seen at 5 days sends one message. After an error the last known date still
-// counts, but "expired" needs a reply from after the date: many domains renew on that day.
+// counts, unless the registry had said before that it does not know the domain.
 func dueMark(d store.Domain, now time.Time) (int64, bool) {
 	if d.ExpiresAt == nil || d.State != OK && d.State != Failed {
 		return 0, false
@@ -190,7 +220,7 @@ func dueMark(d store.Domain, now time.Time) (int64, bool) {
 				mark = min(mark, t)
 			}
 		}
-	} else if d.State == OK && d.CheckedAt >= *d.ExpiresAt {
+	} else if Expired(d, now) {
 		mark = expired
 	}
 	return mark, mark != math.MaxInt64 && (d.AlertedDays == nil || mark < *d.AlertedDays)
@@ -200,8 +230,17 @@ func dueMark(d store.Domain, now time.Time) (int64, bool) {
 // from being sent again.
 func (j *Job) alert(ctx context.Context, d store.Domain, monitors []store.Monitor) error {
 	now := j.now()
-	mark, due := dueMark(d, now)
-	if !due {
+	marks := store.SetDomainAlertedParams{AlertedDays: d.AlertedDays, MissingAlerted: d.MissingAlerted, Name: d.Name}
+	state := "expiring"
+	if mark, due := dueMark(d, now); due {
+		marks.AlertedDays = &mark
+		if mark == expired {
+			state = "expired"
+		}
+	} else if d.State == NotFound && d.ExpiresAt != nil && d.MissingAlerted == 0 {
+		marks.MissingAlerted = 1
+		state = NotFound
+	} else {
 		return nil
 	}
 	first := monitors[0] // the page that the alert opens
@@ -215,7 +254,7 @@ func (j *Job) alert(ctx context.Context, d store.Domain, monitors []store.Monito
 		ids[i], names[i] = m.ID, m.Name
 	}
 	payload, err := json.Marshal(notify.Event{
-		Event: "domain.expiring", Domain: Display(d.Name), Status: first.Status, Time: now.UTC().Truncate(time.Millisecond),
+		Event: "domain.expiring", Domain: Display(d.Name), DomainState: state, Status: first.Status, Time: now.UTC().Truncate(time.Millisecond),
 		Monitor: notify.Monitor{ID: first.ID, Name: first.Name, Type: first.Type, Target: cfg.Target()},
 		Message: message(d, names, now),
 	})
@@ -228,7 +267,7 @@ func (j *Job) alert(ctx context.Context, d store.Domain, monitors []store.Monito
 		if err != nil || n == 0 {
 			return err // no channel linked: mark nothing, so linking one later still alerts
 		}
-		return q.SetDomainAlerted(ctx, store.SetDomainAlertedParams{AlertedDays: &mark, Name: d.Name})
+		return q.SetDomainAlerted(ctx, marks)
 	})
 }
 
@@ -237,6 +276,8 @@ func message(d store.Domain, monitors []string, now time.Time) string {
 	name, date, days := Display(d.Name), at.Local().Format(time.DateOnly), DaysLeft(at, now)
 	msg := fmt.Sprintf("โดเมน %s จะหมดอายุในอีก %d วัน (%s)", name, days, date)
 	switch {
+	case d.State == NotFound:
+		msg = fmt.Sprintf("ทะเบียนไม่มีโดเมน %s แล้ว (วันหมดอายุที่ทราบล่าสุด %s) ควรตรวจกับผู้ให้บริการจดโดเมนทันที", name, date)
 	case !at.After(now):
 		msg = fmt.Sprintf("โดเมน %s หมดอายุแล้ว (%s) ควรต่ออายุทันที", name, date)
 	case days == 0:

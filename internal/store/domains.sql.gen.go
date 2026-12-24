@@ -40,7 +40,7 @@ func (q *Queries) EnqueueMonitorsNotify(ctx context.Context, arg EnqueueMonitors
 }
 
 const listDomains = `-- name: ListDomains :many
-SELECT name, state, error, expires_at, registrar, checked_at, next_check_at, failures, alerted_days FROM domains
+SELECT name, state, error, expires_at, registrar, found_at, checked_at, next_check_at, failures, alerted_days, missing_alerted FROM domains
 `
 
 func (q *Queries) ListDomains(ctx context.Context) ([]Domain, error) {
@@ -58,10 +58,12 @@ func (q *Queries) ListDomains(ctx context.Context) ([]Domain, error) {
 			&i.Error,
 			&i.ExpiresAt,
 			&i.Registrar,
+			&i.FoundAt,
 			&i.CheckedAt,
 			&i.NextCheckAt,
 			&i.Failures,
 			&i.AlertedDays,
+			&i.MissingAlerted,
 		); err != nil {
 			return nil, err
 		}
@@ -77,20 +79,22 @@ func (q *Queries) ListDomains(ctx context.Context) ([]Domain, error) {
 }
 
 const saveDomain = `-- name: SaveDomain :exec
-INSERT OR REPLACE INTO domains (name, state, error, expires_at, registrar, checked_at, next_check_at, failures, alerted_days)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT OR REPLACE INTO domains (name, state, error, expires_at, registrar, found_at, checked_at, next_check_at, failures, alerted_days, missing_alerted)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type SaveDomainParams struct {
-	Name        string
-	State       string
-	Error       *string
-	ExpiresAt   *int64
-	Registrar   *string
-	CheckedAt   int64
-	NextCheckAt int64
-	Failures    int64
-	AlertedDays *int64
+	Name           string
+	State          string
+	Error          *string
+	ExpiresAt      *int64
+	Registrar      *string
+	FoundAt        *int64
+	CheckedAt      int64
+	NextCheckAt    int64
+	Failures       int64
+	AlertedDays    *int64
+	MissingAlerted int64
 }
 
 func (q *Queries) SaveDomain(ctx context.Context, arg SaveDomainParams) error {
@@ -100,24 +104,27 @@ func (q *Queries) SaveDomain(ctx context.Context, arg SaveDomainParams) error {
 		arg.Error,
 		arg.ExpiresAt,
 		arg.Registrar,
+		arg.FoundAt,
 		arg.CheckedAt,
 		arg.NextCheckAt,
 		arg.Failures,
 		arg.AlertedDays,
+		arg.MissingAlerted,
 	)
 	return err
 }
 
 const setDomainAlerted = `-- name: SetDomainAlerted :exec
-UPDATE domains SET alerted_days = ? WHERE name = ?
+UPDATE domains SET alerted_days = ?, missing_alerted = ? WHERE name = ?
 `
 
 type SetDomainAlertedParams struct {
-	AlertedDays *int64
-	Name        string
+	AlertedDays    *int64
+	MissingAlerted int64
+	Name           string
 }
 
 func (q *Queries) SetDomainAlerted(ctx context.Context, arg SetDomainAlertedParams) error {
-	_, err := q.db.ExecContext(ctx, setDomainAlerted, arg.AlertedDays, arg.Name)
+	_, err := q.db.ExecContext(ctx, setDomainAlerted, arg.AlertedDays, arg.MissingAlerted, arg.Name)
 	return err
 }

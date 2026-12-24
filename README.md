@@ -862,9 +862,9 @@ from MiB to bytes), so check the metric name and the threshold after an upgrade.
 
 An `http` monitor can warn before the registration of its domain name runs out. Noct reads the
 date from the domain's registry and alerts when 30, 14, 7 and 1 days are left, and once more
-when the domain has expired. Each alert is sent once, and a renewed domain starts over. The
-monitor's page shows the date, and **Needs attention** on the overview lists every domain with
-30 days or less.
+when the domain has expired. Each alert is sent once, and a renewed domain starts over. A channel
+that you link after an alert was sent gets the next one. The monitor's page shows the date, and
+**Needs attention** on the overview lists every domain with 30 days or less.
 
 - **The option** is **Warn before the domain expires** in the monitor's HTTP settings
   (`http.domainExpiryAlert` in the API). It is on for a new `http` monitor. It stays off for
@@ -877,7 +877,15 @@ monitor's page shows the date, and **Needs attention** on the overview lists eve
   such as `name.github.io`, have no registration, so the option does nothing for them.
 - **Registries without a date.** Some country domains have no RDAP service or do not publish
   the date. The monitor's page says so, and Noct never alerts about it.
-- **An alert is not an incident**, and the monitor stays up.
+- **On the expiry date** Noct asks the registry again, within 15 minutes after the date passes.
+  Until the registry answers, the web says that the date has passed, not that the domain has
+  expired. Some registries extend the date by themselves at that moment: Noct then shows the new
+  date and sends no "expired" alert, even if the renewal is not paid yet.
+- **A domain that disappears.** If the registry gave a date before and then says that it does not
+  know the domain, Noct alerts once with the last known date, and again only if the domain comes
+  back and disappears again. It stays in **Needs attention** until then.
+- **An alert is not an incident**, and it does not change the monitor's status. A webhook gets the
+  event `domain.expiring`, with `domainState` as `expiring`, `expired` or `not_found`.
 
 **Connections that this makes.** Only while an active `http` monitor has the option on and a
 public domain name, Noct connects over `https` to:

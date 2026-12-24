@@ -152,12 +152,13 @@ const th = {
 		noChannel: 'ยังไม่มีช่องทางแจ้งเตือน',
 		noChannelBody: 'ถ้า monitor ล่ม จะไม่มีใครได้รับข้อความ',
 		domainExpires: (d: number) =>
-			d < 0
-				? `โดเมนหมดอายุแล้ว ${-d} วัน ควรต่ออายุทันที`
-				: d === 0
-					? 'โดเมนจะหมดอายุภายใน 24 ชั่วโมง'
-					: `โดเมนจะหมดอายุในอีก ${d} วัน`,
+			d === 0 ? 'โดเมนจะหมดอายุภายใน 24 ชั่วโมง' : `โดเมนจะหมดอายุในอีก ${d} วัน`,
+		domainExpired: (ago: number) =>
+			ago === 0 ? 'โดเมนหมดอายุแล้ววันนี้ ควรต่ออายุทันที' : `โดเมนหมดอายุแล้ว ${ago} วัน ควรต่ออายุทันที`,
+		domainChecking: 'เลยวันหมดอายุของโดเมนแล้ว กำลังเช็คกับทะเบียน',
+		domainMissing: 'ทะเบียนไม่มีโดเมนนี้แล้ว ควรตรวจกับผู้ให้บริการจดโดเมน',
 		domainDate: (at: string) => `วันหมดอายุ ${at}`,
+		domainLastDate: (at: string) => `วันหมดอายุที่ทราบล่าสุด ${at}`,
 		seeMonitor: 'ดู monitor',
 		start: {
 			title: 'เริ่มใช้งานใน 3 ขั้น',
@@ -408,7 +409,7 @@ const th = {
 			certExpiryAlert: 'แจ้งเตือนเมื่อ certificate ใกล้หมดอายุ',
 			domainExpiryAlert: 'แจ้งเตือนก่อนโดเมนหมดอายุ',
 			domainExpiryHint:
-				'Noct จะถามวันหมดอายุจากนายทะเบียนของโดเมนผ่านอินเทอร์เน็ตวันละครั้ง แล้วแจ้งเตือนเมื่อเหลือ 30, 14, 7 และ 1 วัน ไม่มีผลกับ IP และชื่อในวงเครือข่ายภายใน',
+				'Noct จะถามวันหมดอายุจากผู้ดูแลทะเบียนโดเมน (registry) ผ่านอินเทอร์เน็ตวันละครั้ง แล้วแจ้งเตือนเมื่อเหลือ 30, 14, 7 และ 1 วัน ไม่มีผลกับ IP และชื่อในวงเครือข่ายภายใน',
 			intervalSeconds: 'เช็คทุก (วินาที)',
 			retryIntervalSeconds: 'เช็คซ้ำระหว่างรอผลทุก (วินาที)',
 			retryHint: 'เว้นว่าง = เท่ากับรอบปกติ',
@@ -452,8 +453,12 @@ const th = {
 		cert: 'cert หมดอายุ',
 		certDays: (d: number) => (d < 0 ? `หมดอายุแล้ว ${-d} วัน` : `อีก ${d} วัน`),
 		domain: 'โดเมนหมดอายุ',
-		domainDays: (d: number) =>
-			d < 0 ? `หมดอายุแล้ว ${-d} วัน` : d === 0 ? 'ภายใน 24 ชั่วโมง' : `อีก ${d} วัน`,
+		domainDays: (d: number) => (d === 0 ? 'ภายใน 24 ชั่วโมง' : `อีก ${d} วัน`),
+		domainExpired: (ago: number) => (ago === 0 ? 'หมดอายุแล้ววันนี้' : `หมดอายุแล้ว ${ago} วัน`),
+		domainPassed: 'เลยวันหมดอายุแล้ว',
+		domainChecking: 'กำลังเช็คกับทะเบียน',
+		domainMissing: 'ทะเบียนไม่มีโดเมนนี้แล้ว',
+		domainLastDate: (at: string) => `วันหมดอายุที่ทราบล่าสุด ${at}`,
 		domainState: {
 			unchecked: 'รอเช็คครั้งแรก',
 			ok: '',
@@ -962,12 +967,17 @@ const en: typeof th = {
 		noChannel: 'No notification channels',
 		noChannelBody: 'If a monitor goes down, nobody gets a message',
 		domainExpires: (d: number) =>
-			d < 0
-				? `The domain expired ${-d} ${d === -1 ? 'day' : 'days'} ago. Renew it now`
-				: d === 0
-					? 'The domain expires in under a day'
-					: `The domain expires in ${d} ${d === 1 ? 'day' : 'days'}`,
+			d === 0
+				? 'The domain expires in under a day'
+				: `The domain expires in ${d} ${d === 1 ? 'day' : 'days'}`,
+		domainExpired: (ago: number) =>
+			ago === 0
+				? 'The domain expired today. Renew it now'
+				: `The domain expired ${ago} ${ago === 1 ? 'day' : 'days'} ago. Renew it now`,
+		domainChecking: 'The domain’s expiry date passed. Checking with the registry',
+		domainMissing: 'The registry no longer lists this domain. Check with your registrar',
 		domainDate: (at: string) => `Expiry date ${at}`,
+		domainLastDate: (at: string) => `Last known expiry date ${at}`,
 		seeMonitor: 'See monitor',
 		start: {
 			title: 'Get started in 3 steps',
@@ -1275,12 +1285,13 @@ const en: typeof th = {
 					? 'in under a day'
 					: `in ${d} ${d === 1 ? 'day' : 'days'}`,
 		domain: 'Domain expires',
-		domainDays: (d: number) =>
-			d < 0
-				? `Expired ${-d} ${d === -1 ? 'day' : 'days'} ago`
-				: d === 0
-					? 'in under a day'
-					: `in ${d} ${d === 1 ? 'day' : 'days'}`,
+		domainDays: (d: number) => (d === 0 ? 'in under a day' : `in ${d} ${d === 1 ? 'day' : 'days'}`),
+		domainExpired: (ago: number) =>
+			ago === 0 ? 'Expired today' : `Expired ${ago} ${ago === 1 ? 'day' : 'days'} ago`,
+		domainPassed: 'Expiry date passed',
+		domainChecking: 'Checking with the registry',
+		domainMissing: 'The registry no longer lists this domain',
+		domainLastDate: (at: string) => `Last known expiry date ${at}`,
 		domainState: {
 			unchecked: 'Not looked up yet',
 			ok: '',

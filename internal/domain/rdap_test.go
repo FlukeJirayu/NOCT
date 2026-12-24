@@ -212,7 +212,7 @@ func TestRetryAfterHoldsServer(t *testing.T) {
 	c.now = func() time.Time { return now }
 	c.Lookup(t.Context(), "example.com")
 	now = now.Add(time.Minute)
-	if r := c.Lookup(t.Context(), "example.in.th"); f.lookups.Load() != 1 || r.RetryAfter != 59*time.Minute || r.State != Failed {
+	if r := c.Lookup(t.Context(), "example.in.th"); f.lookups.Load() != 1 || r.RetryAfter != 59*time.Minute || !r.Held {
 		t.Errorf("second domain: %+v after %d requests, want none sent", r, f.lookups.Load())
 	}
 	now = now.Add(time.Hour)

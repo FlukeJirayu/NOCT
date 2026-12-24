@@ -117,11 +117,16 @@ func TestDomainStatus(t *testing.T) {
 	ids := []int64{
 		add(`{"url":"https://www.example.com/secret"` + on), add(`{"url":"https://example.co.th/"` + on), add(`{"url":"https://bücher.com/"` + on),
 		add(`{"url":"http://192.0.2.1/"` + on), add(`{"url":"https://www.example.com/"}`), add(`{"url":"https://example.com.au"` + on),
+		add(`{"url":"https://example.net"` + on), add(`{"url":"https://example.org"` + on),
 	}
 	expires := time.Now().Add(10*24*time.Hour + time.Hour).UTC().Truncate(time.Millisecond)
+	gone := time.Now().Add(-49 * time.Hour).UTC().Truncate(time.Millisecond)
+	past := gone.UnixMilli()
 	at, why, registrar := expires.UnixMilli(), "timeout after 10s", "Example Registrar"
 	for _, d := range []store.SaveDomainParams{
-		{Name: "example.com", State: "error", Error: &why, ExpiresAt: &at, Registrar: &registrar, CheckedAt: 1000},
+		{Name: "example.com", State: "error", Error: &why, ExpiresAt: &at, Registrar: &registrar, FoundAt: new(int64(900)), CheckedAt: 1000},
+		{Name: "example.net", State: "not_found", ExpiresAt: &past, FoundAt: &past, CheckedAt: past},
+		{Name: "example.org", State: "error", Error: &why, ExpiresAt: &past, FoundAt: new(past - 1), CheckedAt: past},
 		{Name: "example.co.th", State: "no_rdap", ExpiresAt: &at, CheckedAt: 1000},
 	} {
 		if err := c.store().SaveDomain(ctx, d); err != nil {
@@ -136,6 +141,8 @@ func TestDomainStatus(t *testing.T) {
 		{Name: "bücher.com", State: DomainStatusStateUnchecked},
 		nil, nil,
 		{Name: "example.com.au", State: DomainStatusStateUnchecked},
+		{Name: "example.net", State: DomainStatusStateNotFound, ExpiresAt: &gone, DaysLeft: new(-3), Expired: true, CheckedAt: &gone}, // the last known date
+		{Name: "example.org", State: DomainStatusStateError, ExpiresAt: &gone, DaysLeft: new(-3), Error: &why, CheckedAt: &gone},      // not asked since
 	} {
 		m, _ := c.monitor(ids[i])
 		for _, got := range []*DomainStatus{m.Domain, list[i].Domain} {

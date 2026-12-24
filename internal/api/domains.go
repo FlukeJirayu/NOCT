@@ -32,11 +32,10 @@ func domainStatuses(ctx context.Context, q *store.Queries) (func(check.Config) *
 		}
 		checked := time.UnixMilli(d.CheckedAt).UTC()
 		out.State, out.Error, out.CheckedAt = DomainStatusState(d.State), d.Error, &checked
-		// The registry no longer stands behind a date from before "not found" or "no date".
-		if d.ExpiresAt != nil && (d.State == domain.OK || d.State == domain.Failed) {
+		if d.ExpiresAt != nil && d.State != domain.NoRDAP { // the registry stopped publishing it
 			at := time.UnixMilli(*d.ExpiresAt).UTC()
 			days := int(domain.DaysLeft(at, now))
-			out.ExpiresAt, out.DaysLeft, out.Registrar = &at, &days, d.Registrar
+			out.ExpiresAt, out.DaysLeft, out.Expired, out.Registrar = &at, &days, domain.Expired(d, now), d.Registrar
 		}
 		return out
 	}, nil

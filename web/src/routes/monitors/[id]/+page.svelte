@@ -18,7 +18,7 @@
 	import ResponseChart from '#lib/components/response-chart.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { DOMAIN_WARN_DAYS } from '#lib/domains.js';
+	import { daysAgo, DOMAIN_WARN_DAYS, domainPhase } from '#lib/domains.js';
 	import { hideUserInfo } from '#lib/monitor-form.js';
 	import { deleteMonitor, monitors, setPaused } from '#lib/monitors.svelte.js';
 	import { locale, t } from '#lib/strings.js';
@@ -200,6 +200,7 @@
 		s?.certExpiresAt ? Math.floor((Date.parse(s.certExpiresAt) - Date.now()) / (24 * HOUR)) : null
 	);
 	const domain = $derived(data.monitor.domain);
+	const phase = $derived(domain && domainPhase(domain));
 	const day = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
 	const uptimes = $derived([
 		['24h', s?.uptime24h],
@@ -342,24 +343,35 @@
 					: 'col-span-2 sm:col-span-3 xl:col-span-2'}"
 			>
 				<dt class="text-[0.8125rem] text-muted-foreground">{L.domain}</dt>
-				{#if domain.daysLeft !== null && domain.expiresAt}
+				{#if phase === 'missing'}
+					<dd class="mt-1 font-semibold wrap-anywhere text-status-pending">{L.domainMissing}</dd>
+				{:else if domain.daysLeft !== null && phase}
 					<dd
 						class="mt-1 text-2xl font-semibold tabular-nums {domain.daysLeft <= DOMAIN_WARN_DAYS
 							? 'text-status-pending'
 							: ''}"
 					>
-						{L.domainDays(domain.daysLeft)}
+						{phase === 'left'
+							? L.domainDays(domain.daysLeft)
+							: phase === 'expired'
+								? L.domainExpired(daysAgo(domain.daysLeft))
+								: L.domainPassed}
 					</dd>
 				{/if}
-				{#if domain.state !== 'ok'}
-					<dd class="mt-1 text-sm wrap-anywhere">
-						{L.domainState[domain.state]}{domain.error ? ` (${domain.error})` : ''}
-					</dd>
+				{#if domain.error}
+					<dd class="mt-1 text-sm wrap-anywhere">{L.domainState.error} ({domain.error})</dd>
+				{:else if phase === 'checking'}
+					<dd class="mt-1 text-sm">{L.domainChecking}</dd>
+				{:else if domain.state !== 'ok' && phase !== 'missing'}
+					<dd class="mt-1 text-sm wrap-anywhere">{L.domainState[domain.state]}</dd>
 				{/if}
 				<dd class="mt-0.5 text-[0.8125rem] wrap-anywhere text-muted-foreground">
 					{[
 						domain.name,
-						domain.expiresAt && day.format(new Date(domain.expiresAt)),
+						domain.expiresAt &&
+							(phase === 'missing' ? L.domainLastDate : String)(
+								day.format(new Date(domain.expiresAt))
+							),
 						domain.registrar
 					]
 						.filter(Boolean)

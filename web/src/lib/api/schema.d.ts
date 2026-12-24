@@ -1011,8 +1011,9 @@ export interface components {
             name: string;
             /**
              * @description `unchecked`: not looked up yet. `no_rdap`: the registry does not publish expiry dates.
-             *     `not_found`: the registry does not know the domain. `error`: the last lookup failed;
-             *     the date, if any, is from an earlier one.
+             *     `not_found`: the registry does not know the domain; this stays while lookups fail, and
+             *     `error` has the reason. `error`: the last lookup failed.
+             *     With these two, the date, if any, is from an earlier lookup.
              * @enum {string}
              */
             state: "unchecked" | "ok" | "no_rdap" | "not_found" | "error";
@@ -1020,6 +1021,11 @@ export interface components {
             expiresAt: string | null;
             /** @description Whole days until `expiresAt`, negative once it has passed */
             daysLeft: number | null;
+            /**
+             * @description The date has passed, and the registry still gave the same one after that. false with a
+             *     negative `daysLeft`: Noct is still asking, as the domain may have been renewed.
+             */
+            expired: boolean;
             registrar: string | null;
             /** Format: date-time */
             checkedAt: string | null;

@@ -61,6 +61,7 @@ type Result struct {
 	ExpiresAt  time.Time // set when State is OK
 	Registrar  string
 	RetryAfter time.Duration // what the server asked for, at most maxRetryAfter
+	Held       bool          // no request was made: the server asked for a pause that has RetryAfter left
 }
 
 // Client looks up one domain at a time; it is not safe for concurrent use.
@@ -193,7 +194,7 @@ func (c *Client) Lookup(ctx context.Context, name string) Result {
 	}
 	// A server that asked for a pause gets one for all of its domains.
 	if wait := c.held[server].Sub(c.now()); wait > 0 {
-		return Result{State: Failed, Error: statusError(http.StatusTooManyRequests).Error(), RetryAfter: wait}
+		return Result{RetryAfter: wait, Held: true}
 	}
 	body, status, retryAfter, err := c.get(ctx, strings.TrimSuffix(server, "/")+"/domain/"+url.PathEscape(name))
 	if status == http.StatusTooManyRequests && retryAfter == 0 {

@@ -18,8 +18,9 @@ type Event struct {
 	Message         string    `json:"message"`
 	Time            time.Time `json:"time"`
 	DowntimeSeconds *int64    `json:"downtimeSeconds"`
-	Domain          string    `json:"domain,omitempty"` // domain.expiring only
-	URL             string    `json:"url,omitempty"`    // page to open; set by Worker.Send
+	Domain          string    `json:"domain,omitempty"`      // domain.expiring only
+	DomainState     string    `json:"domainState,omitempty"` // with Domain: expiring | expired | not_found
+	URL             string    `json:"url,omitempty"`         // page to open; set by Worker.Send
 }
 
 type Monitor struct {

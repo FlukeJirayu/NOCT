@@ -35,7 +35,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { containerKind } from '#lib/containers.js';
-	import { expiringDomains } from '#lib/domains.js';
+	import { daysAgo, expiringDomains } from '#lib/domains.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { keepSlots, ramSegments, TOP } from '#lib/ram-bar.js';
@@ -539,10 +539,20 @@
 											{d.monitors.map((m) => m.name).join(', ')}
 										</span>
 									</span>
-									<span class="block text-status-pending">{L.domainExpires(d.daysLeft)}</span>
+									<span class="block text-status-pending">
+										{d.phase === 'left'
+											? L.domainExpires(d.daysLeft)
+											: d.phase === 'expired'
+												? L.domainExpired(daysAgo(d.daysLeft))
+												: d.phase === 'checking'
+													? L.domainChecking
+													: L.domainMissing}
+									</span>
 								</span>
 								<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
-									{L.domainDate(dateOnly.format(new Date(d.expiresAt)))}
+									{(d.phase === 'missing' ? L.domainLastDate : L.domainDate)(
+										dateOnly.format(new Date(d.expiresAt))
+									)}
 								</span>
 								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
 									{L.seeMonitor}<ArrowRight class="size-3.5" aria-hidden="true" />
