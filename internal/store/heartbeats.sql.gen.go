@@ -395,6 +395,105 @@ func (q *Queries) MonitorTotals1hSince(ctx context.Context, arg MonitorTotals1hS
 	return i, err
 }
 
+const overviewTotals10m = `-- name: OverviewTotals10m :many
+SELECT m.id, m.name, m.type,
+       CAST(h.bucket / 3600000 AS INTEGER) * 3600000 AS hour,
+       CAST(h.bucket >= ?1 AS INTEGER) AS is_current,
+       CAST(sum(h.up) AS INTEGER) AS up, CAST(sum(h.down) AS INTEGER) AS down,
+       CAST(coalesce(sum(h.avg_ms * h.up), 0) AS REAL) AS ms_sum,
+       CAST(coalesce(sum(CASE WHEN h.avg_ms IS NOT NULL THEN h.up END), 0) AS INTEGER) AS ms_n
+FROM monitors m CROSS JOIN heartbeats_10m h ON h.monitor_id = m.id
+WHERE h.bucket >= ?2
+GROUP BY m.id, hour, is_current ORDER BY m.id, hour, is_current
+`
+
+type OverviewTotals10mParams struct {
+	Split int64
+	Since int64
+}
+
+type OverviewTotals10mRow struct {
+	ID        int64
+	Name      string
+	Type      string
+	Hour      int64
+	IsCurrent int64
+	Up        int64
+	Down      int64
+	MsSum     float64
+	MsN       int64
+}
+
+// MonitorTotals10mSince for every monitor, per hour. The hour that holds @split gives two
+// rows, one on each side. CROSS JOIN makes SQLite start from monitors: that uses the primary
+// key of the rollup and skips deleted monitors that wait for the purge job.
+func (q *Queries) OverviewTotals10m(ctx context.Context, arg OverviewTotals10mParams) ([]OverviewTotals10mRow, error) {
+	rows, err := q.db.QueryContext(ctx, overviewTotals10m, arg.Split, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OverviewTotals10mRow
+	for rows.Next() {
+		var i OverviewTotals10mRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Type,
+			&i.Hour,
+			&i.IsCurrent,
+			&i.Up,
+			&i.Down,
+			&i.MsSum,
+			&i.MsN,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const overviewTotals1h = `-- name: OverviewTotals1h :many
+SELECT CAST(sum(h.up) AS INTEGER) AS up, CAST(sum(h.down) AS INTEGER) AS down
+FROM monitors m CROSS JOIN heartbeats_1h h ON h.monitor_id = m.id
+WHERE h.bucket >= ?1 GROUP BY m.id
+`
+
+type OverviewTotals1hRow struct {
+	Up   int64
+	Down int64
+}
+
+func (q *Queries) OverviewTotals1h(ctx context.Context, since int64) ([]OverviewTotals1hRow, error) {
+	rows, err := q.db.QueryContext(ctx, overviewTotals1h, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OverviewTotals1hRow
+	for rows.Next() {
+		var i OverviewTotals1hRow
+		if err := rows.Scan(&i.Up, &i.Down); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recentHeartbeats = `-- name: RecentHeartbeats :many
 SELECT time, status, response_ms FROM heartbeats_raw WHERE monitor_id = ? ORDER BY time DESC LIMIT ?
 `
