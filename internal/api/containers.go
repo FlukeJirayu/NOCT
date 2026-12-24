@@ -85,11 +85,15 @@ func (s *Server) serveContainerLogs(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("tail"); v != "" {
 		tail, _ = strconv.Atoi(v)
 	}
-	opened := time.Now()
+	// The spec check reads only the first value.
+	if len(r.URL.Query()["since"]) > 1 {
+		writeProblem(w, http.StatusUnprocessableEntity, "Validation failed", "since must be given once")
+		return
+	}
 	var since time.Time
 	backlog := 0 // lines before opened that mean the range was cut; 0 without a range
 	if d, ok := logRanges[r.URL.Query().Get("since")]; ok {
-		since, backlog = opened.Add(-d), tail
+		since, backlog = time.Now().Add(-d), tail
 	}
 	n := int32(len(names))
 	defer s.logStreams.Add(-n)
@@ -110,6 +114,10 @@ func (s *Server) serveContainerLogs(w http.ResponseWriter, r *http.Request) {
 		writeProblemValue(w, dockerError(err))
 		return
 	}
+
+	// Docker picks the last tail lines after the request, so a busy container has some that
+	// are newer than it. The second covers Docker answering before it picks them.
+	opened := time.Now().Add(time.Second)
 
 	events := make(chan logEvent, 256)
 	var wg sync.WaitGroup

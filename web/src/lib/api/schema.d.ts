@@ -463,7 +463,7 @@ export interface paths {
          *     `tail` lines are kept and the older ones left out, so the log has no gap before the
          *     new lines. The server then sends `event: cut` with `data: {"container": "web"}`. It
          *     also sends it when the range holds exactly `tail` lines, as Docker does not tell
-         *     the two apart.
+         *     the two apart. It relies on the Docker host's clock matching Noct's.
          *
          *     When one container's log ends (it stopped, or was missing from the start) the
          *     server sends `event: ended` with `data: {"container": "web"}`. After the last one
