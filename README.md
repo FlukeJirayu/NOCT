@@ -465,7 +465,7 @@ have a command-line flag, which overrides the variable: `-addr` for `ADDR` and `
 | `DATA_DIR` | `/data` in the image, `./data` otherwise | Directory of `monitor.db`. Noct creates the database with mode `0600`. |
 | `DOCKER_HOST` | unset | Docker Engine API address: `tcp://host:port`, `http://host:port` (the same) or `unix:///path`. Turns on docker monitors, the Container page and memory readings per container. |
 | `DOCKER_AUTO_MONITOR` | `false` | `true`: Noct creates a docker monitor for each new container and deletes it once the container is gone. `project`: one monitor per Compose project instead. See [Automatic monitors](#automatic-monitors). Needs `DOCKER_HOST`. |
-| `RDAP_BOOTSTRAP_URL` | `https://data.iana.org/rdap/dns.json` | The list of registries for [Domain expiry](#domain-expiry), for example a mirror of it. Must be `https`; `http` works only with a loopback IP address, for tests. |
+| `RDAP_BOOTSTRAP_URL` | `https://data.iana.org/rdap/dns.json` | The list of registries for [Domain expiry](#domain-expiry), for example a mirror of it. Must be `https` with a public address; `http` works only with a loopback IP address, for tests. |
 
 Noct refuses to start if a value is invalid, for example a malformed `PUBLIC_URL` or
 `DOCKER_AUTO_MONITOR=true` without `DOCKER_HOST`.
