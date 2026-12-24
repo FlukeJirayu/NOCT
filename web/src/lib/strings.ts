@@ -236,7 +236,7 @@ const th = {
 		delete: 'ลบ',
 		uptime24h: 'uptime 24 ชม.',
 		noData: 'ยังไม่มีข้อมูล',
-		ms: (n: number) => `${n} ms`,
+		ms: (n: number) => `${n.toLocaleString(locale)} ms`,
 		notFound: 'ไม่พบ monitor นี้',
 		updateFailed: (name: string) => `เปลี่ยนสถานะของ ${name} ไม่สำเร็จ ลองใหม่อีกครั้ง`,
 		deleteFailed: 'ลบไม่สำเร็จ ลองใหม่อีกครั้ง',
@@ -369,6 +369,11 @@ const th = {
 		cert: 'cert หมดอายุ',
 		certDays: (d: number) => (d < 0 ? `หมดอายุแล้ว ${-d} วัน` : `อีก ${d} วัน`),
 		chartTitle: 'Response time (ms)',
+		response: 'Response time',
+		noValue: 'ไม่มีข้อมูล',
+		retrying: 'เช็คไม่ผ่าน กำลังเช็คซ้ำ',
+		checksFailed: (n: number, of: number) => `เช็คไม่ผ่าน ${n} จาก ${of} ครั้ง`,
+		checksMaintenance: (n: number, of: number) => `ปิดปรับปรุง ${n} จาก ${of} ครั้ง`,
 		chartLabel: (n: number, down: number) => `กราฟ response time ${n} จุด มีช่วงที่ล่ม ${down} จุด`,
 		noPoints: 'ยังไม่มีข้อมูลในช่วงนี้',
 		events: 'ประวัติสถานะ',
@@ -891,7 +896,7 @@ const en: typeof th = {
 		delete: 'Delete',
 		uptime24h: '24 h uptime',
 		noData: 'No data yet',
-		ms: (n: number) => `${n} ms`,
+		ms: (n: number) => `${n.toLocaleString(locale)} ms`,
 		notFound: 'Monitor not found',
 		updateFailed: (name: string) => `Could not change ${name}. Try again.`,
 		deleteFailed: 'Could not delete it. Try again.',
@@ -1033,6 +1038,13 @@ const en: typeof th = {
 					? 'in under a day'
 					: `in ${d} ${d === 1 ? 'day' : 'days'}`,
 		chartTitle: 'Response time (ms)',
+		response: 'Response time',
+		noValue: 'No data',
+		retrying: 'Failed check, retrying',
+		checksFailed: (n: number, of: number) =>
+			`${n} of ${of} ${of === 1 ? 'check' : 'checks'} failed`,
+		checksMaintenance: (n: number, of: number) =>
+			`${n} of ${of} ${of === 1 ? 'check' : 'checks'} in maintenance`,
 		chartLabel: (n: number, down: number) =>
 			`Response time chart, ${n} ${n === 1 ? 'point' : 'points'}, ${down} down`,
 		noPoints: 'No data in this range yet',
