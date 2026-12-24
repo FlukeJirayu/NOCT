@@ -145,8 +145,6 @@
 	const monitorUrl = (id: number) => resolve('/monitors/[id]', { id: String(id) });
 </script>
 
-<svelte:head><title>{L.title} · {t.appName}</title></svelte:head>
-
 {#snippet warn(text: string)}
 	<span class="inline-flex items-center gap-1 text-sm font-medium text-status-pending">
 		<TriangleAlert class="size-4" aria-hidden="true" />{text}

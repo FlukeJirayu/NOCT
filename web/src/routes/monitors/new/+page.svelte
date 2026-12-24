@@ -28,8 +28,6 @@
 	}
 </script>
 
-<svelte:head><title>{t.monitor.newTitle} · {t.appName}</title></svelte:head>
-
 <MonitorForm
 	title={t.monitor.newTitle}
 	initial={{

@@ -9,8 +9,6 @@
 	const name = $derived(page.params.name ?? '');
 </script>
 
-<svelte:head><title>{name} · {L.title} · {t.appName}</title></svelte:head>
-
 <!-- 3.5rem is the top bar, which only small screens have. -->
 <main class="flex h-[calc(100dvh-3.5rem)] flex-col lg:h-dvh">
 	<PageHeader title={name} back={{ href: resolve('/containers'), label: L.back }} />

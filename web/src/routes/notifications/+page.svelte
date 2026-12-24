@@ -59,8 +59,6 @@
 	}
 </script>
 
-<svelte:head><title>{L.title} · {t.appName}</title></svelte:head>
-
 <main>
 	<PageHeader title={L.title}>
 		<Button
