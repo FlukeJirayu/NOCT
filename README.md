@@ -529,6 +529,29 @@ down    ──(passes)───────────────────�
   or the number of monitors when there are several. If some monitors could not be changed, the
   result names them and says why.
 
+### Incidents
+
+The **Incidents** page lists every outage, newest first: the monitor, when it went down, how
+long it lasted, the message of the check that found it, and the channels that the down alert
+went to. Each channel shows `Sent`, `Failed` or `Sending`, and `No channel` means that nobody
+was told. Filter by monitor, by time range, and by ongoing or resolved. The filters are in the
+page's address, so a filtered list can be bookmarked. The list updates by itself.
+
+An incident starts when a monitor is confirmed down. It ends, and shows as `Resolved`, at the
+monitor's next status:
+
+| What happens during the outage | The incident |
+|---|---|
+| A check passes | Ends. |
+| Somebody pauses the monitor | Ends at the pause, because Noct no longer checks. |
+| Somebody changes the check settings | Ends, because the monitor starts over. If it still fails, a new incident starts. |
+| Noct restarts | Stays open. Time while Noct was stopped counts. |
+| Somebody deletes the monitor | Disappears, with the monitor's other history. |
+
+Incidents, like status changes, are kept for as long as the monitor exists. The first start
+after the upgrade also makes incidents from the status changes already stored. For those,
+`Not recorded` stands in place of the channels, because older versions did not store them.
+
 Raw check results are kept for 7 days. 10-minute rollups are kept for 30 days and
 1-hour rollups for a year. A background job purges expired rows in small batches, so
 writes are never blocked for long. Purging 1 million rows holds the write lock for at
@@ -776,7 +799,7 @@ such as an unknown channel, is a `422` and changes nothing.
 **Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
 newest first. Filter with `since` and `status`, for example `?status=down` for outages.
 
-**Incidents.** `GET /api/v1/incidents` lists outages, newest first. Filter with
+**Incidents.** `GET /api/v1/incidents` lists [outages](#incidents), newest first. Filter with
 `monitorId`, `ongoing=true` or `ongoing=false`, and `from` and `to` (RFC 3339), which select
 incidents that were going on in that time. A page has up to `limit` incidents (default 50, at
 most 200). To get the next page, send its `nextCursor` as `cursor` with the same filters, until

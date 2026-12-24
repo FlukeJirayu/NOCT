@@ -19,5 +19,11 @@ export const statusLook = {
 		color: 'var(--status-maintenance)'
 	},
 	paused: { icon: CirclePause, cls: 'text-status-paused', color: 'var(--status-paused)' },
+	// An outage that is over, however it ended.
+	resolved: {
+		icon: CircleCheck,
+		cls: 'text-muted-foreground',
+		color: 'var(--muted-foreground)'
+	},
 	warning: { icon: TriangleAlert, cls: 'text-status-pending', color: 'var(--status-pending)' }
 };
