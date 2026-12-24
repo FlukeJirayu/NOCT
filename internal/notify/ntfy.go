@@ -69,10 +69,10 @@ func sendNtfy(ctx context.Context, c *http.Client, cfg NtfyConfig, e Event) erro
 	nc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := nc.Do(req)
 	if err != nil {
-		return clientError(err)
+		return ClientError(err)
 	}
 	_ = resp.Body.Close()
-	status := statusText(resp.StatusCode)
+	status := StatusText(resp.StatusCode)
 	switch {
 	case resp.StatusCode/100 == 2:
 		return nil

@@ -44,7 +44,7 @@ func sendDiscord(ctx context.Context, c *http.Client, cfg DiscordConfig, text, l
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.Do(req)
 	if err != nil {
-		return clientError(err)
+		return ClientError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode/100 == 2 {
@@ -55,7 +55,7 @@ func sendDiscord(ctx context.Context, c *http.Client, cfg DiscordConfig, text, l
 		Message string `json:"message"`
 	}
 	if json.Unmarshal(raw, &reply) == nil && reply.Message != "" {
-		return fmt.Errorf("%s: %s", statusText(resp.StatusCode), reply.Message)
+		return fmt.Errorf("%s: %s", StatusText(resp.StatusCode), reply.Message)
 	}
-	return errors.New(statusText(resp.StatusCode))
+	return errors.New(StatusText(resp.StatusCode))
 }

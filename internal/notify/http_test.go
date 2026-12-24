@@ -124,7 +124,7 @@ func TestClientErrorText(t *testing.T) {
 		}
 	}
 	dns := &url.Error{Op: "Post", URL: "http://h/canary", Err: &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "h", IsNotFound: true}}}
-	if got := clientError(dns).Error(); got != "dial tcp: lookup h: no such host" {
+	if got := ClientError(dns).Error(); got != "dial tcp: lookup h: no such host" {
 		t.Errorf("unknown host: %s", got)
 	}
 }
