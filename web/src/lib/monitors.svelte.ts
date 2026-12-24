@@ -127,6 +127,28 @@ class MonitorStore {
 
 export const monitors = new MonitorStore();
 
+const BULK_MAX = 500; // BulkInput.ids maxItems
+
+// One action on many monitors. A request that fails as a whole counts as an error for each of
+// its monitors.
+export async function bulk(
+	action: components['schemas']['BulkInput']['action'],
+	ids: number[],
+	notificationIds?: number[]
+): Promise<components['schemas']['BulkResult']> {
+	const all: components['schemas']['BulkResult'] = { done: [], failed: [] };
+	for (let i = 0; i < ids.length; i += BULK_MAX) {
+		const part = ids.slice(i, i + BULK_MAX);
+		const { data } = await api
+			.POST('/monitors/bulk', { body: { action, ids: part, notificationIds } })
+			.catch(() => ({ data: undefined }));
+		all.done.push(...(data?.done ?? []));
+		all.failed.push(...(data?.failed ?? part.map((id) => ({ id, reason: 'error' as const }))));
+	}
+	void monitors.refetch(); // the server drops a stream that falls behind in a burst of events
+	return all;
+}
+
 // Both return whether the server did it.
 export async function setPaused(monitorId: number, paused: boolean): Promise<boolean> {
 	const path = paused ? '/monitors/{monitorId}/pause' : '/monitors/{monitorId}/resume';

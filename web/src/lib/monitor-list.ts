@@ -23,3 +23,24 @@ export function filterMonitors<
 			(!q || m.name.toLowerCase().includes(q) || m.target.toLowerCase().includes(q))
 	);
 }
+
+// The rows a bulk action applies to: ticked, and shown now. A row that a live update takes out
+// of the filter is left out until it is shown again.
+export function pickedMonitors<T extends Pick<Summary, 'id'>>(shown: T[], ticked: number[]): T[] {
+	return shown.filter((m) => ticked.includes(m.id));
+}
+
+type Failure = components['schemas']['BulkFailure'];
+
+// Names of the monitors a bulk action failed on, together per reason.
+export function failuresByReason(
+	failed: Failure[],
+	targets: { id: number; name: string }[]
+): { reason: Failure['reason']; names: string[] }[] {
+	return [...new Set(failed.map((f) => f.reason))].map((reason) => ({
+		reason,
+		names: targets
+			.filter((m) => failed.some((f) => f.id === m.id && f.reason === reason))
+			.map((m) => m.name)
+	}));
+}

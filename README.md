@@ -452,6 +452,12 @@ down    ──(passes)───────────────────�
   on every channel it has. The **Alerts reach nobody** filter lists only these monitors, and
   works together with the search, status and tag filters. Paused monitors are not marked.
   `Channel failing` goes away after the next alert or test message that is delivered.
+- **One action for several monitors.** Tick monitors in the list, or tick **Select all shown**
+  to take every monitor that matches the filters, and then pause, resume, delete or attach
+  channels to all of them. For example, filter by **Alerts reach nobody**, select all shown and
+  attach a channel. Channels that a monitor already has stay attached. Changing a filter
+  deselects the monitors it hides, and an action applies only to monitors that are shown. If
+  some monitors could not be changed, the result names them and says why.
 
 Raw check results are kept for 7 days. 10-minute rollups are kept for 30 days and
 1-hour rollups for a year. A background job purges expired rows in small batches, so
@@ -531,7 +537,8 @@ default alert channels.
   but is never deleted early.
 - **Your monitors stay.** Noct never deletes a monitor that you created, or takes out a
   container that you chose. Saving any edit to a monitor makes it and all its containers
-  yours, so Noct no longer cleans it up. Pausing it does not.
+  yours, so Noct no longer cleans it up. Pausing it, or attaching channels to it from the
+  monitor list, does not.
 - **Each name is handled once.** If you delete an auto-created monitor, it is not
   recreated, and a container that already has a monitor does not get a second one. After
   Noct deletes a monitor itself, a container that returns under that name counts as new.
@@ -672,6 +679,24 @@ Under a sub-path, add `metrics_path: /noct/metrics`.
 
 **Live events.** `GET /api/v1/events` is a Server-Sent Events stream of heartbeats and
 monitor changes. The overview and the monitor list use this same stream.
+
+**Several monitors at once.** `POST /api/v1/monitors/bulk` takes up to 500 monitor `ids` and
+an `action`: `pause`, `resume`, `delete` or `attach`. `attach` also needs `notificationIds` and
+adds those channels to the ones each monitor has:
+
+```bash
+curl -X POST https://status.example.com/api/v1/monitors/bulk \
+  -H 'Authorization: Bearer noct_...' -H 'Content-Type: application/json' \
+  -d '{"action": "attach", "ids": [1, 2, 3], "notificationIds": [1]}'
+```
+
+```json
+{ "done": [1, 2], "failed": [{ "id": 3, "reason": "not_found" }] }
+```
+
+One monitor that fails does not stop the others, so check `failed` also when the answer is
+`200`. `reason` is `not_found` or `error`; for `error` the log has the cause. Invalid input,
+such as an unknown channel, is a `422` and changes nothing.
 
 **Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
 newest first. Filter with `since` and `status`, for example `?status=down` for outages.

@@ -12,16 +12,19 @@
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { alertsNobody } from '#lib/monitor-list.js';
 	import { t } from '#lib/strings.js';
 
 	type Props = {
 		m: components['schemas']['MonitorSummary'];
 		cause?: Cause; // why and since when, for a monitor that is not up
+		selected: boolean;
+		onselect: (on: boolean) => void;
 		ontoggle: () => void;
 		ondelete: () => void;
 	};
-	let { m, cause, ontoggle, ondelete }: Props = $props();
+	let { m, cause, selected, onselect, ontoggle, ondelete }: Props = $props();
 	const paused = $derived(m.status === 'paused');
 	const alertNote = $derived(
 		m.alerts !== 'ok' && alertsNobody(m) ? t.monitor.alerts[m.alerts] : undefined
@@ -30,11 +33,26 @@
 		'flex h-10 cursor-default items-center gap-2 rounded-sm px-2.5 text-sm outline-none select-none data-highlighted:bg-accent [&_svg]:size-4';
 </script>
 
-<!-- The whole row opens the monitor; pause, edit and delete are in the menu. -->
-<li class="flex items-center {m.status === 'down' ? 'row-down' : ''}">
+<!-- The whole row opens the monitor; pause, edit and delete are in the menu. The scroll
+     margin keeps a focused row clear of the bar for the selected monitors. -->
+<li
+	class="flex items-center **:scroll-mb-56 {selected
+		? 'bg-muted'
+		: m.status === 'down'
+			? 'row-down'
+			: ''}"
+>
+	<!-- The label makes the target as tall as the row and 44px wide. -->
+	<label
+		class="flex min-h-11 w-11 shrink-0 cursor-pointer items-center justify-center self-stretch"
+	>
+		<Checkbox checked={selected} onCheckedChange={onselect} aria-label={t.bulk.select(m.name)} />
+	</label>
 	<a
 		href={resolve('/monitors/[id]', { id: String(m.id) })}
-		class="grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 py-3 pl-4 -outline-offset-2 hover:bg-muted sm:pl-4.5 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_13rem_8.5rem]"
+		class="grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 py-3 pl-1 -outline-offset-2 {selected
+			? 'hover:bg-accent'
+			: 'hover:bg-muted'} lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_13rem_8.5rem]"
 	>
 		<span class="min-w-0">
 			<span class="block font-semibold wrap-anywhere {paused ? 'text-muted-foreground' : ''}">

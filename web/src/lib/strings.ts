@@ -150,6 +150,26 @@ const th = {
 		summary: (shown: number, total: number) =>
 			shown === total ? `${total} รายการ` : `${shown} จาก ${total} รายการ`
 	},
+	bulk: {
+		select: (name: string) => `เลือก ${name}`,
+		selectAll: (n: number) => `เลือกทั้งหมดที่แสดงอยู่ (${n})`,
+		region: 'Monitor ที่เลือก',
+		count: (n: number) => `เลือกไว้ ${n} ตัว`,
+		clear: 'ล้างที่เลือก',
+		attach: 'ผูกช่องทาง',
+		attachTitle: (n: number) => `ผูกช่องทางแจ้งเตือนกับ ${n} monitor`,
+		attachBody: 'เลือกช่องทางที่จะเพิ่ม ช่องทางที่ผูกไว้แล้วจะยังอยู่เหมือนเดิม',
+		attachConfirm: 'ผูก',
+		deleteTitle: (n: number) => `ลบ ${n} monitor?`,
+		deleteBody: 'ลบถาวร รวมประวัติการเช็คทั้งหมด ย้อนกลับไม่ได้',
+		resultLabel: 'ผลการทำงาน',
+		result: (done: number, failed: number) =>
+			failed ? `สำเร็จ ${done} ตัว ไม่สำเร็จ ${failed} ตัว` : `สำเร็จ ${done} ตัว`,
+		reasons: {
+			not_found: 'ไม่พบแล้ว อาจถูกลบไปก่อนหน้านี้',
+			error: 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง'
+		}
+	},
 	status: {
 		up: 'ปกติ',
 		down: 'ล่ม',
@@ -385,7 +405,8 @@ const th = {
 		lastError: (msg: string, at: string) => `ส่งไม่ถึงล่าสุด ${at}: ${msg}`,
 		deleteTitle: (name: string) => `ลบ ${name}`,
 		loadFailed: 'โหลดช่องทางแจ้งเตือนไม่สำเร็จ',
-		attachHint: 'ช่องทางจะได้รับข้อความจาก monitor ที่ผูกไว้เท่านั้น ผูกได้ในหน้าแก้ไขของแต่ละ monitor',
+		attachHint:
+			'ช่องทางจะได้รับข้อความจาก monitor ที่ผูกไว้เท่านั้น ผูกได้ในหน้าแก้ไขของแต่ละ monitor หรือเลือกหลายตัวในหน้า Monitor',
 		openMonitors: 'ไปที่ Monitor',
 		deleteBody: 'ลบช่องทางนี้และเลิกผูกกับทุก monitor ข้อความที่ค้างในคิวจะไม่ถูกส่ง',
 		actionsFor: (name: string) => `จัดการ ${name}`
@@ -720,6 +741,26 @@ const en: typeof th = {
 				? `${total} ${total === 1 ? 'monitor' : 'monitors'}`
 				: `${shown} of ${total} monitors`
 	},
+	bulk: {
+		select: (name: string) => `Select ${name}`,
+		selectAll: (n: number) => `Select all shown (${n})`,
+		region: 'Selected monitors',
+		count: (n: number) => `${n} selected`,
+		clear: 'Clear selection',
+		attach: 'Attach channels',
+		attachTitle: (n: number) => `Attach channels to ${n} ${n === 1 ? 'monitor' : 'monitors'}`,
+		attachBody: 'Choose the channels to add. Channels that are already attached stay.',
+		attachConfirm: 'Attach',
+		deleteTitle: (n: number) => `Delete ${n} ${n === 1 ? 'monitor' : 'monitors'}?`,
+		deleteBody: 'This also deletes their whole check history. It cannot be undone.',
+		resultLabel: 'Result',
+		result: (done: number, failed: number) =>
+			failed ? `${done} done, ${failed} failed` : `${done} done`,
+		reasons: {
+			not_found: 'Not found, probably already deleted',
+			error: 'Something went wrong, try again'
+		}
+	},
 	status: {
 		up: 'Up',
 		down: 'Down',
@@ -974,7 +1015,7 @@ const en: typeof th = {
 		deleteTitle: (name: string) => `Delete ${name}`,
 		loadFailed: 'Could not load the notification channels',
 		attachHint:
-			'A channel gets messages only from monitors it is attached to. Attach it on the edit page of each monitor.',
+			'A channel gets messages only from monitors it is attached to. Attach it on the edit page of a monitor, or select several in the monitor list.',
 		openMonitors: 'Go to monitors',
 		deleteBody:
 			'This deletes the channel and detaches it from every monitor. Messages still in the queue are not sent.',
