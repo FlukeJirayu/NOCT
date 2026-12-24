@@ -5,6 +5,7 @@ import {
 	deleteConfirmation,
 	failuresByReason,
 	filterMonitors,
+	hasStatus,
 	inOrder,
 	nextSort,
 	noFilters,
@@ -26,7 +27,8 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			status: 'up',
 			tags: ['web'],
 			alerts: 'ok',
-			pinned: true
+			pinned: true,
+			maintenance: null
 		},
 		{
 			name: 'Blog',
@@ -35,7 +37,8 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			status: 'up',
 			tags: ['web'],
 			alerts: 'none',
-			pinned: false
+			pinned: false,
+			maintenance: null
 		},
 		{
 			name: 'API',
@@ -44,7 +47,8 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			status: 'down',
 			tags: ['web'],
 			alerts: 'failing',
-			pinned: false
+			pinned: false,
+			maintenance: null
 		},
 		{
 			name: 'DB',
@@ -53,7 +57,8 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			status: 'down',
 			tags: [],
 			alerts: 'none',
-			pinned: false
+			pinned: false,
+			maintenance: null
 		},
 		{
 			name: 'Old',
@@ -62,7 +67,8 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			status: 'paused',
 			tags: [],
 			alerts: 'none',
-			pinned: false
+			pinned: false,
+			maintenance: null
 		}
 	];
 	const all = { q: '', status: null, type: null, tag: null, notAlerting: false, pinned: false };
@@ -93,7 +99,8 @@ void test('pickedMonitors applies an action only to rows that are shown', () => 
 			status: 'up',
 			tags: [],
 			alerts: 'none',
-			pinned: false
+			pinned: false,
+			maintenance: null
 		},
 		{
 			id: 2,
@@ -103,7 +110,8 @@ void test('pickedMonitors applies an action only to rows that are shown', () => 
 			status: 'down',
 			tags: [],
 			alerts: 'none',
-			pinned: false
+			pinned: false,
+			maintenance: null
 		},
 		{
 			id: 3,
@@ -113,7 +121,8 @@ void test('pickedMonitors applies an action only to rows that are shown', () => 
 			status: 'down',
 			tags: [],
 			alerts: 'ok',
-			pinned: false
+			pinned: false,
+			maintenance: null
 		}
 	];
 	const all = { q: '', status: null, type: null, tag: null, notAlerting: false, pinned: false };
@@ -155,13 +164,13 @@ void test('the default order is problems first, then by name with numbers in ord
 		row(5, 'db', { status: 'down' }),
 		row(6, 'cron', { status: 'pending' })
 	];
-	assert.deepEqual(sorted(rows, null), [5, 6, 3, 1, 4, 2]);
-	assert.deepEqual(sorted(rows, { key: 'status', dir: 'asc' }), [5, 6, 3, 1, 4, 2]);
-	assert.deepEqual(sorted(rows, { key: 'status', dir: 'desc' }), [4, 3, 1, 6, 5, 2]);
+	assert.deepEqual(sorted(rows, null), [5, 6, 4, 3, 1, 2]);
+	assert.deepEqual(sorted(rows, { key: 'status', dir: 'asc' }), [5, 6, 4, 3, 1, 2]);
+	assert.deepEqual(sorted(rows, { key: 'status', dir: 'desc' }), [3, 1, 4, 6, 5, 2]);
 	assert.deepEqual(rows[0].id, 1); // the input is not reordered
 });
 
-void test('the default order is down, pending, pinned, then the rest', () => {
+void test('the default order is down, pending, maintenance, pinned, then the rest', () => {
 	const pinned = true;
 	const rows = [
 		row(1, 'a'),
@@ -175,6 +184,8 @@ void test('the default order is down, pending, pinned, then the rest', () => {
 		row(9, 'n', { pinned, status: 'down' }),
 		row(10, 'x', { pinned })
 	];
+	const failing = row(11, 'a', { status: 'maintenance' });
+	assert.deepEqual(sorted([...rows, failing], null), [8, 9, 6, 7, 11, 5, 10, 4, 3, 1, 2]);
 	assert.deepEqual(sorted(rows, null), [8, 9, 6, 7, 5, 10, 4, 3, 1, 2]);
 	// A pin that goes down moves up, and nothing else changes place.
 	const down = rows.map((m) => (m.id === 4 ? { ...m, status: 'down' as const } : m));
@@ -333,4 +344,22 @@ void test('bulkProblem tells no answer from a refusal', () => {
 	assert.deepEqual(bulkProblem(422, refused('notificationIds.0')), { kind: 'channel_gone' });
 	assert.deepEqual(bulkProblem(422, refused('ids')), { kind: 'refused', detail: 'ids: why' });
 	assert.equal(bulkProblem(500), undefined);
+});
+
+void test('the maintenance filter also shows a monitor that passes its checks in a window', () => {
+	const span = { startsAt: '', until: '', windowId: 1, name: 'w' };
+	const items = [
+		{ status: 'up' as const, maintenance: { ...span, active: true } },
+		{ status: 'up' as const, maintenance: { ...span, active: false } }, // starts later
+		{ status: 'maintenance' as const, maintenance: { ...span, active: true } },
+		{ status: 'up' as const, maintenance: null }
+	];
+	assert.deepEqual(
+		items.map((m) => hasStatus(m, 'maintenance')),
+		[true, false, true, false]
+	);
+	assert.deepEqual(
+		items.map((m) => hasStatus(m, 'up')),
+		[true, true, false, true]
+	);
 });

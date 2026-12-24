@@ -21,6 +21,8 @@
 	import PinOff from '@lucide/svelte/icons/pin-off';
 	import Play from '@lucide/svelte/icons/play';
 	import Pencil from '@lucide/svelte/icons/pencil';
+	import CircleStop from '@lucide/svelte/icons/circle-stop';
+	import Wrench from '@lucide/svelte/icons/wrench';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { causeText, spanText, type Cause } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
@@ -29,6 +31,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { untilText } from '#lib/maintenance.js';
 	import { alertsNobody } from '#lib/monitor-list.js';
 	import { t } from '#lib/strings.js';
 
@@ -40,9 +43,12 @@
 		onselect: (on: boolean) => void;
 		ontoggle: () => void;
 		onpin: () => void;
+		onmaintenance: () => void; // start it, or end the active one
 		ondelete: () => void;
 	};
-	let { m, cause, wide, selected, onselect, ontoggle, onpin, ondelete }: Props = $props();
+	let { m, cause, wide, selected, onselect, ontoggle, onpin, onmaintenance, ondelete }: Props =
+		$props();
+	const window = $derived(m.maintenance?.active ? m.maintenance : null);
 	const paused = $derived(m.status === 'paused');
 	const cell = $derived(wide ? 'cell' : undefined);
 	const checked = $derived(m.lastCheckedAt ? new Date(m.lastCheckedAt) : null);
@@ -125,6 +131,16 @@
 			{#if alertNote}
 				<span class="col-span-2 flex"><StatusBadge status="warning" text={alertNote} /></span>
 			{/if}
+			{#if window && m.status !== 'maintenance'}
+				<span class="col-span-2 flex"><StatusBadge status="maintenance" /></span>
+			{/if}
+			{#if window}
+				<span class="col-span-2 text-[0.8125rem] text-muted-foreground lg:basis-full">
+					{t.maintenance.until(untilText(window.until))}{m.status === 'maintenance'
+						? ` · ${t.maintenance.lastFailed}`
+						: ''}
+				</span>
+			{/if}
 			{#if cause?.message}
 				<span
 					class="col-span-2 text-[0.8125rem] wrap-anywhere lg:basis-full {m.status === 'down'
@@ -200,6 +216,15 @@
 					<DropdownMenu.Item class={item} onSelect={onpin}>
 						{#if m.pinned}<PinOff />{t.monitor.unpin}{:else}<Pin />{t.monitor.pin}{/if}
 					</DropdownMenu.Item>
+					{#if window}
+						<DropdownMenu.Item class={item} onSelect={onmaintenance}>
+							<CircleStop />{t.maintenance.end.menu}
+						</DropdownMenu.Item>
+					{:else if !paused}
+						<DropdownMenu.Item class={item} onSelect={onmaintenance}>
+							<Wrench />{t.maintenance.start.action}
+						</DropdownMenu.Item>
+					{/if}
 					<DropdownMenu.Item class={item}>
 						{#snippet child({ props })}
 							<a {...props} href={resolve('/monitors/[id]/edit', { id: String(m.id) })}>

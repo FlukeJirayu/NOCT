@@ -5,6 +5,7 @@ import History from '@lucide/svelte/icons/history';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 import MemoryStick from '@lucide/svelte/icons/memory-stick';
 import Settings from '@lucide/svelte/icons/settings';
+import Wrench from '@lucide/svelte/icons/wrench';
 import { resolve } from '$app/paths';
 import { t } from '#lib/strings.js';
 
@@ -25,6 +26,12 @@ export const navGroups = [
 				under: '/incidents/',
 				label: t.nav.incidents,
 				icon: History
+			},
+			{
+				href: resolve('/maintenance'),
+				under: '/maintenance/',
+				label: t.nav.maintenance,
+				icon: Wrench
 			},
 			{
 				href: resolve('/containers'),

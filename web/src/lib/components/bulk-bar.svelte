@@ -7,9 +7,11 @@
 	import PinOff from '@lucide/svelte/icons/pin-off';
 	import Play from '@lucide/svelte/icons/play';
 	import Trash from '@lucide/svelte/icons/trash-2';
+	import Wrench from '@lucide/svelte/icons/wrench';
 	import X from '@lucide/svelte/icons/x';
 	import { api } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
+	import StartMaintenanceDialog from '#lib/components/start-maintenance-dialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -35,7 +37,7 @@
 	// What the open dialog lists, or the running action is about. A copy: an action does exactly
 	// what the dialog listed, whatever happens to the rows meanwhile.
 	let targets = $state.raw<{ id: number; name: string }[]>([]);
-	let dialog = $state<'attach' | 'delete' | null>(null);
+	let dialog = $state<'attach' | 'maintenance' | 'delete' | null>(null);
 	let busy = $state<Action | 'load' | null>(null);
 	let result = $state.raw<{
 		done: number;
@@ -104,6 +106,14 @@
 		}
 		await tick();
 		resultEl?.focus();
+	}
+
+	function maintenanceStarted() {
+		result = { done: targets.length, failed: 0, reasons: [] };
+		ondone(
+			targets.map((m) => m.id),
+			[]
+		);
 	}
 
 	// The button that opened the dialog is gone when nothing is selected any more.
@@ -222,11 +232,16 @@
 						<BellPlus />{busy === 'load' ? t.home.loading : L.attach}
 					</Button>
 					<Button
-						variant="destructive"
-						class="max-sm:col-span-2"
+						variant="outline"
 						disabled={!!busy}
-						onclick={openDelete}
+						onclick={() => {
+							start();
+							dialog = 'maintenance';
+						}}
 					>
+						<Wrench />{t.maintenance.start.action}
+					</Button>
+					<Button variant="destructive" disabled={!!busy} onclick={openDelete}>
 						<Trash />{t.monitor.delete}
 					</Button>
 				</div>
@@ -305,6 +320,13 @@
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
+
+<StartMaintenanceDialog
+	bind:open={() => dialog === 'maintenance', (open) => setDialog(open ? 'maintenance' : null)}
+	{targets}
+	onstarted={maintenanceStarted}
+	onCloseAutoFocus={closed}
+/>
 
 <Dialog.Root bind:open={() => dialog === 'delete', (open) => setDialog(open ? 'delete' : null)}>
 	<Dialog.Content

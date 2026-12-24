@@ -17,8 +17,11 @@ const kind = (statuses: string[], s: Partial<Parameters<typeof liveKind>[0]> = {
 
 void test('live data: the worst state wins', () => {
 	assert.equal(kind([]), 'none');
-	assert.equal(kind(['up', 'paused', 'maintenance']), 'up');
-	assert.equal(kind(['paused', 'maintenance']), 'idle');
+	assert.equal(kind(['up', 'paused']), 'up');
+	assert.equal(kind(['paused']), 'idle');
+	assert.equal(kind(['up', 'paused', 'maintenance']), 'maintenance');
+	assert.equal(kind(['maintenance', 'pending']), 'warning');
+	assert.equal(kind(['maintenance', 'down']), 'down');
 	assert.equal(kind(['up', 'pending']), 'warning');
 	assert.equal(kind(['up', 'pending', 'down']), 'down');
 });
@@ -30,10 +33,19 @@ void test('a status this page does not know is a warning, not up', () => {
 
 void test('counts, and the status to list for them', () => {
 	const mixed = countStatuses(['down', 'pending', 'down', 'paused', 'up']);
-	assert.deepEqual(mixed, { total: 5, active: 4, down: 2, warning: 1, filter: 'down' });
+	assert.deepEqual(mixed, {
+		total: 5,
+		active: 4,
+		down: 2,
+		warning: 1,
+		maintenance: 0,
+		filter: 'down'
+	});
 	assert.equal(countStatuses(['pending', 'pending']).filter, 'pending');
 	assert.equal(countStatuses(['pending', 'unknown']).filter, null);
 	assert.equal(countStatuses(['up']).filter, null);
+	assert.equal(countStatuses(['up', 'maintenance']).filter, 'maintenance');
+	assert.equal(countStatuses(['maintenance', 'pending']).filter, 'pending');
 });
 
 void test('without live data it never says up, whatever the last data was', () => {

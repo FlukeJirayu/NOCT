@@ -9,6 +9,15 @@ export function alertsNobody(m: Pick<Summary, 'status' | 'alerts'>): boolean {
 	return m.alerts !== 'ok' && m.status !== 'paused';
 }
 
+// Whether a monitor belongs under a status in the filter. One that passes its checks during a
+// maintenance window is under both "up" and "maintenance".
+export function hasStatus(
+	m: Pick<Summary, 'status' | 'maintenance'>,
+	status: Summary['status']
+): boolean {
+	return m.status === status || (status === 'maintenance' && !!m.maintenance?.active);
+}
+
 // What a search looks in besides the name. A memory monitor is shown as RAM.
 export function searchFields(m: Pick<Summary, 'target' | 'type' | 'tags'>): string[] {
 	return [m.target, ...m.tags, m.type, ...(m.type === 'memory' ? ['ram'] : [])];
@@ -16,7 +25,10 @@ export function searchFields(m: Pick<Summary, 'target' | 'type' | 'tags'>): stri
 
 // The monitors page's filters. notAlerting keeps the monitors whose alerts reach nobody.
 export function filterMonitors<
-	T extends Pick<Summary, 'name' | 'target' | 'type' | 'status' | 'tags' | 'alerts' | 'pinned'>
+	T extends Pick<
+		Summary,
+		'name' | 'target' | 'type' | 'status' | 'tags' | 'alerts' | 'pinned' | 'maintenance'
+	>
 >(
 	items: T[],
 	f: {
@@ -31,7 +43,7 @@ export function filterMonitors<
 	const words = searchWords(f.q);
 	return items.filter(
 		(m) =>
-			(!f.status || m.status === f.status) &&
+			(!f.status || hasStatus(m, f.status)) &&
 			(!f.type || m.type === f.type) &&
 			(!f.tag || m.tags.includes(f.tag)) &&
 			(!f.notAlerting || alertsNobody(m)) &&
@@ -40,8 +52,9 @@ export function filterMonitors<
 	);
 }
 
-// Problems first. Also the order of the status filter.
-export const statuses: Summary['status'][] = ['down', 'pending', 'up', 'maintenance', 'paused'];
+// Problems first, then a check that fails during maintenance: below the problems, above what is
+// healthy. Also the order of the status filter.
+export const statuses: Summary['status'][] = ['down', 'pending', 'maintenance', 'up', 'paused'];
 // A record, so that a new type cannot be left out.
 const types = Object.keys({
 	http: 0,
@@ -57,7 +70,8 @@ const types = Object.keys({
 const sortKeys = ['name', 'status', 'response', 'uptime'] as const;
 export type SortKey = (typeof sortKeys)[number];
 type Order = { key: SortKey; dir: 'asc' | 'desc' };
-// null: the default order, which is status ascending: down, pending, pinned, then the rest
+// null: the default order, which is status ascending: down, pending,
+// maintenance, pinned, then the rest
 export type Sort = Order | null;
 const byStatus: Order = { key: 'status', dir: 'asc' };
 
@@ -89,8 +103,8 @@ export function sortMonitors<
 				uptime: untrack(() => m.uptime24h)
 			}[key];
 			const last = m.status === 'paused' ? 2 : value === null ? 1 : 0;
-			const trouble = m.status === 'down' || m.status === 'pending';
-			const group = !usePins || trouble ? 0 : m.pinned ? 1 : 2;
+			const failing = statuses.indexOf(m.status) < statuses.indexOf('up');
+			const group = !usePins || failing ? 0 : m.pinned ? 1 : 2;
 			return { m, name: m.name, value, last, group };
 		})
 		.sort(

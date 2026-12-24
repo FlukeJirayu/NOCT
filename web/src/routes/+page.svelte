@@ -21,6 +21,7 @@
 	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
 	import Pin from '@lucide/svelte/icons/pin';
 	import Plus from '@lucide/svelte/icons/plus';
+	import Wrench from '@lucide/svelte/icons/wrench';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/client.js';
 	import { certText, expiringCerts } from '#lib/certs.js';
@@ -319,7 +320,7 @@
 	const T = L.tiles;
 
 	// Problems first, then by name, so the squares that matter are where the eye starts.
-	const rank = { down: 0, pending: 1, up: 2, idle: 3 };
+	const rank = { down: 0, pending: 1, maintenance: 2, up: 3, idle: 4 };
 	const sorted = (cells: Cell[]) =>
 		cells.toSorted(
 			(a, b) => rank[a.state] - rank[b.state] || a.label.localeCompare(b.label, locale)
@@ -330,7 +331,7 @@
 				key: String(m.id),
 				href: resolve('/monitors/[id]', { id: String(m.id) }),
 				label: L.health.cell(m.name, t.status[m.status]),
-				state: m.status === 'paused' || m.status === 'maintenance' ? ('idle' as const) : m.status
+				state: m.status === 'paused' ? ('idle' as const) : m.status
 			}))
 		)
 	);
@@ -362,6 +363,7 @@
 				['up', CircleCheck, 'text-status-up', t.status.up],
 				['down', CircleX, 'text-status-down', t.status.down],
 				['pending', TriangleAlert, 'text-status-pending', L.warn],
+				['maintenance', Wrench, 'text-status-maintenance', t.status.maintenance],
 				['idle', CirclePause, 'text-status-paused', L.health.idle]
 			] as const
 		)
@@ -380,10 +382,9 @@
 	);
 	const pausedCount = $derived(monitors.items.filter((m) => m.status === 'paused').length);
 	const pendingCount = $derived(troubled.length - downCount);
-	// Paused and maintenance monitors are not checked, so they do not count against health.
-	const active = $derived(
-		monitors.items.filter((m) => m.status !== 'paused' && m.status !== 'maintenance').length
-	);
+	const failingPlanned = $derived(monitors.counts.maintenance);
+	// Paused monitors, and those that fail during maintenance, do not count against health.
+	const active = $derived(monitors.counts.active);
 	const health = $derived(monitors.loaded && active ? Math.floor((up * 100) / active) : null);
 	const warnText = $derived(
 		[pendingCount && T.pending(pendingCount), heavy.length && T.containers(heavy.length)]
@@ -514,7 +515,9 @@
 			{:else if problems === 0}
 				<h2 id="attention" class="sr-only">{L.attention}</h2>
 				<p class="flex items-center gap-2 px-4 py-4 text-sm sm:px-4.5">
-					<CircleCheck class="size-4 text-status-up" aria-hidden="true" />{L.allGood}
+					<CircleCheck class="size-4 text-status-up" aria-hidden="true" />{failingPlanned
+						? L.restGood
+						: L.allGood}
 				</p>
 			{:else}
 				<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-4.5">
@@ -711,6 +714,15 @@
 					{/each}
 				</ul>
 			{/if}
+			{#if monitors.inMaintenance}
+				<a
+					href={resolve('/maintenance')}
+					class="flex min-h-11 items-center gap-2 border-t px-4 py-3 text-sm -outline-offset-2 hover:bg-muted sm:px-4.5"
+				>
+					<Wrench class="size-4 text-status-maintenance" aria-hidden="true" />
+					{t.maintenance.quiet(monitors.inMaintenance)}
+				</a>
+			{/if}
 		</section>
 	{/if}
 
@@ -722,7 +734,13 @@
 			<StatTile
 				label={T.health}
 				value={health === null ? '–' : `${health}%`}
-				sub={!monitors.loaded ? undefined : active ? T.healthOf(up, active) : T.allPaused}
+				sub={!monitors.loaded
+					? undefined
+					: active
+						? T.healthOf(up, active)
+						: failingPlanned
+							? t.live.maintenance(monitors.inMaintenance)
+							: T.allPaused}
 				href={resolve('/monitors')}
 				icon={HeartPulse}
 				tone={health === null ? undefined : downCount ? 'down' : health < 100 ? 'pending' : 'up'}
@@ -790,6 +808,9 @@
 							<span class="truncate text-sm font-medium" title={m.name}>{m.name}</span>
 							<span class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
 								<StatusBadge status={m.status} />
+								{#if m.maintenance?.active && m.status !== 'maintenance'}
+									<StatusBadge status="maintenance" />
+								{/if}
 								<span class="text-[0.8125rem] text-muted-foreground tabular-nums">
 									{[
 										m.lastResponseMs !== null && t.monitor.ms(m.lastResponseMs),
