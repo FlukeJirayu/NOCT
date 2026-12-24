@@ -770,7 +770,7 @@ const th = {
 		export: 'Export เป็นไฟล์',
 		includeSecrets: 'รวมรหัสผ่านและ token',
 		withoutSecrets:
-			'ไฟล์จะไม่มีรหัสผ่าน, token, ค่าของ header และ body ส่วน URL จะถูกเก็บไว้โดยไม่มีรหัสผ่านและ query string และ URL ของ webhook จะเหลือแค่ชื่อเครื่องกับ port ต้องกรอกส่วนที่ขาดใหม่หลัง import',
+			'ไฟล์จะไม่มีรหัสผ่าน, token, ค่าของ header และ body ส่วน URL จะถูกเก็บไว้โดยไม่มีรหัสผ่านและ query string แต่ token ที่อยู่ใน path ของ URL ยังอยู่ในไฟล์ monitor ที่ขาดส่วนเหล่านี้จะ import ไม่ได้ ถ้าต้องการย้ายให้ครบให้เลือกตัวเลือกนี้',
 		withSecrets: 'ไฟล์จะมีรหัสผ่านและ token ทั้งหมดแบบอ่านได้ ใครมีไฟล์นี้ก็ใช้ได้',
 		confirmTitle: 'Export รหัสผ่านและ token ด้วย?',
 		confirmBody:
@@ -784,14 +784,17 @@ const th = {
 		summary: 'สรุปก่อน import',
 		done: 'Import เสร็จแล้ว',
 		willCreate: (m: number, c: number) => `จะสร้าง ${m} monitor และ ${c} ช่องทางแจ้งเตือน`,
-		starts: 'monitor ที่ไม่ได้หยุดไว้จะเริ่มเช็คทันที และแจ้งเตือนตามปกติถ้าใช้งานไม่ได้',
+		starts: 'monitor ที่ไม่ได้หยุดไว้จะเริ่มเช็คภายใน 1 นาที และแจ้งเตือนตามปกติถ้าใช้งานไม่ได้',
 		created: (m: number, c: number) => `สร้างแล้ว ${m} monitor และ ${c} ช่องทางแจ้งเตือน`,
 		willSkip: (n: number) => `จะข้าม ${n} รายการที่มีชื่อนี้อยู่แล้ว`,
 		skipped: (n: number) => `ข้าม ${n} รายการที่มีชื่อนี้อยู่แล้ว`,
 		willFail: (n: number) => `${n} รายการ import ไม่ได้`,
 		failed: (n: number) => `${n} รายการ import ไม่สำเร็จ`,
+		notImported: (n: number) =>
+			`${n} monitor import ไม่ได้ เพราะต้องใช้รหัสผ่าน, token หรือที่อยู่ที่ไม่มีในไฟล์ ให้สร้างใหม่เอง หรือ export พร้อมรหัสผ่านและ token`,
 		needsSecrets: (n: number) => `${n} รายการต้องกรอกหรือแก้ต่อหลัง import`,
 		newPushUrl: 'push URL ใหม่ ต้องแก้ในโปรแกรมที่ส่งสัญญาณ',
+		details: 'รายละเอียดของการ import',
 		unlinked: 'ผูกช่องทางแจ้งเตือนไม่ได้',
 		kinds: { monitor: 'monitor', notification: 'ช่องทางแจ้งเตือน' },
 		reasons: {
@@ -1634,7 +1637,7 @@ const en: typeof th = {
 		export: 'Export to a file',
 		includeSecrets: 'Include passwords and tokens',
 		withoutSecrets:
-			'The file has no passwords, tokens, header values or bodies. URLs are kept without passwords and query strings, and webhook URLs only with host and port. You enter the missing parts again after the import.',
+			'The file has no passwords, tokens, header values or bodies. URLs are kept without passwords and query strings; a token inside a URL path stays in the file. A monitor that lacks one of these parts cannot be imported: tick this to move everything.',
 		withSecrets:
 			'The file has every password and token in readable form. Anyone who has it can use them.',
 		confirmTitle: 'Export passwords and tokens too?',
@@ -1651,7 +1654,8 @@ const en: typeof th = {
 		done: 'Import finished',
 		willCreate: (m: number, c: number) =>
 			`Will create ${m} ${m === 1 ? 'monitor' : 'monitors'} and ${c} notification ${c === 1 ? 'channel' : 'channels'}`,
-		starts: 'Monitors that are not paused start at once and alert as usual if they are down.',
+		starts:
+			'Monitors that are not paused start within a minute and alert as usual if they are down.',
 		created: (m: number, c: number) =>
 			`Created ${m} ${m === 1 ? 'monitor' : 'monitors'} and ${c} notification ${c === 1 ? 'channel' : 'channels'}`,
 		willSkip: (n: number) =>
@@ -1659,9 +1663,12 @@ const en: typeof th = {
 		skipped: (n: number) => `Skipped ${n} ${n === 1 ? 'item' : 'items'} whose name exists already`,
 		willFail: (n: number) => `${n} ${n === 1 ? 'item' : 'items'} cannot be imported`,
 		failed: (n: number) => `${n} ${n === 1 ? 'item was' : 'items were'} not imported`,
+		notImported: (n: number) =>
+			`${n} ${n === 1 ? 'monitor cannot' : 'monitors cannot'} be imported, because ${n === 1 ? 'it needs' : 'they need'} a password, token or address that is not in the file. Create ${n === 1 ? 'it' : 'them'} again yourself, or export with passwords and tokens.`,
 		needsSecrets: (n: number) =>
 			`${n} ${n === 1 ? 'item needs' : 'items need'} your input after the import`,
 		newPushUrl: 'new push URL: change it in the program that sends the signal',
+		details: 'Details of the import',
 		unlinked: 'Channels that cannot be linked',
 		kinds: { monitor: 'monitor', notification: 'notification channel' },
 		reasons: {

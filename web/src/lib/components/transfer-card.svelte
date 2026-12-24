@@ -28,7 +28,7 @@
 		const more = errors.length > 3 ? ` ${L.moreErrors(errors.length - 3)}` : '';
 		return `${L.invalidFile} ${errors
 			.slice(0, 3)
-			.map((e) => `${e.field}: ${e.message}`)
+			.map((e) => (e.field ? `${e.field}: ${e.message}` : e.message))
 			.join('; ')}${more}`;
 	}
 
@@ -72,6 +72,8 @@
 	let resultEl = $state<HTMLElement | null>(null);
 	let busy = $state<'check' | 'import' | null>(null);
 	let importError = $state('');
+	const lost = $derived(result?.failed.filter((f) => f.reason === 'needs_secrets') ?? []);
+	const invalid = $derived(result?.failed.filter((f) => f.reason !== 'needs_secrets') ?? []);
 	const nothing = $derived(!result || result.created.monitors + result.created.notifications === 0);
 
 	async function send(body: Configuration, dryRun: boolean) {
@@ -165,19 +167,20 @@
 			{#if r.dryRun && r.created.monitors}<p class="text-muted-foreground">{L.starts}</p>{/if}
 		</div>
 
-		{#snippet failed()}
-			{#each r.failed as f, i (i)}
+		{#snippet failures(items: Result['failed'])}
+			{#each items as f, i (i)}
 				<li>
 					<span class="font-medium">{f.name}</span>
 					{@render kind(f.kind)}
 					<p class="text-muted-foreground">
 						{L.reasons[f.reason]}
-						{f.errors.map((e) => `${e.field}: ${e.message}`).join('; ')}
+						{f.reason === 'needs_secrets'
+							? f.errors.map((e) => e.field).join(', ')
+							: f.errors.map((e) => `${e.field}: ${e.message}`).join('; ')}
 					</p>
 				</li>
 			{/each}
 		{/snippet}
-		{@render group((r.dryRun ? L.willFail : L.failed)(r.failed.length), r.failed.length, failed)}
 
 		{#snippet needs()}
 			{#each r.needsSecrets as n, i (i)}
@@ -207,7 +210,6 @@
 				</li>
 			{/each}
 		{/snippet}
-		{@render group(L.needsSecrets(r.needsSecrets.length), r.needsSecrets.length, needs)}
 
 		{#snippet unlinked()}
 			{#each r.unlinked as u, i (i)}
@@ -219,7 +221,27 @@
 				</li>
 			{/each}
 		{/snippet}
-		{@render group(L.unlinked, r.unlinked.length, unlinked)}
+		{#if r.failed.length + r.needsSecrets.length + r.unlinked.length}
+			<!-- The buttons below stay in view with hundreds of items. -->
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div
+				tabindex="0"
+				role="region"
+				aria-label={L.details}
+				class="grid max-h-[50svh] gap-4 overflow-y-auto rounded-md border p-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+			>
+				{#snippet lostItems()}{@render failures(lost)}{/snippet}
+				{@render group(L.notImported(lost.length), lost.length, lostItems)}
+				{#snippet invalidItems()}{@render failures(invalid)}{/snippet}
+				{@render group(
+					(r.dryRun ? L.willFail : L.failed)(invalid.length),
+					invalid.length,
+					invalidItems
+				)}
+				{@render group(L.needsSecrets(r.needsSecrets.length), r.needsSecrets.length, needs)}
+				{@render group(L.unlinked, r.unlinked.length, unlinked)}
+			</div>
+		{/if}
 
 		<div class="flex flex-wrap gap-2">
 			{#if r.dryRun}
