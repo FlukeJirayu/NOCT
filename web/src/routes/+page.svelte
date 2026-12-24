@@ -484,7 +484,7 @@
 							>
 								<span class="truncate font-mono text-[0.8125rem]">{c.name}</span>
 								<span class="tabular-nums">{formatBytes(c.usedBytes)}</span>
-								<span class="col-span-2 h-1.5 rounded-xs bg-muted" aria-hidden="true">
+								<span class="col-span-2 h-1.5 rounded-xs bg-accent" aria-hidden="true">
 									<span
 										class="block h-full rounded-xs {nearLimit(c)
 											? 'bg-status-pending'
