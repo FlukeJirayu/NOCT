@@ -538,33 +538,34 @@ down    ──(passes)───────────────────�
   or the number of monitors when there are several. If some monitors could not be changed, the
   result names them and says why.
 
-### Incidents
-
-The **Incidents** page lists every outage, newest first: the monitor, when it went down, how
-long it lasted, the message of the check that found it, and the channels that the down alert
-went to. Each channel shows `Sent`, `Failed` or `Sending`, and `No channel` means that nobody
-was told. Filter by monitor, by time range, and by ongoing or resolved. The filters are in the
-page's address, so a filtered list can be bookmarked. The list updates by itself.
-
-An incident starts when a monitor is confirmed down. It ends, and shows as `Resolved`, at the
-monitor's next status:
-
-| What happens during the outage | The incident |
-|---|---|
-| A check passes | Ends. |
-| Somebody pauses the monitor | Ends at the pause, because Noct no longer checks. |
-| Somebody changes the check settings | Ends, because the monitor starts over. If it still fails, a new incident starts. |
-| Noct restarts | Stays open. Time while Noct was stopped counts. |
-| Somebody deletes the monitor | Disappears, with the monitor's other history. |
-
-Incidents, like status changes, are kept for as long as the monitor exists. The first start
-after the upgrade also makes incidents from the status changes already stored. For those,
-`Not recorded` stands in place of the channels, because older versions did not store them.
-
 Raw check results are kept for 7 days. 10-minute rollups are kept for 30 days and
 1-hour rollups for a year. A background job purges expired rows in small batches, so
 writes are never blocked for long. Purging 1 million rows holds the write lock for at
 most about 11 ms at a time.
+
+### Incidents
+
+The **Incidents** page lists every outage, newest first: the monitor, when it went down, how
+long it lasted, the message of the check that found it, and the channels that the first down
+alert went to (not later reminders). Each channel shows `Sent`, `Failed` or `Sending`, and
+`No channel` means that nobody was told. Filter by monitor, by time range, and by ongoing or
+ended. The filters are in the page's address, so a filtered list can be bookmarked. The list
+updates by itself.
+
+An incident starts when a monitor is confirmed down. It ends at the monitor's next status:
+
+| What happens during the outage | The incident |
+|---|---|
+| A check passes | Shows as `Resolved`. |
+| Somebody pauses the monitor | Shows as `Ended (paused)`, because Noct no longer checks. |
+| Somebody changes the check settings | Shows as `Ended (settings changed)`, because the monitor starts over. If it still fails, a new incident starts. |
+| Noct restarts | Stays open. Time while Noct was stopped counts. |
+| Somebody deletes the monitor | Disappears, with the monitor's other history. |
+
+Incidents are kept for a year (366 days) after they end. An ongoing one is kept however old it
+is. The first start after the upgrade also makes incidents from the status changes already
+stored. Older versions did not store why an outage ended or which channels were told, so those
+show `Ended` and `Not recorded`.
 
 ## Docker integration
 
@@ -826,7 +827,10 @@ while :; do
 done
 ```
 
-`notified` lists the channels of the down alert. An empty list means that the monitor had no
+`endReason` is `recovered`, `paused` or `edited` (the check settings changed). It is null while
+the incident is ongoing, and when it ended before Noct recorded this.
+
+`notified` lists the channels of the first down alert, not of reminders. An empty list means that the monitor had no
 channel, and null that the incident is from before Noct recorded this.
 
 **Overview.** `GET /api/v1/overview` returns the uptime and average response time of all

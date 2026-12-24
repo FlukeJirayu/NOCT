@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -49,7 +49,8 @@
 	let from: string | undefined; // fixed when a filter is chosen, so that every page agrees
 	let list = 0; // changes with the filters; an answer for an older list is dropped
 
-	async function get(params: { monitorId?: number; limit?: number; cursor?: string }, all = false) {
+	type Params = { monitorId?: number; limit?: number; cursor?: string; from?: string; to?: string };
+	async function get(params: Params, all = false) {
 		const { data } = await api
 			.GET('/incidents', {
 				params: {
@@ -89,6 +90,13 @@
 		loading = untrack(loadFirst);
 	});
 
+	// Its rows went away one by one, but there are more pages.
+	$effect(() => {
+		if (phase === 'ready' && items.length === 0 && nextCursor) loading = untrack(loadFirst);
+	});
+
+	let count = $state<HTMLElement>();
+	let moreButton = $state<HTMLElement | null>(null);
 	async function loadMore() {
 		if (!nextCursor || more === 'loading') return;
 		const mine = list;
@@ -98,15 +106,19 @@
 		more = next ? 'idle' : 'failed';
 		if (!next) return;
 		items = appendPage(items, next.items);
+		const focused = document.activeElement === moreButton;
 		nextCursor = next.nextCursor;
+		if (nextCursor || !focused) return;
+		await tick(); // the button is gone, and its focus with it
+		count?.focus();
 	}
 
 	// Live: a monitor that changed status started or ended an incident, so read its latest ones.
 	// One at a time, so that an older answer cannot replace a newer one.
-	// shortcut: when many change at once, only the 200 newest incidents are read. An older one
-	// that ends then stays ongoing here until the next reload.
 	const MANY = 5;
+	const waiting = (i: Incident) => !!i.notified?.some((n) => n.outcome === 'pending');
 	let queue = Promise.resolve();
+	let queued = 0;
 	function refresh(ids?: number[]) {
 		const mine = list;
 		const wanted = monitorId ? ids?.filter((id) => id === monitorId) : ids;
@@ -114,20 +126,34 @@
 			!wanted || wanted.length > MANY
 				? [{ limit: 200 }]
 				: wanted.map((id) => ({ monitorId: id, limit: 20 }));
-		for (const params of reads) {
-			queue = queue.then(async () => {
+		const seen: number[] = [];
+		const read = async (params: Params, only?: number) => {
+			const fresh = mine === list ? await get(params, true) : undefined;
+			if (mine !== list || !fresh || phase !== 'ready') return;
+			const found = fresh.items.filter((i) => !only || i.id === only);
+			seen.push(...found.map((i) => i.id));
+			items = mergeIncidents(
+				items,
+				found,
+				(i) => show === 'all' || i.ongoing === (show === 'ongoing'),
+				nextCursor !== null
+			);
+		};
+		queued++;
+		queue = queue
+			.then(async () => {
 				await loading;
-				if (mine !== list) return;
-				const fresh = await get(params, true);
-				if (mine !== list || !fresh || phase !== 'ready') return;
-				items = mergeIncidents(
-					items,
-					fresh.items,
-					(i) => show === 'all' || i.ongoing === (show === 'ongoing'),
-					nextCursor !== null
-				);
-			});
-		}
+				for (const params of reads) await read(params);
+				// Listed ones that can still change, but are older than what was just read.
+				for (const i of items) {
+					if (seen.includes(i.id) || !(i.ongoing || waiting(i))) continue;
+					if (wanted && !wanted.includes(i.monitor.id)) continue;
+					const to = new Date(Date.parse(i.startedAt) + 1).toISOString(); // exclusive
+					// Without from: it may have started before the range.
+					await read({ monitorId: i.monitor.id, from: undefined, to, limit: 20 }, i.id);
+				}
+			})
+			.finally(() => queued--);
 	}
 
 	$effect(() => monitors.use());
@@ -151,11 +177,16 @@
 		if (monitors.connected) untrack(() => refresh());
 	});
 
-	// No event says that an alert was sent, so ask while one is waiting.
+	// No event says that an alert was sent, so ask while one is waiting. Ask too when an ongoing
+	// incident does not fit its monitor's status, because a read above failed.
 	$effect(() => {
 		const timer = setInterval(() => {
-			const waiting = items.filter((i) => i.notified?.some((n) => n.outcome === 'pending'));
-			refresh([...new Set(waiting.map((i) => i.monitor.id))]);
+			if (queued) return;
+			const stale = items.filter((i) => {
+				const status = i.ongoing && known?.get(i.monitor.id);
+				return waiting(i) || (status && status !== 'down');
+			});
+			if (stale.length) refresh([...new Set(stale.map((i) => i.monitor.id))]);
 		}, 5000);
 		return () => clearInterval(timer);
 	});
@@ -255,7 +286,7 @@
 				</div>
 			{/each}
 		</div>
-	{:else if items.length === 0}
+	{:else if items.length === 0 && !nextCursor}
 		<div class="panel px-4 py-16 text-center">
 			{#if monitorId || show !== 'all'}
 				<p class="mb-3 text-muted-foreground">{L.emptyFiltered}</p>
@@ -279,10 +310,18 @@
 					{const expanded = $derived(open.includes(i.id))}
 					<li class="incident py-3 {i.ongoing ? 'row-down' : ''}" data-incident={i.id}>
 						<div class="state">
-							<StatusBadge
-								status={i.ongoing ? 'down' : 'resolved'}
-								text={i.ongoing ? L.states.ongoing : L.states.resolved}
-							/>
+							{#if i.ongoing}
+								<StatusBadge status="down" text={L.states.ongoing} />
+							{:else if i.endReason === 'recovered'}
+								<StatusBadge status="resolved" />
+							{:else}
+								<StatusBadge status="ended" />
+								{#if i.endReason}
+									<span class="inline-block align-middle text-xs text-muted-foreground">
+										({L.endReasons[i.endReason]})
+									</span>
+								{/if}
+							{/if}
 						</div>
 						<div class="what min-w-0">
 							<a
@@ -316,8 +355,8 @@
 							<span class="sr-only">{L.lasted}</span>
 							{lasted(i)}
 						</div>
-						<div class="told min-w-0">
-							<span class="sr-only">{L.notified}</span>
+						<div class="told flex min-w-0 flex-wrap items-center gap-1.5 lg:block">
+							<span class="text-muted-foreground lg:sr-only">{L.notified}</span>
 							{#if !i.notified}
 								<span class="text-muted-foreground" title={L.notRecordedHint}>{L.notRecorded}</span>
 							{:else if i.notified.length === 0}
@@ -353,28 +392,34 @@
 				{/each}
 			</ul>
 		</div>
-		<div class="flex flex-wrap items-center justify-center gap-3 text-sm text-muted-foreground">
+	{/if}
+
+	<div class="flex flex-wrap items-center justify-center gap-3 text-sm text-muted-foreground">
+		<!-- Always here, so that screen readers announce each change. -->
+		<p role="status" tabindex="-1" bind:this={count}>
+			{#if phase === 'ready' && items.length > 0}
+				{L.showing(items.length)}{nextCursor ? '' : ` · ${L.end}`}
+			{/if}
+		</p>
+		{#if phase === 'ready' && nextCursor}
 			{#if more === 'failed'}
 				<p role="alert" class="text-foreground">{L.moreFailed}</p>
 			{/if}
-			{#if nextCursor}
-				<Button
-					variant="outline"
-					onclick={loadMore}
-					aria-disabled={more === 'loading'}
-					class="aria-disabled:opacity-50"
-				>
-					{more === 'loading'
-						? L.loadingMore
-						: more === 'failed'
-							? t.containers.retry
-							: t.detail.more}
-				</Button>
-			{:else}
-				<p role="status">{L.end(items.length)}</p>
-			{/if}
-		</div>
-	{/if}
+			<Button
+				bind:ref={moreButton}
+				variant="outline"
+				onclick={loadMore}
+				aria-disabled={more === 'loading'}
+				class="aria-disabled:opacity-50"
+			>
+				{more === 'loading'
+					? L.loadingMore
+					: more === 'failed'
+						? t.containers.retry
+						: t.detail.more}
+			</Button>
+		{/if}
+	</div>
 </main>
 
 <style>
