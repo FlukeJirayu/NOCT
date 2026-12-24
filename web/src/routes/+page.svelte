@@ -123,7 +123,7 @@
 	const active = $derived(
 		monitors.items.filter((m) => m.status !== 'paused' && m.status !== 'maintenance').length
 	);
-	const health = $derived(monitors.loaded && active ? Math.floor((up / active) * 100) : null);
+	const health = $derived(monitors.loaded && active ? Math.floor((up * 100) / active) : null);
 	const warnText = $derived(
 		[pendingCount && T.pending(pendingCount), heavy.length && T.containers(heavy.length)]
 			.filter(Boolean)

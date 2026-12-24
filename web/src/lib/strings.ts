@@ -49,7 +49,7 @@ const th = {
 		tiles: {
 			health: 'สุขภาพ',
 			healthOf: (up: number, active: number) => `ปกติ ${up} จาก ${active} ตัวที่ทำงาน`,
-			allPaused: 'พักไว้ทั้งหมด',
+			allPaused: 'ไม่มีตัวที่กำลังเช็ก',
 			paused: (n: number) => (n ? `พักไว้ ${n}` : 'ไม่มีที่พักไว้'),
 			pending: (n: number) => `รอผล ${n}`,
 			containers: (n: number) => `container ${n}`,
@@ -541,7 +541,7 @@ const en: typeof th = {
 		tiles: {
 			health: 'Health',
 			healthOf: (up: number, active: number) => `${up} of ${active} active`,
-			allPaused: 'All paused',
+			allPaused: 'Nothing is being checked',
 			paused: (n: number) => (n ? `${n} paused` : 'None paused'),
 			pending: (n: number) => `${n} pending`,
 			containers: (n: number) => (n === 1 ? '1 container' : `${n} containers`),
