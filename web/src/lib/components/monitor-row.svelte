@@ -27,10 +27,10 @@
 </script>
 
 <!-- The whole row opens the monitor; pause, edit and delete are in the menu. -->
-<li class="flex items-center {m.status === 'down' ? 'bg-status-down/10' : ''}">
+<li class="flex items-center {m.status === 'down' ? 'row-down' : ''}">
 	<a
 		href={resolve('/monitors/[id]', { id: String(m.id) })}
-		class="grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 py-3 pl-4 -outline-offset-2 hover:bg-accent/50 sm:pl-6 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_13rem_8.5rem]
+		class="grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 py-3 pl-4 -outline-offset-2 hover:bg-muted sm:pl-4.5 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_13rem_8.5rem]
 			{paused ? 'opacity-60' : ''}"
 	>
 		<span class="min-w-0">

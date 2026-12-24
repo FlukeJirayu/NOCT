@@ -59,7 +59,7 @@
 	}
 </script>
 
-<main>
+<main class="page">
 	<PageHeader title={L.title}>
 		<Button
 			onclick={() => {
@@ -72,9 +72,9 @@
 	</PageHeader>
 
 	{#if !data.items}
-		<LoadFailed text={L.loadFailed} onretry={refresh} />
+		<div class="panel"><LoadFailed text={L.loadFailed} onretry={refresh} /></div>
 	{:else if data.items.length === 0}
-		<div class="px-4 py-16 text-center">
+		<div class="panel px-4 py-16 text-center">
 			<p class="mb-4 text-muted-foreground">{L.empty}</p>
 			<Button
 				variant="outline"
@@ -87,13 +87,13 @@
 			</Button>
 		</div>
 	{:else}
-		<p class="border-b px-4 py-3 text-sm text-muted-foreground sm:px-6">
+		<p class="text-sm text-muted-foreground">
 			{L.attachHint}
 			<a href={resolve('/monitors')} class="text-primary underline">{L.openMonitors}</a>
 		</p>
-		<ul class="divide-y border-b">
+		<ul class="divide-y overflow-hidden panel">
 			{#each data.items as n (n.id)}
-				<li class="grid gap-2 px-4 py-3 sm:px-6">
+				<li class="grid gap-2 px-4 py-3 sm:px-4.5">
 					<div class="flex flex-wrap items-center gap-2">
 						<p class="font-medium">{n.name}</p>
 						<Badge variant="outline">{L.types[n.type]}</Badge>

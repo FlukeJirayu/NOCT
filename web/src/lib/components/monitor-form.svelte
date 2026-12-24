@@ -119,10 +119,10 @@
 	</div>
 {/snippet}
 
-<main>
+<main class="page">
 	<PageHeader {title} />
-	<form onsubmit={submit} novalidate>
-		{#if errors.form}<p role="alert" class="border-b px-4 py-3 text-sm text-destructive sm:px-6">
+	<form onsubmit={submit} novalidate class="flex flex-col gap-4">
+		{#if errors.form}<p role="alert" class="panel px-4 py-3 text-sm text-destructive">
 				{errors.form}
 			</p>{/if}
 
@@ -419,7 +419,7 @@
 			</div>
 		</FormSection>
 
-		<div class="grid px-4 py-6 sm:px-6 xl:grid-cols-[15rem_minmax(0,40rem)] xl:gap-10">
+		<div class="grid px-4 pt-2 sm:px-4.5 xl:grid-cols-[15rem_minmax(0,40rem)] xl:gap-10">
 			<div class="flex max-w-2xl justify-end gap-2 xl:col-start-2">
 				<Button type="button" variant="outline" onclick={oncancel}>{t.monitor.cancel}</Button>
 				<Button type="submit" disabled={busy}>{t.monitor.save}</Button>

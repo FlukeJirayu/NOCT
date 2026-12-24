@@ -129,7 +129,7 @@
 	}
 </script>
 
-<main>
+<main class="page">
 	<PageHeader title={L.title} />
 
 	<FormSection title={L.keysTitle} description={L.keysHint}>

@@ -29,7 +29,7 @@
 	});
 </script>
 
-<section class="border-b px-4 py-5 sm:px-6">
+<section class="panel p-4 sm:p-4.5">
 	<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
 		<h2 class="font-medium">{title}</h2>
 		<RangePicker {ranges} bind:value={range} />

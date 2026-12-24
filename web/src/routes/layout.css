@@ -142,6 +142,25 @@
 	--radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* One card and one page layout for every screen: 16px between cards, 24px page edge
+   (16px on phones). */
+@utility panel {
+	@apply rounded-xl border bg-card;
+}
+@utility page {
+	@apply flex flex-col gap-4 px-4 pb-8 sm:px-6;
+}
+/* A card or row for something that is down. Mixed into the card colour, opaque, so text
+   contrast does not depend on what is behind. */
+@utility panel-down {
+	@apply rounded-xl border;
+	border-color: color-mix(in srgb, var(--status-down) 45%, var(--card));
+	background: color-mix(in srgb, var(--status-down) 10%, var(--card));
+}
+@utility row-down {
+	background: color-mix(in srgb, var(--status-down) 6%, var(--card));
+}
+
 @layer base {
 	* {
 		@apply border-border outline-ring/50;

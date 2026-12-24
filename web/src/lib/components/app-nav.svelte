@@ -54,9 +54,7 @@
 	const path = $derived(page.url.pathname);
 </script>
 
-<div
-	class="flex h-full flex-col bg-sidebar bg-[radial-gradient(24rem_18rem_at_0_0,color-mix(in_oklab,var(--sidebar-primary)_14%,transparent),transparent)] text-sidebar-foreground"
->
+<div class="flex h-full flex-col bg-sidebar text-sidebar-foreground">
 	<a
 		href={resolve('/')}
 		class="mx-5 my-5 self-start rounded-sm"
@@ -78,7 +76,7 @@
 									? 'page'
 									: undefined}
 								onclick={onnavigate}
-								class="flex h-11 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-foreground"
+								class="flex h-11 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-foreground"
 							>
 								<link.icon class="size-4.5" aria-hidden="true" />{link.label}
 							</a>
