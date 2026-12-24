@@ -273,6 +273,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Outages of all monitors, newest first
+         * @description An incident is one outage of one monitor. It starts at the status change to `down` and
+         *     ends at the monitor's next change to any other status:
+         *
+         *     - `up`: the monitor recovered.
+         *     - `paused`: somebody paused it. The checks stop, so Noct does not know when it recovered.
+         *     - `pending`: somebody changed its check settings, which starts it over. If it still fails,
+         *       a new incident starts, with a new alert.
+         *     - `maintenance`: reserved.
+         *
+         *     A restart of Noct does not end an incident. Deleting a monitor removes its incidents, and
+         *     an incident is removed 366 days after it ended.
+         *
+         *     To read everything, request pages with the same filters and pass each `nextCursor` as
+         *     `cursor` until it is null. Incidents that start or end meanwhile cause no duplicates and
+         *     no gaps.
+         */
+        get: operations["listIncidents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/overview": {
         parameters: {
             query?: never;
@@ -1066,6 +1100,56 @@ export interface components {
             monitorId: number;
             monitorName: string;
         };
+        Incident: {
+            /** Format: int64 */
+            id: number;
+            monitor: {
+                /** Format: int64 */
+                id: number;
+                name: string;
+            };
+            /** Format: date-time */
+            startedAt: string;
+            /**
+             * Format: date-time
+             * @description null = ongoing
+             */
+            endedAt: string | null;
+            /** @description null: ongoing, or not recorded, because the incident is older than the version that keeps this. */
+            endReason: components["schemas"]["IncidentEndReason"] | null;
+            /**
+             * Format: int64
+             * @description Until `endedAt`, or until this answer while ongoing
+             */
+            durationSeconds: number;
+            ongoing: boolean;
+            /** @description The message of the check that found the monitor down */
+            cause: string | null;
+            /** @description The channels that the first down alert went to. Reminders during the outage and the alert at its end are not included. Empty: the monitor had no channel. null: not recorded, because the incident is older than the version that keeps this. */
+            notified: components["schemas"]["IncidentNotification"][] | null;
+        };
+        /**
+         * @description `recovered`: a check passed. `paused`: somebody paused the monitor. `edited`: somebody
+         *     changed its check settings, so it started over.
+         * @enum {string}
+         */
+        IncidentEndReason: "recovered" | "paused" | "edited";
+        IncidentNotification: {
+            /**
+             * Format: int64
+             * @description The channel, which may have been deleted since
+             */
+            id: number;
+            /** @description The channel's name when the alert was made */
+            name: string;
+            type: components["schemas"]["NotificationType"];
+            /**
+             * @description `pending`: waiting to be sent or for a retry. `failed`: Noct gave up, or the channel
+             *     was deleted first.
+             * @enum {string}
+             */
+            outcome: "sent" | "failed" | "pending";
+        };
         /**
          * @description For `raw`: one check. For `10m`/`1h`: aggregate of the bucket
          *     (`status` = worst in bucket: down > maintenance > up, pending counted as down;
@@ -1754,6 +1838,44 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    listIncidents: {
+        parameters: {
+            query?: {
+                /** @description Only incidents of this monitor */
+                monitorId?: number;
+                /** @description true: only incidents that have not ended. false: only those that have */
+                ongoing?: boolean;
+                /** @description Leave out incidents that ended before this time. One that started earlier and was still going on is included. */
+                from?: string;
+                /** @description Leave out incidents that started at or after this time */
+                to?: string;
+                limit?: number;
+                /** @description The previous page's `nextCursor` */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of incidents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Incident"][];
+                        /** @description null = no more pages */
+                        nextCursor: string | null;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
         };
     };
     getOverview: {

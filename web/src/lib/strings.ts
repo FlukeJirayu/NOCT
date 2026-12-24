@@ -11,6 +11,7 @@ const th = {
 	nav: {
 		overview: 'ภาพรวม',
 		monitors: 'Monitor',
+		incidents: 'ประวัติการล่ม',
 		containers: 'Container',
 		memory: 'หน่วยความจำ',
 		notifications: 'การแจ้งเตือน',
@@ -465,6 +466,47 @@ const th = {
 		more: 'โหลดเพิ่ม',
 		loadFailed: 'โหลดข้อมูลไม่สำเร็จ'
 	},
+	incidents: {
+		title: 'ประวัติการล่ม',
+		subtitle: 'ทุกครั้งที่ monitor ล่ม เรียงจากล่าสุด',
+		loading: 'กำลังโหลดประวัติการล่ม…',
+		loadFailed: 'โหลดประวัติการล่มไม่สำเร็จ',
+		moreFailed: 'โหลดเพิ่มไม่สำเร็จ',
+		loadingMore: 'กำลังโหลด…',
+		showing: (n: number) => `แสดง ${n.toLocaleString(locale)} ครั้ง`,
+		end: 'สุดประวัติแล้ว',
+		empty: 'ไม่มีการล่ม',
+		emptyBody: 'ไม่มี monitor ล่มในช่วงนี้',
+		emptyFiltered: 'ไม่มีรายการที่ตรงกับตัวกรอง',
+		monitorFilter: 'กรองตาม monitor',
+		allMonitors: 'ทุก monitor',
+		stateFilter: 'กรองตามสถานะ',
+		states: { all: 'ทั้งหมด', ongoing: 'ยังล่มอยู่', resolved: 'จบแล้ว' },
+		recovered: 'กลับมาแล้ว',
+		endReasons: { paused: 'พักการตรวจ', edited: 'แก้การตั้งค่า' },
+		ranges: {
+			'24h': '24 ชม. ที่ผ่านมา',
+			'7d': '7 วันที่ผ่านมา',
+			'30d': '30 วันที่ผ่านมา',
+			all: 'ทุกช่วงเวลา'
+		},
+		status: 'สถานะ',
+		what: 'Monitor และสาเหตุ',
+		started: 'เริ่มล่ม',
+		ended: 'จบเมื่อ',
+		lasted: 'นาน',
+		notified: 'แจ้งเตือนครั้งแรก',
+		ago: { now: 'เมื่อครู่', past: (time: string) => `${time}ที่แล้ว` },
+		notRecorded: 'ไม่ได้บันทึกไว้',
+		notRecordedHint: 'การล่มครั้งนี้เกิดก่อน Noct รุ่นที่เริ่มบันทึกว่าแจ้งใครไปบ้าง',
+		outcomes: { sent: 'ส่งแล้ว', failed: 'ส่งไม่สำเร็จ', pending: 'กำลังส่ง' },
+		details: (name: string) => `รายละเอียดการล่มของ ${name}`,
+		ofMonitor: 'ดูประวัติการล่ม',
+		duration: (parts: { unit: 'days' | 'hours' | 'minutes' | 'seconds'; n: number }[]) => {
+			const units = { days: 'วัน', hours: 'ชม.', minutes: 'นาที', seconds: 'วินาที' };
+			return parts.map((p) => `${p.n} ${units[p.unit]}`).join(' ');
+		}
+	},
 	notify: {
 		title: 'การแจ้งเตือน',
 		add: 'เพิ่มช่องทาง',
@@ -726,6 +768,7 @@ const en: typeof th = {
 	nav: {
 		overview: 'Overview',
 		monitors: 'Monitors',
+		incidents: 'Incidents',
 		containers: 'Containers',
 		memory: 'Memory',
 		notifications: 'Notifications',
@@ -1199,6 +1242,48 @@ const en: typeof th = {
 		from: (s: string) => `was ${s}`,
 		more: 'Load more',
 		loadFailed: 'Could not load the data'
+	},
+	incidents: {
+		title: 'Incidents',
+		subtitle: 'Every time a monitor went down, newest first',
+		loading: 'Loading the incidents…',
+		loadFailed: 'Could not load the incidents',
+		moreFailed: 'Could not load more',
+		loadingMore: 'Loading…',
+		showing: (n: number) =>
+			`Showing ${n.toLocaleString(locale)} ${n === 1 ? 'incident' : 'incidents'}`,
+		end: 'end of history',
+		empty: 'No incidents',
+		emptyBody: 'Nothing has gone down in this period',
+		emptyFiltered: 'No incidents match the filters',
+		monitorFilter: 'Filter by monitor',
+		allMonitors: 'All monitors',
+		stateFilter: 'Filter by state',
+		states: { all: 'All', ongoing: 'Ongoing', resolved: 'Ended' },
+		recovered: 'Resolved',
+		endReasons: { paused: 'paused', edited: 'settings changed' },
+		ranges: {
+			'24h': 'Last 24 hours',
+			'7d': 'Last 7 days',
+			'30d': 'Last 30 days',
+			all: 'All time'
+		},
+		status: 'Status',
+		what: 'Monitor and cause',
+		started: 'Started',
+		ended: 'Ended',
+		lasted: 'Duration',
+		notified: 'First alert',
+		ago: { now: 'just now', past: (time: string) => `${time} ago` },
+		notRecorded: 'Not recorded',
+		notRecordedHint: 'This incident is older than the Noct version that records who was told',
+		outcomes: { sent: 'Sent', failed: 'Failed', pending: 'Sending' },
+		details: (name: string) => `Details of the incident of ${name}`,
+		ofMonitor: 'View incidents',
+		duration: (parts: { unit: 'days' | 'hours' | 'minutes' | 'seconds'; n: number }[]) => {
+			const units = { days: 'd', hours: 'h', minutes: 'min', seconds: 's' };
+			return parts.map((p) => `${p.n} ${units[p.unit]}`).join(' ');
+		}
 	},
 	notify: {
 		title: 'Notifications',
