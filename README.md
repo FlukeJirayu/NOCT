@@ -463,8 +463,10 @@ With `DOCKER_HOST` set, Noct adds:
   for one container or for a whole project.
 - **Live log viewer.** The server streams the log over SSE. The viewer has a line
   filter and a level filter (all, warnings and errors, errors only), colours lines by log
-  level and keeps up to 5000 lines. ANSI colour codes are
-  stripped, and lines longer than 16 KiB are cut. The page of a docker monitor shows the
+  level and keeps up to 5000 lines. It opens on the live tail; **Time** loads the last 15
+  minutes, 1 hour, 6 hours or 24 hours instead and then goes on live. A range loads at most
+  the newest 1000 lines of each container, and a note says when that limit was reached.
+  ANSI colour codes are stripped, and lines longer than 16 KiB are cut. The page of a docker monitor shows the
   logs of all its containers in one view, merged by time, with each container's name in
   its own colour, and a dropdown to read one container alone. A container's own log page
   has a dropdown to switch to another container.

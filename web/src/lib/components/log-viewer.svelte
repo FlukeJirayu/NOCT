@@ -9,7 +9,14 @@
 	import { resolve } from '$app/paths';
 	import { api, apiBase } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
-	import { logLevel, matchesLevel } from '#lib/logs.js';
+	import {
+		LOG_RANGES,
+		logLevel,
+		logsQuery,
+		matchesLevel,
+		MAX_TAIL,
+		type LogRange
+	} from '#lib/logs.js';
 	import { locale, t } from '#lib/strings.js';
 
 	type Line = components['schemas']['ContainerLogLine'] & { id: number; at: string };
@@ -41,6 +48,9 @@
 	let lines = $state.raw<Line[]>([]);
 	let trimmed = $state(false);
 	let tail = $state('200');
+	let range = $state<LogRange>('');
+	let cut = $state<string[]>([]); // containers with more lines in the range than were sent
+	let cleared = $state(false);
 	let filter = $state('');
 	let only = $state(''); // one container of a merged log; '' shows all
 	let minLevel = $state<'all' | 'warn' | 'error'>('all');
@@ -124,11 +134,12 @@
 		trimmed = false;
 		ended = [];
 		gone = [];
+		cut = [];
+		cleared = false;
 		lastTop = 0;
 		lastAt = {};
 		status = 'connecting';
-		const query = list.map((n) => `name=${encodeURIComponent(n)}&`).join('');
-		const es = new EventSource(`${apiBase}/containers/logs?${query}tail=${tail}`);
+		const es = new EventSource(`${apiBase}/containers/logs?${logsQuery(list, tail, range)}`);
 		source = es;
 		es.onopen = () => (status = 'live');
 		es.addEventListener('line', (e) => {
@@ -137,6 +148,9 @@
 			const at = (lastAt[l.container] = l.time || (lastAt[l.container] ?? ''));
 			queue.push({ ...l, at, id: nextId++ });
 			frame ||= requestAnimationFrame(flush);
+		});
+		es.addEventListener('cut', (e) => {
+			cut = [...cut, (JSON.parse(e.data as string) as { container: string }).container];
 		});
 		es.addEventListener('ended', (e) => {
 			ended = [...ended, (JSON.parse(e.data as string) as { container: string }).container];
@@ -158,6 +172,7 @@
 	$effect(() => {
 		void key;
 		void tail;
+		void range;
 		connect();
 		return () => {
 			source?.close();
@@ -181,6 +196,11 @@
 		lastTop = box.scrollTop;
 	}
 
+	const emptyText = $derived.by(() => {
+		if (lines.length) return L.noMatch;
+		if (status === 'connecting') return L.loading;
+		return range && !cleared && status !== 'lost' ? L.noLinesInRange : L.noLines;
+	});
 	const statusText = $derived(
 		{ connecting: L.connecting, live: L.live, ended: L.ended, lost: L.lost }[status]
 	);
@@ -197,6 +217,11 @@
 		</p>
 		{#if merged && status === 'live' && ended.length}
 			<p class="text-sm text-muted-foreground">{L.someEnded(ended.join(', '))}</p>
+		{/if}
+		{#if cut.length && !trimmed}
+			<p role="status" class="min-w-0 text-sm break-words text-muted-foreground">
+				{L.cut(MAX_TAIL, merged ? cut.map((n) => labels.get(n)?.text ?? n).join(', ') : '')}
+			</p>
 		{/if}
 		{#if gone.length}
 			<p role="alert" class="min-w-0 text-sm break-words text-status-pending">
@@ -225,6 +250,15 @@
 			</div>
 		{/if}
 		<div class="grid gap-1">
+			<Label for="range" class="text-xs">{L.range}</Label>
+			<NativeSelect.Root id="range" bind:value={range} class="h-8" size="sm">
+				<NativeSelect.Option value="">{L.rangeLive}</NativeSelect.Option>
+				{#each LOG_RANGES as r (r)}
+					<NativeSelect.Option value={r}>{L.ranges[r]}</NativeSelect.Option>
+				{/each}
+			</NativeSelect.Root>
+		</div>
+		<div class="grid gap-1">
 			<Label for="level" class="text-xs">{L.level}</Label>
 			<NativeSelect.Root id="level" bind:value={minLevel} class="h-8" size="sm">
 				<NativeSelect.Option value="all">{L.levelAll}</NativeSelect.Option>
@@ -236,14 +270,16 @@
 			<Label for="filter" class="text-xs">{L.filter}</Label>
 			<Input id="filter" type="search" bind:value={filter} class="h-8 w-56" />
 		</div>
-		<div class="grid gap-1">
-			<Label for="tail" class="text-xs">{L.tail}</Label>
-			<NativeSelect.Root id="tail" bind:value={tail} class="h-8">
-				{#each ['100', '200', '500', '1000'] as n (n)}
-					<NativeSelect.Option value={n}>{L.lines(Number(n))}</NativeSelect.Option>
-				{/each}
-			</NativeSelect.Root>
-		</div>
+		{#if !range}
+			<div class="grid gap-1">
+				<Label for="tail" class="text-xs">{L.tail}</Label>
+				<NativeSelect.Root id="tail" bind:value={tail} class="h-8">
+					{#each ['100', '200', '500', '1000'] as n (n)}
+						<NativeSelect.Option value={n}>{L.lines(Number(n))}</NativeSelect.Option>
+					{/each}
+				</NativeSelect.Root>
+			</div>
+		{/if}
 		<div class="flex items-center gap-2 pb-1.5">
 			<Checkbox id="wrap" bind:checked={wrap} />
 			<Label for="wrap" class="text-sm font-normal">{L.wrap}</Label>
@@ -255,6 +291,8 @@
 				onclick={() => {
 					lines = [];
 					trimmed = false;
+					cut = [];
+					cleared = true;
 				}}
 			>
 				{L.clear}
@@ -274,7 +312,7 @@
 		>
 			{#if trimmed}<p class="mb-2 text-muted-foreground">{L.trimmed(MAX_LINES)}</p>{/if}
 			{#if shown.length === 0}
-				<p class="text-muted-foreground">{lines.length ? L.noMatch : L.noLines}</p>
+				<p class="text-muted-foreground">{emptyText}</p>
 			{/if}
 			{#each shown as l (l.id)}
 				<div

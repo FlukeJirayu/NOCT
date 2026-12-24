@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -272,5 +274,65 @@ func TestContainerLogsReopen(t *testing.T) {
 	s := string(body)
 	if !strings.Contains(s, `"first"`) || !strings.Contains(s, `"second"`) || !strings.HasSuffix(s, "event: end\ndata: {}\n\n") {
 		t.Errorf("stream:\n%s", s)
+	}
+}
+
+// since goes to Docker as a time, only when asked for, and nothing off the list gets there.
+func TestContainerLogsSince(t *testing.T) {
+	var got atomic.Pointer[url.Values]
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/json") {
+			_, _ = fmt.Fprintf(w, `{"Name":"/%s","State":{"Status":"exited"},"Config":{"Tty":true}}`, strings.Split(r.URL.Path, "/")[2])
+			return
+		}
+		q := r.URL.Query()
+		got.Store(&q)
+		for i := range 3 { // as after a cut to tail=3; the last line is newer than the request
+			_, _ = fmt.Fprintf(w, "%s line %d\n", time.Now().Add(time.Duration(i-2)*time.Minute+30*time.Second).UTC().Format(time.RFC3339Nano), i)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	dc, _ := docker.New("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
+	c := newClient(t, newTestServerDocker(t, "", false, dc))
+	c.do("POST", "/auth/setup", admin, nil)
+	read := func(query string) string {
+		t.Helper()
+		res, r := openLogs(t, c, "/containers/logs?name=web"+query)
+		body, err := io.ReadAll(r)
+		if err != nil || res.StatusCode != 200 {
+			t.Fatalf("%s = %d %v", query, res.StatusCode, err)
+		}
+		return string(body)
+	}
+
+	if s := read("&tail=2"); got.Load().Has("since") || strings.Contains(s, "event: cut") {
+		t.Errorf("without since: Docker query %v, stream:\n%s", got.Load(), s)
+	}
+	for v, d := range map[string]time.Duration{"15m": 15 * time.Minute, "1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour} {
+		read("&tail=7&since=" + v)
+		sec, err := strconv.ParseFloat(got.Load().Get("since"), 64)
+		if ago := time.Since(time.UnixMicro(int64(sec * 1e6))); err != nil || (ago-d).Abs() > 5*time.Second {
+			t.Errorf("since=%s: Docker got %q, %s ago", v, got.Load().Get("since"), ago)
+		}
+		if got.Load().Get("tail") != "7" {
+			t.Errorf("since=%s: tail %q, want 7", v, got.Load().Get("tail"))
+		}
+	}
+	// Two of the three lines are from before the request.
+	if s := read("&tail=2&since=1h"); strings.Count(s, "event: cut\ndata: {\"container\":\"web\"}\n\n") != 1 {
+		t.Errorf("range that fills tail: want one cut event:\n%s", s)
+	}
+	if s := read("&tail=3&since=1h"); strings.Contains(s, "event: cut") {
+		t.Errorf("range below tail: want no cut event:\n%s", s)
+	}
+
+	got.Store(nil)
+	for _, bad := range []string{"2h", "1H", "60m", "-1h", "1797933600", "", "1h%26follow%3D0"} {
+		if res, _ := openLogs(t, c, "/containers/logs?name=web&since="+bad); res.StatusCode != 422 {
+			t.Errorf("since=%q = %d, want 422", bad, res.StatusCode)
+		}
+	}
+	if got.Load() != nil {
+		t.Errorf("a rejected since reached Docker: %v", got.Load())
 	}
 }
