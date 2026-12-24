@@ -49,7 +49,6 @@
 	const id = $derived(data.monitor.id);
 
 	// Live status and the last check come from the shared SSE store.
-	$effect(() => monitors.use());
 	const live = $derived(monitors.items.find((m) => m.id === id));
 	const status = $derived(live?.status ?? data.monitor.status);
 

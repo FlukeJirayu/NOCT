@@ -156,7 +156,6 @@
 			.finally(() => queued--);
 	}
 
-	$effect(() => monitors.use());
 	const statuses = $derived(monitors.items.map((m) => `${m.id}:${m.status}`).join());
 	let known: Map<number, string> | null = null;
 	$effect(() => {
@@ -174,7 +173,7 @@
 
 	// Events are not replayed, so read again after every (re)connect.
 	$effect(() => {
-		if (monitors.connected) untrack(() => refresh());
+		if (monitors.live) untrack(() => refresh());
 	});
 
 	// No event says that an alert was sent, so ask while one is waiting. Ask too when an ongoing
@@ -226,11 +225,7 @@
 </script>
 
 <main class="page">
-	<PageHeader title={L.title} subtitle={L.subtitle}>
-		{#if monitors.loaded && !monitors.connected}
-			<p role="status" class="text-sm text-muted-foreground">{t.home.reconnecting}</p>
-		{/if}
-	</PageHeader>
+	<PageHeader title={L.title} subtitle={L.subtitle} />
 
 	<div class="flex flex-wrap items-center gap-2">
 		<NativeSelect.Root
