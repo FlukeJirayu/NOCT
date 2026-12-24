@@ -58,13 +58,24 @@ class MonitorStore {
 
 	// Start streaming; returns a stop function. Shared by every component that uses it.
 	use(): () => void {
-		if (this.#users++ === 0) {
-			this.#connect();
-			this.#refresh = setInterval(() => void this.refetch(), REFRESH_MS);
-		}
+		if (this.#users++ === 0) this.#start();
 		return () => {
 			if (--this.#users === 0) this.#disconnect();
 		};
+	}
+
+	// A page kept in the back/forward cache must not hold its stream: a browser allows only
+	// about six connections per server.
+	pagehide() {
+		this.#disconnect();
+	}
+	pageshow(e: PageTransitionEvent) {
+		if (e.persisted && this.#users > 0) this.#start();
+	}
+
+	#start() {
+		this.#connect();
+		this.#refresh = setInterval(() => void this.refetch(), REFRESH_MS);
 	}
 
 	#connect() {
@@ -126,6 +137,8 @@ class MonitorStore {
 }
 
 export const monitors = new MonitorStore();
+addEventListener('pagehide', () => monitors.pagehide());
+addEventListener('pageshow', (e) => monitors.pageshow(e));
 
 // Both return whether the server did it.
 export async function setPaused(monitorId: number, paused: boolean): Promise<boolean> {

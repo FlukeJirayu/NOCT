@@ -471,6 +471,14 @@ const th = {
 		levelAll: 'ทุกระดับ',
 		levelWarn: 'Warning และ error',
 		levelError: 'Error เท่านั้น',
+		range: 'ช่วงเวลา',
+		rangeLive: 'ติดตาม log สด',
+		ranges: {
+			'15m': '15 นาทีล่าสุด',
+			'1h': '1 ชั่วโมงล่าสุด',
+			'6h': '6 ชั่วโมงล่าสุด',
+			'24h': '24 ชั่วโมงล่าสุด'
+		},
 		switchTo: 'เลือก container ที่จะอ่าน log',
 		tail: 'โหลดย้อนหลัง',
 		lines: (n: number) => `${n} บรรทัด`,
@@ -485,8 +493,12 @@ const th = {
 		someEnded: (names: string) => `log จบแล้ว: ${names}`,
 		lost: 'ขาดการเชื่อมต่อ',
 		noLines: 'ยังไม่มี log',
+		noLinesInRange: 'ไม่มี log ในช่วงเวลานี้',
+		loading: 'กำลังโหลด log',
 		noMatch: 'ไม่มีบรรทัดที่ตรงกับตัวกรอง',
 		trimmed: (n: number) => `แสดง ${n} บรรทัดล่าสุด บรรทัดเก่ากว่านั้นถูกตัดออก`,
+		cut: (n: number, names: string) =>
+			`${names && `${names}: `}โหลดได้สูงสุด ${n} บรรทัดล่าสุดของช่วงนี้ บรรทัดเก่ากว่านั้นอาจไม่แสดง`,
 		logLabel: (name: string) => `log ของ ${name}`
 	},
 	memory: {
@@ -1088,6 +1100,14 @@ const en: typeof th = {
 		levelAll: 'All levels',
 		levelWarn: 'Warnings and errors',
 		levelError: 'Errors only',
+		range: 'Time',
+		rangeLive: 'Live tail',
+		ranges: {
+			'15m': 'Last 15 minutes',
+			'1h': 'Last hour',
+			'6h': 'Last 6 hours',
+			'24h': 'Last 24 hours'
+		},
 		switchTo: 'Choose the container to read logs from',
 		tail: 'Load last',
 		lines: (n: number) => `${n} lines`,
@@ -1102,8 +1122,12 @@ const en: typeof th = {
 		someEnded: (names: string) => `Log ended: ${names}`,
 		lost: 'Connection lost',
 		noLines: 'No log lines yet',
+		noLinesInRange: 'No log lines in this range',
+		loading: 'Loading the log',
 		noMatch: 'No lines match the filters',
 		trimmed: (n: number) => `Showing the latest ${n} lines. Older lines were removed.`,
+		cut: (n: number, names: string) =>
+			`${names && `${names}: `}Loaded the newest ${n} lines of this range. Older lines may be missing.`,
 		logLabel: (name: string) => `Log of ${name}`
 	},
 	memory: {
