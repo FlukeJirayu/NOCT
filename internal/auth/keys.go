@@ -21,6 +21,8 @@ const (
 	keyShown = 12
 	// lastUsedAt is written at most this often per key, to keep writes rare.
 	touchEvery = time.Minute
+	// touchTimeout keeps a database that cannot be written from stalling every request.
+	touchTimeout = time.Second
 )
 
 var ErrNoKey = errors.New("no valid API key")
@@ -61,7 +63,9 @@ func (s *Sessions) AuthenticateKey(ctx context.Context, token string) (int64, er
 	}
 	if k.LastUsedAt == nil || now.Sub(time.UnixMilli(*k.LastUsedAt)) >= touchEvery {
 		// Best effort: a failed bookkeeping write must not fail the caller's request.
-		_ = s.Store.TouchApiKey(ctx, store.TouchApiKeyParams{LastUsedAt: new(now.UnixMilli()), ID: k.ID})
+		touch, cancel := context.WithTimeout(ctx, touchTimeout)
+		defer cancel()
+		_ = s.Store.TouchApiKey(touch, store.TouchApiKeyParams{LastUsedAt: new(now.UnixMilli()), ID: k.ID})
 	}
 	return k.ID, nil
 }

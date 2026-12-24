@@ -163,3 +163,49 @@ func TestMemory(t *testing.T) {
 		t.Errorf("bad name = %v", err)
 	}
 }
+
+func TestFailures(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/containers/refused/json":
+			w.WriteHeader(http.StatusForbidden)
+		case "/containers/garbage/json":
+			_, _ = fmt.Fprint(w, "not json")
+		case "/containers/slow/json":
+			<-r.Context().Done()
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief := func() context.Context {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	gaveUp, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want int64
+	}{
+		{"gone", context.Background(), 0},
+		{"slow", gaveUp, 0}, // the caller left
+		{"refused", context.Background(), 1},
+		{"garbage", context.Background(), 1},
+		{"slow", brief(), 1}, // timeout
+	} {
+		before := c.Failures()
+		if _, err := c.Inspect(tc.ctx, tc.name); err == nil {
+			t.Errorf("%s: no error", tc.name)
+		}
+		if got := c.Failures() - before; got != tc.want {
+			t.Errorf("%s: counted %d failures, want %d", tc.name, got, tc.want)
+		}
+	}
+}

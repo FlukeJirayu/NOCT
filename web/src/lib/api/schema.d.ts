@@ -873,7 +873,15 @@ export interface components {
             upsideDown: boolean;
             tags: string[];
             notificationIds: number[];
+            alerts: components["schemas"]["AlertDelivery"];
         };
+        /**
+         * @description Whether an alert from this monitor reaches anyone. `none`: no notification is
+         *     attached. `failing`: every attached notification has a `lastError`. `ok`: at least
+         *     one attached notification has none.
+         * @enum {string}
+         */
+        AlertDelivery: "ok" | "none" | "failing";
         /** @description Lightweight row for the dashboard list */
         MonitorSummary: {
             /** Format: int64 */
@@ -895,6 +903,7 @@ export interface components {
                 /** Format: date-time */
                 time: string;
             }[];
+            alerts: components["schemas"]["AlertDelivery"];
         };
         /**
          * @description uptime = up / (up + down) * 100, 2 decimals; pending counts as down,
@@ -1049,7 +1058,7 @@ export interface components {
             isDefault: boolean;
             /** Format: date-time */
             createdAt: string;
-            /** @description Set when delivery failed after all retries; cleared on the next success */
+            /** @description Set when delivery failed after all retries; cleared by the next delivered alert or test */
             lastError: string | null;
             /** Format: date-time */
             lastErrorAt: string | null;

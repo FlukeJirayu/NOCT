@@ -40,6 +40,7 @@ webhook.
 - [Memory readings](#memory-readings)
 - [Metric monitors](#metric-monitors)
 - [API, metrics and automation](#api-metrics-and-automation)
+- [Watching Noct itself](#watching-noct-itself)
 - [Security model](#security-model)
 - [Architecture](#architecture)
 - [Development](#development)
@@ -446,6 +447,11 @@ down    ──(passes)───────────────────�
   Noct drops the alert, so an outage of the chat service that lasts longer than about 2.5
   minutes can lose alerts. The Notifications page then shows `Last delivery failed` with the
   reason, and the log has the line `notify gave up`.
+- **Monitors that would alert nobody are marked.** The monitor list shows `No channel` on a
+  monitor with no notification channel, and `Channel failing` when the last delivery failed
+  on every channel it has. The **Alerts reach nobody** filter lists only these monitors, and
+  works together with the search, status and tag filters. Paused monitors are not marked.
+  `Channel failing` goes away after the next alert or test message that is delivered.
 
 Raw check results are kept for 7 days. 10-minute rollups are kept for 30 days and
 1-hour rollups for a year. A background job purges expired rows in small batches, so
@@ -652,8 +658,8 @@ from MiB to bytes), so check the metric name and the threshold after an upgrade.
   (`/api-keys`), list containers (`GET /containers`) and read container logs
   (`GET /containers/logs`).
 
-**Prometheus.** `/metrics` exposes per-monitor gauges: up, status, response time,
-24-hour uptime ratio and certificate expiry. It accepts only API keys:
+**Prometheus.** `/metrics` exposes the state of each monitor and of Noct itself; see
+[the list of series](#metrics). It accepts only API keys:
 
 ```yaml
 scrape_configs:
@@ -661,6 +667,8 @@ scrape_configs:
     authorization: { credentials: noct_... }
     static_configs: [{ targets: ["SERVER:8080"] }]
 ```
+
+Under a sub-path, add `metrics_path: /noct/metrics`.
 
 **Live events.** `GET /api/v1/events` is a Server-Sent Events stream of heartbeats and
 monitor changes. The overview and the monitor list use this same stream.
@@ -706,6 +714,64 @@ out every session:
 ```bash
 docker exec noct /noct reset-password admin
 ```
+
+## Watching Noct itself
+
+Noct cannot send an alert while it is stopped, or while its host or network is down. Let a
+checker on another machine request this URL every minute:
+
+```
+https://noct.example.com/api/v1/healthz
+```
+
+Under a sub-path the prefix comes first: `https://example.com/noct/api/v1/healthz`.
+
+| Answer | Meaning |
+|---|---|
+| `200` with `"status":"ok"` | The database accepts writes and checks are running. |
+| `503` | Noct runs but does not work. `detail` says why; see **Health check** under [API, metrics and automation](#api-metrics-and-automation). |
+| Anything else, or no answer | Noct, its database, the reverse proxy or the network has a problem. |
+
+- Use the full path, and let the checker look for `"status":"ok"` if it can. Other paths,
+  such as `/healthz`, answer `200` with the web UI even when Noct is unhealthy.
+- Send `GET`. A `HEAD` request gets `405`.
+- `200` does not mean that alerts arrive or that Docker answers. Use the metrics below for
+  those.
+
+### Metrics
+
+`/metrics` has these series. Counters start at 0 each time Noct starts. The `noct_monitor_*`
+series have the labels `id`, `name` and `type`.
+
+| Series | Type | Meaning |
+|---|---|---|
+| `noct_build_info` | gauge | Always 1; the label `version` is the running version. |
+| `noct_monitor_up` | gauge | 1 when the monitor's confirmed status is up, else 0. |
+| `noct_monitor_status` | gauge | Always 1; the label `status` is the current status. |
+| `noct_monitor_response_ms` | gauge | Response time of the latest check in milliseconds. |
+| `noct_monitor_uptime_24h_ratio` | gauge | Share of up checks over the last 24 hours, 0 to 1. |
+| `noct_monitor_cert_expiry_timestamp_seconds` | gauge | When the TLS certificate expires, as a Unix time. |
+| `noct_notifications_queued` | gauge | Notifications waiting to be sent, including those waiting for a retry. 0 when all are done. While the database refuses writes, a sent one stays counted. |
+| `noct_notifications_total` | counter | Notifications finished, by `result`: `sent`, or `failed` when Noct gave up, normally after the last retry. The test button does not count. |
+| `noct_database_writable` | gauge | 0 when `/api/v1/healthz` answers `503` with `database`, else 1. |
+| `noct_heartbeat_write_failures_total` | counter | Failed attempts to write check results. Noct retries every second, so one outage counts many times. |
+| `noct_docker_up` | gauge | 1 when the latest read of the container list worked, else 0. Noct reads it every minute. Absent without `DOCKER_HOST` and until the first read. |
+| `noct_docker_request_failures_total` | counter | Failed Docker API requests: no connection, a timeout, an error status or an unreadable answer. A missing container does not count, nor does a log stream that breaks after it opened. Absent without `DOCKER_HOST`. |
+
+Conditions worth an alert:
+
+```
+up{job="noct"} == 0                                         # for 5 minutes
+noct_notifications_queued > 0                                # for 1 minute: a retry has failed too
+increase(noct_notifications_total{result="failed"}[1h]) > 0  # an alert was lost
+noct_database_writable == 0
+noct_docker_up == 0                                          # for 5 minutes
+```
+
+Keep the first one: a scrape that fails or times out removes every Noct series, so the other
+alerts cannot fire then.
+
+Send these alerts by a route that does not go through Noct.
 
 ## Security model
 

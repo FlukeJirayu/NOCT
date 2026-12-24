@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -8,10 +10,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
 // fakeDiscord stands in for discord.com: the webhook URL check only allows Discord hosts,
-// so the provider is swapped at the transport instead.
+// so the provider is swapped at the transport instead. Local test servers stay reachable.
 type fakeDiscord struct {
 	code   atomic.Int32
 	reply  atomic.Value // string body
@@ -19,6 +23,9 @@ type fakeDiscord struct {
 }
 
 func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Hostname() == "127.0.0.1" {
+		return http.DefaultTransport.RoundTrip(r)
+	}
 	b, _ := io.ReadAll(r.Body)
 	select {
 	case f.bodies <- string(b):
@@ -105,7 +112,7 @@ func TestNotificationLifecycle(t *testing.T) {
 	var list struct{ Items []Notification }
 	c.do("GET", "/notifications", nil, &list)
 	if len(list.Items) != 1 || list.Items[0].LastError != nil {
-		t.Errorf("list = %+v (a test send must not touch lastError)", list.Items)
+		t.Errorf("list = %+v (a failed test send must not set lastError)", list.Items)
 	}
 	if res := c.do("DELETE", "/notifications/"+id, nil, nil); res.StatusCode != 204 {
 		t.Errorf("delete = %d", res.StatusCode)
@@ -152,6 +159,146 @@ func TestAlertReachesChannel(t *testing.T) {
 	if !strings.Contains(body, "[✅ Up] เว็บหลัก") || !strings.Contains(body, "ล่มไป ") {
 		t.Errorf("up alert = %s", body)
 	}
+}
+
+// TestAlertDelivery covers the alerts field of the list and of one monitor.
+func TestAlertDelivery(t *testing.T) {
+	resetDiscord(204, "")
+	c := loggedIn(t)
+	ctx := t.Context()
+	channel := func(name string) int64 {
+		var n Notification
+		if res := c.do("POST", "/notifications", map[string]any{"name": name, "type": "discord", "discord": map[string]any{"webhookUrl": hook}}, &n); res.StatusCode != 201 {
+			t.Fatalf("create channel = %d", res.StatusCode)
+		}
+		return n.Id
+	}
+	fail := func(id int64) {
+		msg, at := "no route to host", time.Now().UnixMilli()
+		if err := c.store().Tx(ctx, func(q *store.Queries) error {
+			return q.SetNotificationError(ctx, store.SetNotificationErrorParams{Error: &msg, At: &at, ID: id})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b := channel("a"), channel("b")
+	tg := newTarget(t)
+	monitor := func(name string, ids ...int64) int64 {
+		var m Monitor
+		if res := c.do("POST", "/monitors", map[string]any{"name": name, "type": "http", "retries": 0, "notificationIds": append([]int64{}, ids...), "http": map[string]any{"url": tg.URL}}, &m); res.StatusCode != 201 {
+			t.Fatalf("create monitor = %d", res.StatusCode)
+		}
+		return m.Id
+	}
+	none, onlyA, both := monitor("none"), monitor("only a", a), monitor("both", a, b)
+	expect := func(when string, want map[int64]AlertDelivery) {
+		t.Helper()
+		for _, m := range c.list() {
+			if m.Alerts != want[m.Id] {
+				t.Errorf("%s: list %q = %q, want %q", when, m.Name, m.Alerts, want[m.Id])
+			}
+			if one, _ := c.monitor(m.Id); one.Alerts != want[m.Id] {
+				t.Errorf("%s: monitor %q = %q, want %q", when, m.Name, one.Alerts, want[m.Id])
+			}
+		}
+	}
+
+	expect("new", map[int64]AlertDelivery{none: "none", onlyA: "ok", both: "ok"})
+	fail(a)
+	expect("a fails", map[int64]AlertDelivery{none: "none", onlyA: "failing", both: "ok"})
+	fail(b)
+	expect("both fail", map[int64]AlertDelivery{none: "none", onlyA: "failing", both: "failing"})
+
+	// A rejected test leaves the error; a delivered one clears it.
+	resetDiscord(401, "")
+	if res := c.do("POST", "/notifications/"+itoa(b)+"/test", nil, nil); res.StatusCode != 502 {
+		t.Fatalf("rejected test = %d", res.StatusCode)
+	}
+	expect("test of b rejected", map[int64]AlertDelivery{none: "none", onlyA: "failing", both: "failing"})
+	resetDiscord(204, "")
+	if res := c.do("POST", "/notifications/"+itoa(b)+"/test", nil, nil); res.StatusCode != 204 {
+		t.Fatalf("test = %d", res.StatusCode)
+	}
+	expect("test of b delivered", map[int64]AlertDelivery{none: "none", onlyA: "failing", both: "ok"})
+	var chans struct{ Items []Notification }
+	c.do("GET", "/notifications", nil, &chans)
+	for _, n := range chans.Items {
+		if n.Id == b && (n.LastError != nil || n.LastErrorAt != nil) {
+			t.Errorf("lastError after a delivered test = %v at %v", n.LastError, n.LastErrorAt)
+		}
+	}
+	fail(b)
+
+	// A real alert that arrives through a clears its error.
+	tg.code.Store(503)
+	down := monitor("down", a)
+	waitFor(t, "the error to clear", func() bool {
+		m, _ := c.monitor(down)
+		return m.Alerts == AlertDeliveryOk
+	})
+	expect("a delivered", map[int64]AlertDelivery{none: "none", onlyA: "ok", both: "ok", down: "ok"})
+
+	// b still fails, so "both" is left with a failing channel only.
+	if res := c.do("DELETE", "/notifications/"+itoa(a), nil, nil); res.StatusCode != 204 {
+		t.Fatalf("delete = %d", res.StatusCode)
+	}
+	expect("a deleted", map[int64]AlertDelivery{none: "none", onlyA: "none", both: "failing", down: "none"})
+}
+
+// The channel state of the list comes from one query, however many monitors there are.
+func TestAlertDeliveryManyMonitors(t *testing.T) {
+	c := loggedIn(t)
+	ctx := t.Context()
+	const n = 200
+	if err := c.store().Tx(ctx, func(q *store.Queries) error { // straight to the store: no checks run
+		ch, err := q.CreateNotification(ctx, store.CreateNotificationParams{Name: "a", Type: "webhook", Config: "{}"})
+		if err != nil {
+			return err
+		}
+		for i := range n {
+			m, err := q.CreateMonitor(ctx, store.CreateMonitorParams{Name: itoa(int64(i)), Type: "tcp", IntervalS: 60, TimeoutS: 5, Status: "up", Tags: "[]", Config: `{"host":"localhost","port":1}`})
+			if err != nil {
+				return err
+			}
+			if i%2 == 0 {
+				if err := setNotifications(ctx, q, m.ID, []int64{ch.ID}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	db := &countingDB{DBTX: c.store().R}
+	alerts, err := alertDelivery(ctx, store.New(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[AlertDelivery]int{}
+	for _, m := range c.list() {
+		if m.Alerts != alerts(m.Id) {
+			t.Errorf("monitor %d: list %q, lookup %q", m.Id, m.Alerts, alerts(m.Id))
+		}
+		got[m.Alerts]++
+	}
+	if got[AlertDeliveryOk] != n/2 || got[AlertDeliveryNone] != n/2 {
+		t.Errorf("states = %v, want %d ok and %d none", got, n/2, n/2)
+	}
+	if db.queries != 1 {
+		t.Errorf("queries = %d, want 1", db.queries)
+	}
+}
+
+type countingDB struct {
+	store.DBTX
+	queries int
+}
+
+func (d *countingDB) QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+	d.queries++
+	return d.DBTX.QueryContext(ctx, q, args...)
 }
 
 func TestChannelTypes(t *testing.T) {
