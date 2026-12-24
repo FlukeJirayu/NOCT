@@ -259,7 +259,7 @@
 		{/if}
 	</div>
 
-	<div class="flex flex-wrap items-end gap-3">
+	<div class="flex flex-wrap items-end gap-x-2 gap-y-3">
 		{#if merged}
 			<div class="grid min-w-0 gap-1">
 				<Label for="only" class="text-xs">{L.source}</Label>
@@ -288,9 +288,9 @@
 				<NativeSelect.Option value="error">{L.levelError}</NativeSelect.Option>
 			</NativeSelect.Root>
 		</div>
-		<div class="grid gap-1">
+		<div class="grid max-w-56 flex-1 basis-28 gap-1">
 			<Label for="filter" class="text-xs">{L.filter}</Label>
-			<Input id="filter" type="search" bind:value={filter} class="h-8 w-56" />
+			<Input id="filter" type="search" bind:value={filter} class="h-8" />
 		</div>
 		{#if !range}
 			<div class="grid gap-1">
