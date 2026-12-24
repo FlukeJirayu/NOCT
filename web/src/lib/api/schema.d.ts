@@ -1712,7 +1712,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {string} */
                         status: "ok";
-                        /** @example 0.1.0 */
+                        /** @example 0.2.0 */
                         version: string;
                         /** @description true until the first admin is created via POST /auth/setup */
                         setupRequired: boolean;
