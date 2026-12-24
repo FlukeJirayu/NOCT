@@ -265,6 +265,67 @@ func TestAutoContainersMigration(t *testing.T) {
 	}
 }
 
+// 00012 makes incidents from the changes so far, and leaves those changes as they were.
+func TestIncidentsMigrationBackfill(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 11); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	for _, name := range []string{"ongoing", "flapping", "deleted", "purged", "stopped", "healthy", "same time"} {
+		exec(`INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
+			VALUES (?, 'http', 60, 10, 0, 0, 0, 'up', '[]', '{}', 1, 1)`, name)
+	}
+	exec(`INSERT INTO notifications (name, type, is_default, config, created_at) VALUES ('n', 'webhook', 0, '{}', 1)`)
+	exec(`INSERT INTO notify_jobs (notification_id, payload, attempts, next_attempt_at, created_at) VALUES (1, '{}', 0, 1, 1)`)
+	for _, c := range []struct {
+		monitor, time int
+		status        string
+	}{
+		{1, 10, "up"}, {1, 50, "down"}, // a restart adds no change
+		{2, 11, "down"}, {2, 12, "up"}, {2, 13, "down"}, {2, 14, "up"},
+		{3, 15, "down"}, {3, 16, "up"},
+		{4, 17, "up"}, {4, 18, "down"}, {4, 19, "up"}, // the down before 17 is gone
+		{5, 20, "down"}, {5, 21, "paused"}, {5, 22, "pending"}, {5, 23, "down"}, {5, 24, "down"}, {5, 25, "pending"}, {5, 26, "some new status"},
+		{6, 27, "up"},
+		{7, 30, "down"}, {7, 30, "up"}, {7, 30, "down"},
+	} {
+		exec(`INSERT INTO status_changes VALUES (?, ?, ?, NULL, ?)`, c.monitor, c.time, c.status, c.status+" message")
+	}
+	exec(`DELETE FROM monitors WHERE id = 3`)
+	_ = db.Close()
+
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	for q, want := range map[string]string{
+		`SELECT group_concat(monitor_id || ':' || started_at || '-' || coalesce(ended_at, ''), ' ' ORDER BY monitor_id, id) FROM incidents`: "1:50- 2:11-12 2:13-14 4:18-19 5:20-21 5:23-25 7:30-30 7:30-",
+		`SELECT count(*) FROM incidents WHERE cause != 'down message' OR alerts_recorded != 0 OR end_reason IS NOT NULL`:                    "0",
+		`SELECT count(*) FROM (SELECT started_at, lag(started_at) OVER (ORDER BY id) AS prior FROM incidents) WHERE prior > started_at`:     "0", // ids follow time
+		`SELECT count(*) FROM status_changes`: "22",
+		`SELECT (SELECT count(*) FROM monitors) || ' ' || (SELECT count(*) FROM notifications) || ' ' || (SELECT count(*) FROM notify_jobs)`: "6 1 1",
+	} {
+		var got string
+		if err := st.W.QueryRowContext(ctx, q).Scan(&got); err != nil || got != want {
+			t.Errorf("%s\n got %s (%v)\nwant %s", q, got, err, want)
+		}
+	}
+}
+
 var (
 	sqlNoise  = regexp.MustCompile(`--[^\n]*|[\s"]+`)
 	typeCheck = regexp.MustCompile(`CHECK\(typeIN\([^)]*\)\)`)

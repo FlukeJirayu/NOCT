@@ -1,16 +1,16 @@
 <script lang="ts">
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import type { Snippet } from 'svelte';
+	import LiveStatus from '#lib/components/live-status.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 
 	type Props = {
 		title: string;
 		subtitle?: string;
-		meta?: Snippet; // in place of subtitle, when it needs markup
 		back?: { href: string; label: string };
-		children?: Snippet; // status and actions on the right
+		children?: Snippet; // actions on the right
 	};
-	let { title, subtitle, meta, back, children }: Props = $props();
+	let { title, subtitle, back, children }: Props = $props();
 </script>
 
 <!-- Sits in a `page`; the negative margin takes the bar back to the page edges. -->
@@ -31,11 +31,11 @@
 	{/if}
 	<div class="min-w-0 flex-1">
 		<h1 class="text-lg font-semibold wrap-anywhere sm:truncate" {title}>{title}</h1>
-		{#if meta}
-			<div class="text-[0.8125rem] text-muted-foreground">{@render meta()}</div>
-		{:else if subtitle}<p class="truncate text-sm text-muted-foreground" title={subtitle}>
+		{#if subtitle}<p class="truncate text-sm text-muted-foreground" title={subtitle}>
 				{subtitle}
 			</p>{/if}
 	</div>
+	<!-- Smaller screens have it in the top bar. -->
+	<div class="hidden lg:block"><LiveStatus /></div>
 	{@render children?.()}
 </div>

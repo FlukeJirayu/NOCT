@@ -263,26 +263,51 @@ func enqueue(ctx context.Context, q *store.Queries, b Beat) error {
 	if err != nil {
 		return err
 	}
-	_, err = q.EnqueueMonitorNotify(ctx, store.EnqueueMonitorNotifyParams{
+	jobs, err := q.EnqueueMonitorNotify(ctx, store.EnqueueMonitorNotifyParams{
 		Payload: string(payload), Now: time.Now().UnixMilli(), MonitorID: b.MonitorID,
 	})
-	return err
+	if err != nil || b.Alert != monitor.AlertDown {
+		return err
+	}
+	for _, job := range jobs {
+		if err := q.AddIncidentNotification(ctx, store.AddIncidentNotificationParams{MonitorID: b.MonitorID, JobID: job}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func notifyEvent(b Beat, event, msg string) notify.Event {
 	return notify.Event{Event: event, Monitor: b.Subject, Status: string(b.Status), Message: msg, Time: time.UnixMilli(b.Time.UnixMilli()).UTC()}
 }
 
-// InsertChange records one status_changes row. Pause and resume call it directly.
+// endReasons says why an incident ended, by the status that ended it. Only a PUT of the check
+// settings takes a monitor from down to pending.
+var endReasons = map[monitor.Status]string{
+	monitor.Up: "recovered", monitor.Paused: "paused", monitor.Pending: "edited",
+}
+
+// InsertChange records one status_changes row, and starts or ends the monitor's incident.
+// Pause and resume call it directly.
 func InsertChange(ctx context.Context, q *store.Queries, monitorID int64, at time.Time, c monitor.Change, msg *string) error {
 	var prev *string
 	if c.Previous != "" {
 		p := string(c.Previous)
 		prev = &p
 	}
-	return q.InsertStatusChange(ctx, store.InsertStatusChangeParams{
+	if err := q.InsertStatusChange(ctx, store.InsertStatusChangeParams{
 		MonitorID: monitorID, Time: at.UnixMilli(), Status: string(c.Status), PreviousStatus: prev, Message: msg,
-	})
+	}); err != nil {
+		return err
+	}
+	if c.Status == monitor.Down {
+		return q.StartIncident(ctx, store.StartIncidentParams{MonitorID: monitorID, StartedAt: at.UnixMilli(), Cause: msg})
+	}
+	end := store.EndIncidentParams{At: at.UnixMilli(), MonitorID: monitorID}
+	if r, ok := endReasons[c.Status]; ok {
+		end.Reason = &r
+	}
+	return q.EndIncident(ctx, end)
 }
 
 // counts maps a status to rollup columns; pending counts as down.

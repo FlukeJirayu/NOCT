@@ -600,6 +600,30 @@ Raw check results are kept for 7 days. 10-minute rollups are kept for 30 days an
 writes are never blocked for long. Purging 1 million rows holds the write lock for at
 most about 11 ms at a time.
 
+### Incidents
+
+The **Incidents** page lists every outage, newest first: the monitor, when it went down, how
+long it lasted, the message of the check that found it, and the channels that the first down
+alert went to (not later reminders). Each channel shows `Sent`, `Failed` or `Sending`, and
+`No channel` means that nobody was told. Filter by monitor, by time range, and by ongoing or
+ended. The filters are in the page's address, so a filtered list can be bookmarked. The list
+updates by itself.
+
+An incident starts when a monitor is confirmed down. It ends at the monitor's next status:
+
+| What happens during the outage | The incident |
+|---|---|
+| A check passes | Shows as `Resolved`. |
+| Somebody pauses the monitor | Shows as `Ended (paused)`, because Noct no longer checks. |
+| Somebody changes the check settings | Shows as `Ended (settings changed)`, because the monitor starts over. If it still fails, a new incident starts. |
+| Noct restarts | Stays open. Time while Noct was stopped counts. |
+| Somebody deletes the monitor | Disappears, with the monitor's other history. |
+
+Incidents are kept for a year (366 days) after they end. An ongoing one is kept however old it
+is. The first start after the upgrade also makes incidents from the status changes already
+stored. Older versions did not store why an outage ended or which channels were told, so those
+show `Ended` and `Not recorded`.
+
 ## Docker integration
 
 With `DOCKER_HOST` set, Noct adds:
@@ -901,7 +925,11 @@ scrape_configs:
 Under a sub-path, add `metrics_path: /noct/metrics`.
 
 **Live events.** `GET /api/v1/events` is a Server-Sent Events stream of heartbeats and
-monitor changes. The overview and the monitor list use this same stream.
+monitor changes, with a `ping` event every 25 seconds so that a client can notice a dead
+connection. The web UI uses this same stream. A hidden browser tab pauses its live updates
+after 30 seconds and catches up when you show it again. With more than four Noct tabs visible
+at once, the extra ones update once a minute. "Checks are not running" in the header means that
+Noct is not recording check results; it can take a few minutes to appear.
 
 **Several monitors at once.** `POST /api/v1/monitors/bulk` takes up to 500 monitor `ids` and
 an `action`: `pause`, `resume`, `delete` or `attach`. `attach` also needs `notificationIds` and
@@ -945,6 +973,30 @@ curl -X POST 'https://new.example.com/api/v1/import?dryRun=true' \
 
 **Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
 newest first. Filter with `since` and `status`, for example `?status=down` for outages.
+
+**Incidents.** `GET /api/v1/incidents` lists [outages](#incidents), newest first. Filter with
+`monitorId`, `ongoing=true` or `ongoing=false`, and `from` and `to` (RFC 3339), which select
+incidents that were going on in that time. A page has up to `limit` incidents (default 50, at
+most 200). To get the next page, send its `nextCursor` as `cursor` with the same filters, until
+`nextCursor` is null. Incidents that start meanwhile cause no duplicates and no gaps. This
+prints all of them, one JSON object per line:
+
+```bash
+cursor=
+while :; do
+  page=$(curl -fsS -H 'Authorization: Bearer noct_...' \
+    "https://status.example.com/api/v1/incidents?limit=200${cursor:+&cursor=$cursor}") || break
+  printf '%s\n' "$page" | jq -c '.items[]'
+  cursor=$(printf '%s\n' "$page" | jq -r '.nextCursor // empty')
+  [ -n "$cursor" ] || break
+done
+```
+
+`endReason` is `recovered`, `paused` or `edited` (the check settings changed). It is null while
+the incident is ongoing, and when it ended before Noct recorded this.
+
+`notified` lists the channels of the first down alert, not of reminders. An empty list means that the monitor had no
+channel, and null that the incident is from before Noct recorded this.
 
 **Overview.** `GET /api/v1/overview` returns the uptime and average response time of all
 monitors together. Every monitor weighs the same however often it is checked, and response time

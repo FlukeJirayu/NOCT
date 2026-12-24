@@ -127,10 +127,11 @@ func (q *Queries) DueNotifyJobs(ctx context.Context, nextAttemptAt int64) ([]Due
 	return items, nil
 }
 
-const enqueueMonitorNotify = `-- name: EnqueueMonitorNotify :execrows
+const enqueueMonitorNotify = `-- name: EnqueueMonitorNotify :many
 INSERT INTO notify_jobs (notification_id, payload, attempts, next_attempt_at, created_at)
 SELECT notification_id, ?1, 0, ?2, ?2
 FROM monitor_notifications WHERE monitor_id = ?3
+RETURNING id
 `
 
 type EnqueueMonitorNotifyParams struct {
@@ -139,13 +140,28 @@ type EnqueueMonitorNotifyParams struct {
 	MonitorID int64
 }
 
-// One job per channel linked to the monitor.
-func (q *Queries) EnqueueMonitorNotify(ctx context.Context, arg EnqueueMonitorNotifyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, enqueueMonitorNotify, arg.Payload, arg.Now, arg.MonitorID)
+// One job per channel linked to the monitor. Returns the job ids.
+func (q *Queries) EnqueueMonitorNotify(ctx context.Context, arg EnqueueMonitorNotifyParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, enqueueMonitorNotify, arg.Payload, arg.Now, arg.MonitorID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getNotification = `-- name: GetNotification :one

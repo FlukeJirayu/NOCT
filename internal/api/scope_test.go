@@ -93,6 +93,7 @@ func TestReadOnlyKeyOperations(t *testing.T) {
 	reads := map[string]int{
 		"GetHealth": 200, "GetMe": 200, "ListMonitors": 200, "GetMonitor": 200, "GetMonitorStats": 200,
 		"ListStatusChanges": 200, "ListRecentChanges": 200, "GetOverview": 200, "ListHeartbeats": 200,
+		"ListIncidents":     200, // names and check messages, which other reads show too
 		"ListNotifications": 200, "StreamEvents": 200, "GetMemory": 200, "GetMemoryHistory": 200,
 		"ExportConfiguration": 200, // TestExportHidesSecrets: 403 with secrets=true
 		"PushHeartbeat":       200, // has a side effect, but takes the push token and ignores the key

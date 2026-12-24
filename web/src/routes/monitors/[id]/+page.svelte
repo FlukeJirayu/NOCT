@@ -49,7 +49,6 @@
 	const id = $derived(data.monitor.id);
 
 	// Live status and the last check come from the shared SSE store.
-	$effect(() => monitors.use());
 	const live = $derived(monitors.items.find((m) => m.id === id));
 	const status = $derived(live?.status ?? data.monitor.status);
 
@@ -360,7 +359,15 @@
 	{/if}
 
 	<section class="panel p-4 sm:p-4.5">
-		<h2 class="mb-4 font-semibold">{L.events}</h2>
+		<div class="mb-4 flex items-center justify-between gap-3">
+			<h2 class="font-semibold">{L.events}</h2>
+			<a
+				href="{resolve('/incidents')}?monitorId={id}"
+				class="text-[0.8125rem] text-link hover:underline"
+			>
+				{t.incidents.ofMonitor}
+			</a>
+		</div>
 		{#if changes.length === 0}
 			<p class="text-sm text-muted-foreground">{L.noEvents}</p>
 		{:else}
