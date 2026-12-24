@@ -4,7 +4,10 @@
 	import { resolve } from '$app/paths';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Circle from '@lucide/svelte/icons/circle';
+	import Activity from '@lucide/svelte/icons/activity';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import CircleX from '@lucide/svelte/icons/circle-x';
+	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
 	import Plus from '@lucide/svelte/icons/plus';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/client.js';
@@ -12,6 +15,7 @@
 	import type { components } from '#lib/api/schema.js';
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
+	import StatTile from '#lib/components/stat-tile.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
@@ -19,7 +23,6 @@
 	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
-	type Status = components['schemas']['MonitorStatus'];
 	type Change = components['schemas']['RecentChange'];
 
 	let { data }: PageProps = $props();
@@ -37,16 +40,7 @@
 
 	$effect(() => monitors.use());
 
-	const order: Status[] = ['up', 'down', 'pending', 'maintenance', 'paused'];
-	const counts = $derived(
-		order
-			.map((status) => ({
-				status,
-				n: monitors.items.filter((m) => m.status === status).length
-			}))
-			.filter((c) => c.n > 0)
-	);
-	const up = $derived(counts.find((c) => c.status === 'up')?.n ?? 0);
+	const up = $derived(monitors.items.filter((m) => m.status === 'up').length);
 	const troubled = $derived(
 		monitors.items
 			.filter((m) => m.status === 'down' || m.status === 'pending')
@@ -121,6 +115,28 @@
 	const noChannel = $derived(!noMonitors && data.channels?.length === 0);
 	const problems = $derived(troubled.length + heavy.length + (noChannel ? 1 : 0));
 	const warnCount = $derived(problems - downCount);
+
+	const T = L.tiles;
+	const pausedCount = $derived(monitors.items.filter((m) => m.status === 'paused').length);
+	const pendingCount = $derived(troubled.length - downCount);
+	// Paused and maintenance monitors are not checked, so they do not count against health.
+	const active = $derived(
+		monitors.items.filter((m) => m.status !== 'paused' && m.status !== 'maintenance').length
+	);
+	const health = $derived(monitors.loaded && active ? Math.floor((up / active) * 100) : null);
+	const warnText = $derived(
+		[pendingCount && T.pending(pendingCount), heavy.length && T.containers(heavy.length)]
+			.filter(Boolean)
+			.join(' · ') || T.nothing
+	);
+	const downNames = $derived(troubled.filter((m) => m.status === 'down').map((m) => m.name));
+	const downText = $derived(
+		downNames.length === 0
+			? T.nothing
+			: downNames.length === 1
+				? downNames[0]
+				: T.more(downNames[0], downNames.length - 1)
+	);
 
 	// Shown while there are no monitors, so nothing can be attached yet. done is undefined
 	// when the channels could not be loaded.
@@ -342,35 +358,61 @@
 		</section>
 	{/if}
 
-	<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-		<section class="panel p-4">
-			<h2 class="text-[0.8125rem] text-muted-foreground">{L.monitors}</h2>
-			{#if !monitors.loaded}
-				<p class="mt-2 text-sm text-muted-foreground">{t.home.loading}</p>
-			{:else if monitors.items.length === 0}
-				<p class="mt-2 text-sm">{L.none}</p>
-			{:else}
-				<a href={resolve('/monitors')} class="mt-1 block text-3xl tabular-nums hover:underline">
-					{up}
-					<span class="text-[0.9375rem] text-muted-foreground">
-						{L.upOf(monitors.items.length)}
-					</span>
-				</a>
-				<ul class="mt-2 flex flex-wrap gap-x-3.5 gap-y-1">
-					{#each counts.filter((c) => c.status !== 'up') as c (c.status)}
-						<li>
-							<a
-								href="{resolve('/monitors')}?status={c.status}"
-								class="inline-flex items-center gap-1.5 hover:underline"
-							>
-								<StatusBadge status={c.status} /><span class="text-sm tabular-nums">{c.n}</span>
-							</a>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		</section>
+	{#if !noMonitors}
+		<!-- Dimmed while the live connection is down: the header says so, and the numbers may be old. -->
+		<div
+			class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5 {monitors.loaded &&
+			!monitors.connected
+				? 'opacity-60'
+				: ''}"
+		>
+			<StatTile
+				class="max-sm:col-span-2"
+				label={T.health}
+				value={health === null ? '–' : `${health}%`}
+				sub={!monitors.loaded ? undefined : active ? T.healthOf(up, active) : T.allPaused}
+				href={resolve('/monitors')}
+				icon={HeartPulse}
+				tone={health === null ? undefined : downCount ? 'down' : health < 100 ? 'pending' : 'up'}
+			/>
+			<StatTile
+				label={L.monitors}
+				value={monitors.loaded ? monitors.items.length : '–'}
+				sub={monitors.loaded ? T.paused(pausedCount) : undefined}
+				href={resolve('/monitors')}
+				icon={Activity}
+			/>
+			<StatTile
+				label={t.status.up}
+				value={monitors.loaded ? up : '–'}
+				href="{resolve('/monitors')}?status=up"
+				icon={CircleCheck}
+				tone="up"
+			/>
+			<StatTile
+				label={L.warn}
+				value={monitors.loaded ? pendingCount + heavy.length : '–'}
+				sub={monitors.loaded ? warnText : undefined}
+				href={pendingCount || !heavy.length
+					? `${resolve('/monitors')}?status=pending`
+					: resolve('/memory')}
+				icon={TriangleAlert}
+				tone="pending"
+				strong={pendingCount + heavy.length > 0}
+			/>
+			<StatTile
+				label={t.status.down}
+				value={monitors.loaded ? downCount : '–'}
+				sub={monitors.loaded ? downText : undefined}
+				href="{resolve('/monitors')}?status=down"
+				icon={CircleX}
+				tone="down"
+				strong={downCount > 0}
+			/>
+		</div>
+	{/if}
 
+	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 		<section class="panel p-4">
 			<h2 class="text-[0.8125rem] text-muted-foreground">{t.memory.host}</h2>
 			{#if host}
