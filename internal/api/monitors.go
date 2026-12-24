@@ -358,6 +358,40 @@ func (s *Server) ResumeMonitor(ctx context.Context, req ResumeMonitorRequestObje
 	return ResumeMonitor200JSONResponse(m), nil
 }
 
+func (s *Server) PinMonitor(ctx context.Context, req PinMonitorRequestObject) (PinMonitorResponseObject, error) {
+	err := s.setPinned(ctx, req.MonitorId, 1)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PinMonitor404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse(notFound())}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.publishMonitor(ctx, req.MonitorId)
+	return PinMonitor204Response{}, nil
+}
+
+func (s *Server) UnpinMonitor(ctx context.Context, req UnpinMonitorRequestObject) (UnpinMonitorResponseObject, error) {
+	err := s.setPinned(ctx, req.MonitorId, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		return UnpinMonitor404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse(notFound())}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.publishMonitor(ctx, req.MonitorId)
+	return UnpinMonitor204Response{}, nil
+}
+
+// setPinned changes only the flag, so the runner does not need to know. sql.ErrNoRows when
+// there is no such monitor.
+func (s *Server) setPinned(ctx context.Context, id, pinned int64) error {
+	n, err := store.New(s.Store.W).SetMonitorPinned(ctx, store.SetMonitorPinnedParams{Pinned: pinned, ID: id})
+	if err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
+	return err
+}
+
 func (s *Server) transition(ctx context.Context, id int64, apply func(context.Context, int64) error) (Monitor, error) {
 	if err := s.applyExisting(ctx, id, apply); err != nil {
 		return Monitor{}, err
@@ -397,7 +431,7 @@ func (s *Server) toMonitor(ctx context.Context, row store.Monitor) (Monitor, err
 	m := Monitor{
 		Id: row.ID, Name: row.Name, Type: MonitorType(row.Type), Status: MonitorStatus(row.Status),
 		IntervalSeconds: int(row.IntervalS), TimeoutSeconds: int(row.TimeoutS), Retries: int(row.Retries),
-		ResendEveryChecks: int(row.ResendEvery), UpsideDown: row.UpsideDown != 0, NotificationIds: ids, Alerts: alerts(row.ID),
+		ResendEveryChecks: int(row.ResendEvery), UpsideDown: row.UpsideDown != 0, NotificationIds: ids, Alerts: alerts(row.ID), Pinned: row.Pinned != 0,
 		CreatedAt: time.UnixMilli(row.CreatedAt).UTC(), UpdatedAt: time.UnixMilli(row.UpdatedAt).UTC(),
 	}
 	if row.RetryIntervalS != nil {
@@ -534,7 +568,7 @@ func (s *Server) summaries(ctx context.Context, rows []store.Monitor) ([]Monitor
 		if err != nil {
 			return nil, err
 		}
-		item := MonitorSummary{Id: row.ID, Name: row.Name, Type: MonitorType(row.Type), Status: MonitorStatus(row.Status), Alerts: alerts(row.ID)}
+		item := MonitorSummary{Id: row.ID, Name: row.Name, Type: MonitorType(row.Type), Status: MonitorStatus(row.Status), Alerts: alerts(row.ID), Pinned: row.Pinned != 0}
 		if err := json.Unmarshal([]byte(row.Tags), &item.Tags); err != nil {
 			return nil, err
 		}
@@ -543,6 +577,10 @@ func (s *Server) summaries(ctx context.Context, rows []store.Monitor) ([]Monitor
 			return nil, err
 		}
 		item.Target = cfg.Target()
+		if row.CertExpiresAt != nil {
+			t := time.UnixMilli(*row.CertExpiresAt).UTC()
+			item.CertExpiresAt = &t
+		}
 		item.Domain = domains(cfg)
 		if u, ok := uptime[row.ID]; ok {
 			item.Uptime24h = &u

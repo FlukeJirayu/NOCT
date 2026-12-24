@@ -3,6 +3,8 @@
 	import { resolve } from '$app/paths';
 	import BellPlus from '@lucide/svelte/icons/bell-plus';
 	import Pause from '@lucide/svelte/icons/pause';
+	import Pin from '@lucide/svelte/icons/pin';
+	import PinOff from '@lucide/svelte/icons/pin-off';
 	import Play from '@lucide/svelte/icons/play';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
@@ -26,6 +28,7 @@
 	};
 	let { picked, returnTo, onclear, ondone }: Props = $props();
 	const L = t.bulk;
+	const allPinned = $derived(picked.every((m) => m.pinned));
 
 	type Action = components['schemas']['BulkInput']['action'];
 
@@ -198,6 +201,16 @@
 					>
 						<Play />{t.monitor.resume}
 					</Button>
+					<Button
+						variant="outline"
+						disabled={!!busy}
+						onclick={() => {
+							start();
+							void run(allPinned ? 'unpin' : 'pin');
+						}}
+					>
+						{#if allPinned}<PinOff />{t.monitor.unpin}{:else}<Pin />{t.monitor.pin}{/if}
+					</Button>
 					<!-- Not disabled while it loads: it would lose the focus. -->
 					<Button
 						variant="outline"
@@ -208,7 +221,12 @@
 					>
 						<BellPlus />{busy === 'load' ? t.home.loading : L.attach}
 					</Button>
-					<Button variant="destructive" disabled={!!busy} onclick={openDelete}>
+					<Button
+						variant="destructive"
+						class="max-sm:col-span-2"
+						disabled={!!busy}
+						onclick={openDelete}
+					>
 						<Trash />{t.monitor.delete}
 					</Button>
 				</div>

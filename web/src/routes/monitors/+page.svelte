@@ -7,6 +7,7 @@
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
+	import Pin from '@lucide/svelte/icons/pin';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -38,7 +39,7 @@
 		type SortKey,
 		type View
 	} from '#lib/monitor-list.js';
-	import { deleteMonitor, monitors, setPaused } from '#lib/monitors.svelte.js';
+	import { deleteMonitor, monitors, setPaused, setPinned } from '#lib/monitors.svelte.js';
 	import { statusLook } from '#lib/status-look.js';
 	import { locale, t } from '#lib/strings.js';
 
@@ -48,7 +49,7 @@
 
 	// The filters and the sort order. They are also in the URL, so Back and a reload keep them.
 	let view = $state.raw(viewFromUrl(page.url.searchParams));
-	const { q, status, type, tag, notAlerting, sort } = $derived(view);
+	const { q, status, type, tag, notAlerting, pinned, sort } = $derived(view);
 	// A link to this page, or Back, while it is open. 'goto' is our own change below.
 	afterNavigate((nav) => {
 		if (nav.type !== 'goto') setView(viewFromUrl(page.url.searchParams));
@@ -96,10 +97,11 @@
 			(x) => byType[x] || type === x
 		)
 	);
+	const pinnedCount = $derived(monitors.items.filter((m) => m.pinned).length);
 	const notAlertingCount = $derived(monitors.items.filter(alertsNobody).length);
 	const sorted = $derived(
 		sortMonitors(
-			filterMonitors(monitors.items, { q, status, type, tag, notAlerting }),
+			filterMonitors(monitors.items, { q, status, type, tag, notAlerting, pinned }),
 			sort,
 			locale
 		)
@@ -137,7 +139,7 @@
 	const allPicked = $derived(picked.length > 0 && picked.length === visible.length);
 	let selectAll = $state<HTMLElement | null>(null);
 	$effect(() => {
-		void [q, status, type, tag, notAlerting];
+		void [q, status, type, tag, notAlerting, pinned];
 		untrack(() => (ticked = tickedAfterFilter(visible, ticked)));
 	});
 	const causes = new Causes();
@@ -154,12 +156,17 @@
 		);
 	});
 	const active = '[&_select]:bg-secondary [&_select]:font-medium'; // a select that filters
-	const filtered = $derived(!!(q.trim() || status || type || tag || notAlerting));
+	const filtered = $derived(!!(q.trim() || status || type || tag || notAlerting || pinned));
 
 	let actionError = $state('');
 	async function toggle(id: number, name: string, paused: boolean) {
 		actionError = '';
 		if (!(await setPaused(id, !paused))) actionError = t.monitor.updateFailed(name);
+	}
+
+	async function togglePin(id: number, name: string, pin: boolean) {
+		actionError = '';
+		if (!(await setPinned(id, pin))) actionError = t.monitor.pinFailed(name);
 	}
 
 	// The button that was clicked goes away, so the focus moves to the search field.
@@ -346,6 +353,17 @@
 					{/each}
 				</div>
 			{/if}
+			{#if pinnedCount || pinned}
+				<Button
+					size="sm"
+					variant={pinned ? 'secondary' : 'ghost'}
+					aria-pressed={pinned}
+					onclick={() => show({ pinned: !pinned })}
+				>
+					<Pin class="text-muted-foreground" aria-hidden="true" />
+					{t.monitor.pinned} <span class="tabular-nums">{pinnedCount}</span>
+				</Button>
+			{/if}
 			{#if notAlertingCount || notAlerting}
 				<Button
 					size="sm"
@@ -452,6 +470,7 @@
 							onselect={(on) =>
 								(ticked = on ? [...ticked, m.id] : ticked.filter((x) => x !== m.id))}
 							ontoggle={() => toggle(m.id, m.name, m.status === 'paused')}
+							onpin={() => togglePin(m.id, m.name, !m.pinned)}
 							ondelete={() => {
 								deleting = { id: m.id, name: m.name };
 								deleteOpen = true;

@@ -91,6 +91,13 @@ const th = {
 			worse: 'แย่ลง',
 			sameMonitors: (span: string) => `เทียบกับ ${span} ก่อนหน้า นับเฉพาะ monitor ที่มีข้อมูลทั้งสองช่วง`
 		},
+		cert: {
+			left: (d: number) => (d === 0 ? 'cert จะหมดอายุภายใน 24 ชั่วโมง' : `cert จะหมดอายุในอีก ${d} วัน`),
+			expired: (ago: number) => (ago === 0 ? 'cert หมดอายุแล้ววันนี้' : `cert หมดอายุแล้ว ${ago} วัน`)
+		},
+		moreCerts: (n: number) => `แสดง cert อีก ${n} รายการ`,
+		fewerCerts: 'แสดง cert น้อยลง',
+		expiry: 'ต่ออายุ',
 		groups: { status: 'สถานะตอนนี้', rest: 'Service และเซิร์ฟเวอร์ตอนนี้' },
 		metrics: {
 			titled: (name: string, span: string) => `${name} ${span}`,
@@ -185,7 +192,7 @@ const th = {
 			ago === 0 ? 'โดเมนหมดอายุแล้ววันนี้ ควรต่ออายุทันที' : `โดเมนหมดอายุแล้ว ${ago} วัน ควรต่ออายุทันที`,
 		domainChecking: 'เลยวันหมดอายุของโดเมนแล้ว กำลังเช็คกับทะเบียน',
 		domainMissing: 'ทะเบียนไม่มีโดเมนนี้แล้ว ควรตรวจกับผู้ให้บริการจดโดเมน',
-		domainDate: (at: string) => `วันหมดอายุ ${at}`,
+		expiryDate: (at: string) => `วันหมดอายุ ${at}`,
 		domainLastDate: (at: string) => `วันหมดอายุที่ทราบล่าสุด ${at}`,
 		seeMonitor: 'ดู monitor',
 		start: {
@@ -258,7 +265,7 @@ const th = {
 		clearFilters: 'ล้างตัวกรอง',
 		addFirst: 'เพิ่ม monitor แรก',
 		emptyHint: 'ยังไม่มี monitor เริ่มจากเว็บหรือ API ที่อยากเฝ้าดู',
-		actionsFor: (name: string) => `เพิ่มเติมสำหรับ ${name}: พักไว้ แก้ไข ลบ`,
+		actionsFor: (name: string) => `เพิ่มเติมสำหรับ ${name}: พักไว้ ปักหมุด แก้ไข ลบ`,
 		columns: {
 			name: 'ชื่อ',
 			status: 'สถานะ',
@@ -320,6 +327,11 @@ const th = {
 		paused: 'พักไว้'
 	},
 	monitor: {
+		pin: 'ปักหมุด',
+		unpin: 'เลิกปักหมุด',
+		pinned: 'ปักหมุดไว้',
+		allPinned: (n: number) => `ดูทั้งหมด (${n})`,
+		pinFailed: (name: string) => `เปลี่ยนการปักหมุดของ ${name} ไม่สำเร็จ ลองใหม่อีกครั้ง`,
 		add: 'เพิ่ม monitor',
 		newTitle: 'เพิ่ม monitor',
 		editTitle: 'แก้ไข monitor',
@@ -479,10 +491,11 @@ const th = {
 		uptime: (r: string) => `uptime ${r}`,
 		avgResponse: 'response เฉลี่ย 24 ชม.',
 		cert: 'cert หมดอายุ',
-		certDays: (d: number) => (d < 0 ? `หมดอายุแล้ว ${-d} วัน` : `อีก ${d} วัน`),
 		domain: 'โดเมนหมดอายุ',
-		domainDays: (d: number) => (d === 0 ? 'ภายใน 24 ชั่วโมง' : `อีก ${d} วัน`),
-		domainExpired: (ago: number) => (ago === 0 ? 'หมดอายุแล้ววันนี้' : `หมดอายุแล้ว ${ago} วัน`),
+		expiry: {
+			left: (d: number) => (d === 0 ? 'ภายใน 24 ชั่วโมง' : `อีก ${d} วัน`),
+			expired: (ago: number) => (ago === 0 ? 'หมดอายุแล้ววันนี้' : `หมดอายุแล้ว ${ago} วัน`)
+		},
 		domainPassed: 'เลยวันหมดอายุแล้ว',
 		domainChecking: 'กำลังเช็คกับทะเบียน',
 		domainMissing: 'ทะเบียนไม่มีโดเมนนี้แล้ว',
@@ -993,6 +1006,19 @@ const en: typeof th = {
 			sameMonitors: (span: string) =>
 				`compared with the ${span} before, only monitors with data in both`
 		},
+		cert: {
+			left: (d: number) =>
+				d === 0
+					? 'Certificate expires in under a day'
+					: `Certificate expires in ${d} ${d === 1 ? 'day' : 'days'}`,
+			expired: (ago: number) =>
+				ago === 0
+					? 'Certificate expired today'
+					: `Certificate expired ${ago} ${ago === 1 ? 'day' : 'days'} ago`
+		},
+		moreCerts: (n: number) => `Show ${n} more ${n === 1 ? 'certificate' : 'certificates'}`,
+		fewerCerts: 'Show fewer certificates',
+		expiry: 'Expiry',
 		groups: { status: 'Status now', rest: 'Services and server now' },
 		metrics: {
 			titled: (name: string, span: string) => `${name}, ${span}`,
@@ -1096,7 +1122,7 @@ const en: typeof th = {
 				: `The domain expired ${ago} ${ago === 1 ? 'day' : 'days'} ago. Renew it now`,
 		domainChecking: 'The domain’s expiry date passed. Checking with the registry',
 		domainMissing: 'The registry no longer lists this domain. Check with your registrar',
-		domainDate: (at: string) => `Expiry date ${at}`,
+		expiryDate: (at: string) => `Expiry date ${at}`,
 		domainLastDate: (at: string) => `Last known expiry date ${at}`,
 		seeMonitor: 'See monitor',
 		start: {
@@ -1171,7 +1197,7 @@ const en: typeof th = {
 		clearFilters: 'Clear filters',
 		addFirst: 'Add your first monitor',
 		emptyHint: 'No monitors yet. Start with a website or API you want to watch.',
-		actionsFor: (name: string) => `More for ${name}: pause, edit, delete`,
+		actionsFor: (name: string) => `More for ${name}: pause, pin, edit, delete`,
 		columns: {
 			name: 'Name',
 			status: 'Status',
@@ -1235,6 +1261,11 @@ const en: typeof th = {
 		paused: 'Paused'
 	},
 	monitor: {
+		pin: 'Pin',
+		unpin: 'Unpin',
+		pinned: 'Pinned',
+		allPinned: (n: number) => `Show all (${n})`,
+		pinFailed: (name: string) => `Could not change the pin of ${name}. Try again.`,
 		add: 'Add monitor',
 		newTitle: 'Add monitor',
 		editTitle: 'Edit monitor',
@@ -1398,16 +1429,12 @@ const en: typeof th = {
 		uptime: (r: string) => `Uptime ${r}`,
 		avgResponse: 'Average response, 24 h',
 		cert: 'Certificate expires',
-		certDays: (d: number) =>
-			d < 0
-				? `${-d} ${d === -1 ? 'day' : 'days'} ago`
-				: d === 0
-					? 'in under a day'
-					: `in ${d} ${d === 1 ? 'day' : 'days'}`,
 		domain: 'Domain expires',
-		domainDays: (d: number) => (d === 0 ? 'in under a day' : `in ${d} ${d === 1 ? 'day' : 'days'}`),
-		domainExpired: (ago: number) =>
-			ago === 0 ? 'Expired today' : `Expired ${ago} ${ago === 1 ? 'day' : 'days'} ago`,
+		expiry: {
+			left: (d: number) => (d === 0 ? 'in under a day' : `in ${d} ${d === 1 ? 'day' : 'days'}`),
+			expired: (ago: number) =>
+				ago === 0 ? 'Expired today' : `Expired ${ago} ${ago === 1 ? 'day' : 'days'} ago`
+		},
 		domainPassed: 'Expiry date passed',
 		domainChecking: 'Checking with the registry',
 		domainMissing: 'The registry no longer lists this domain',

@@ -288,6 +288,13 @@ class MonitorStore {
 		m.recent = [...m.recent, { status: b.status, time: b.time }].slice(-RECENT);
 	}
 
+	// Shows a pin before the server has answered. Returns the ids that changed, to take it back.
+	markPinned(ids: number[], pinned: boolean): number[] {
+		const changed = this.items.filter((m) => m.pinned !== pinned && ids.includes(m.id));
+		for (const m of changed) m.pinned = pinned;
+		return changed.map((m) => m.id);
+	}
+
 	#upsert(s: Summary) {
 		const i = this.items.findIndex((x) => x.id === s.id);
 		if (i === -1) this.items = [...this.items, s].sort((a, b) => a.id - b.id);
@@ -310,6 +317,8 @@ export async function bulk(
 	notificationIds?: number[]
 ): Promise<components['schemas']['BulkResult'] & { problem?: BulkProblem; unsure: number[] }> {
 	const all: Awaited<ReturnType<typeof bulk>> = { done: [], failed: [], unsure: [] };
+	const pin = action === 'pin' || action === 'unpin';
+	const marked = pin ? monitors.markPinned(ids, action === 'pin') : [];
 	for (let i = 0; i < ids.length; i += BULK_MAX) {
 		const part = ids.slice(i, i + BULK_MAX);
 		const { data, error, response } = await api
@@ -325,17 +334,32 @@ export async function bulk(
 		all.done.push(...(data?.done ?? []));
 		all.failed.push(...(data?.failed ?? part.map((id) => ({ id, reason: 'error' as const }))));
 	}
+	const undo = marked.filter((id) => !all.done.includes(id));
+	if (undo.length) monitors.markPinned(undo, action !== 'pin');
 	void monitors.refetch(); // the server drops a stream that falls behind in a burst of events
 	return all;
 }
 
-// Both return whether the server did it.
+// These return whether the server did it.
 export async function setPaused(monitorId: number, paused: boolean): Promise<boolean> {
 	const path = paused ? '/monitors/{monitorId}/pause' : '/monitors/{monitorId}/resume';
 	return api.POST(path, { params: { path: { monitorId } } }).then(
 		({ response }) => response.ok,
 		() => false
 	);
+}
+
+export async function setPinned(monitorId: number, pinned: boolean): Promise<boolean> {
+	const marked = monitors.markPinned([monitorId], pinned);
+	const params = { params: { path: { monitorId } } };
+	const path = '/monitors/{monitorId}/pin';
+	const ok = await (pinned ? api.PUT(path, params) : api.DELETE(path, params)).then(
+		({ response }) => response.ok,
+		() => false
+	);
+	if (!ok) monitors.markPinned(marked, !pinned);
+	void monitors.refetch(); // one that was under way may have put the old value back
+	return ok;
 }
 
 export async function deleteMonitor(monitorId: number): Promise<boolean> {

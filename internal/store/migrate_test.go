@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/pressly/goose/v3"
@@ -444,7 +445,7 @@ func testTypeMigration(t *testing.T, from int64, typ string) {
 	if err := db.QueryRowContext(ctx, all).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	schema := monitorsSchema(t, db)
+	schema := strings.TrimSuffix(monitorsSchema(t, db), ")") + ",pinnedINTEGERNOTNULLDEFAULT0)" // 00015
 	_ = db.Close()
 
 	st, err := Open(ctx, path)
@@ -569,6 +570,55 @@ func TestDomainsMigrationKeepsMonitors(t *testing.T) {
 	}
 	if rows, err := st.ListDomains(ctx); err != nil || len(rows) != 0 {
 		t.Errorf("domains = %+v (%v), want none", rows, err)
+	}
+}
+
+// 00015: monitors from before pins keep every column, link and history row, and start unpinned.
+func TestPinnedMigrationKeepsMonitors(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 14); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO monitors (id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers)
+			VALUES (3, 'web', 'docker', 61, 31, 11, 2, 3, 1, 'down', '["t"]', '{"containers":["web"]}', 'tok', 1001, 'ca', 1002, 1003, '["web"]'),
+			(5, 'site', 'http', 60, NULL, 10, 0, 0, 0, 'up', '[]', '{}', NULL, NULL, NULL, 1, 1, NULL)`,
+		`INSERT INTO notifications (name, type, is_default, config, created_at) VALUES ('n', 'discord', 0, '{}', 1)`,
+		`INSERT INTO monitor_notifications VALUES (3, 1)`,
+		`INSERT INTO cert_alerts_sent VALUES (3, 21, 'fp')`,
+		`INSERT INTO heartbeats_raw VALUES (3, 1, 'down', 1, NULL, 0, 0)`,
+		`INSERT INTO status_changes VALUES (3, 1, 'down', NULL, NULL)`,
+		`INSERT INTO incidents (monitor_id, started_at, alerts_recorded) VALUES (3, 1, 1)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	const all = `SELECT (SELECT json_group_array(json_array(id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers)) FROM monitors)
+		|| (SELECT count(*) FROM monitor_notifications) || (SELECT count(*) FROM cert_alerts_sent) || (SELECT count(*) FROM heartbeats_raw) || (SELECT count(*) FROM status_changes) || (SELECT count(*) FROM incidents WHERE ended_at IS NULL)`
+	var before, after, pins string
+	if err := db.QueryRowContext(ctx, all).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.R.QueryRowContext(ctx, all).Scan(&after); err != nil || after != before {
+		t.Errorf("after the migration = %s (%v), want %s", after, err, before)
+	}
+	if err := st.R.QueryRowContext(ctx, "SELECT group_concat(pinned) FROM monitors").Scan(&pins); err != nil || pins != "0,0" {
+		t.Errorf("pinned = %s (%v), want 0,0", pins, err)
 	}
 }
 

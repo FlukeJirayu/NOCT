@@ -197,6 +197,9 @@ func TestReadOnlyKeyEvents(t *testing.T) {
 	fullStream, readStream, pushStream := open(full), open(read), open(read)
 	c.do("POST", "/monitors/1/pause", nil, nil)
 	c.do("POST", "/monitors/4/pause", nil, nil)
+	c.do("PUT", "/monitors/1/pin", nil, nil)
+	c.do("DELETE", "/monitors/1/pin", nil, nil)
+	c.bulk("pin", []int64{1})
 	for _, tc := range []struct {
 		r        *bufio.Reader
 		id, want string
@@ -204,11 +207,17 @@ func TestReadOnlyKeyEvents(t *testing.T) {
 		{fullStream, "1", `"target":"http://` + secret},
 		{readStream, "1", `"target":"http://127.0.0.1:1"`},
 		{pushStream, "4", `"target":"http://127.0.0.1:1"`},
+		{readStream, "1", `"pinned":true`},
+		{readStream, "1", `"pinned":false`},
+		{readStream, "1", `"pinned":true`},
 	} {
 		for {
 			line, err := tc.r.ReadString('\n')
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.r != fullStream && strings.Contains(line, secret) {
+				t.Errorf("a read-only key got %s", line)
 			}
 			if !strings.HasPrefix(line, `data: {"monitor":`) || !strings.Contains(line, `"id":`+tc.id+",") {
 				continue

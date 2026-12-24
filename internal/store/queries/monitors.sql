@@ -28,6 +28,10 @@ UPDATE monitors SET status = ? WHERE id = ?;
 -- name: SetMonitorCert :exec
 UPDATE monitors SET cert_expires_at = ?, cert_issuer = ? WHERE id = ?;
 
+-- name: SetMonitorPinned :execrows
+-- Leaves updated_at alone: pinning is not an edit.
+UPDATE monitors SET pinned = ? WHERE id = ?;
+
 -- name: DeleteMonitor :execrows
 -- Only the monitor row; its history is purged in the background.
 DELETE FROM monitors WHERE id = ?;

@@ -604,7 +604,7 @@ func TestImportFieldNameCase(t *testing.T) {
 	if got := c.config(); got != "" {
 		t.Errorf("a refused file wrote %s", got)
 	}
-	ok := `{"noct":{"format":1},"notifications":[],"monitors":[{"name":"a","type":"push","push":{},"pushtoken":"` + strings.Repeat("a", 32) + `"}]}`
+	ok := `{"noct":{"format":1},"notifications":[],"monitors":[{"name":"a","type":"push","push":{},"pushToken":"` + strings.Repeat("a", 32) + `"}]}`
 	if r := c.importFile("", json.RawMessage(ok)); r.Created.Monitors != 1 {
 		t.Errorf("import = %+v", r)
 	}

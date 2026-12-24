@@ -46,10 +46,11 @@ type Job struct {
 	// notBefore repeats next_check_at in memory: while the database refuses writes, a lookup
 	// must not run again every minute.
 	notBefore map[string]time.Time
+	warned    map[string]time.Time // by refused server: logged once a day, not for each domain
 }
 
 func NewJob(st *store.Store, c *Client, log *slog.Logger) *Job {
-	return &Job{st: st, log: log, lookup: c.Lookup, now: time.Now, jitter: rand.N[time.Duration], pause: lookupPause, notBefore: map[string]time.Time{}}
+	return &Job{st: st, log: log, lookup: c.Lookup, now: time.Now, jitter: rand.N[time.Duration], pause: lookupPause, notBefore: map[string]time.Time{}, warned: map[string]time.Time{}}
 }
 
 // Run makes a pass every minute until ctx ends.
@@ -158,7 +159,12 @@ func (j *Job) record(name string, d store.Domain, res Result) store.Domain {
 	}
 	wait := lookupEvery
 	if res.State == Failed {
-		j.log.Warn("domain lookup failed, will retry", "domain", name, "err", res.Error)
+		if res.Refused == "" || now.Sub(j.warned[res.Refused]).Abs() >= 24*time.Hour {
+			j.log.Warn("domain lookup failed, will retry", "domain", name, "err", res.Error)
+			if res.Refused != "" {
+				j.warned[res.Refused] = now
+			}
+		}
 		d.Error = &res.Error
 		wait = backoff[min(int(d.Failures), len(backoff)-1)]
 		d.Failures++

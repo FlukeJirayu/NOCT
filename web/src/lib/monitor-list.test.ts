@@ -9,6 +9,7 @@ import {
 	nextSort,
 	noFilters,
 	pickedMonitors,
+	pinnedShown,
 	sortMonitors,
 	tickedAfterAction,
 	tickedAfterFilter,
@@ -24,7 +25,8 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			type: 'http',
 			status: 'up',
 			tags: ['web'],
-			alerts: 'ok'
+			alerts: 'ok',
+			pinned: true
 		},
 		{
 			name: 'Blog',
@@ -32,7 +34,8 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			type: 'http',
 			status: 'up',
 			tags: ['web'],
-			alerts: 'none'
+			alerts: 'none',
+			pinned: false
 		},
 		{
 			name: 'API',
@@ -40,25 +43,37 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 			type: 'http',
 			status: 'down',
 			tags: ['web'],
-			alerts: 'failing'
+			alerts: 'failing',
+			pinned: false
 		},
-		{ name: 'DB', target: 'db.test:5432', type: 'tcp', status: 'down', tags: [], alerts: 'none' },
+		{
+			name: 'DB',
+			target: 'db.test:5432',
+			type: 'tcp',
+			status: 'down',
+			tags: [],
+			alerts: 'none',
+			pinned: false
+		},
 		{
 			name: 'Old',
 			target: 'https://old.test',
 			type: 'http',
 			status: 'paused',
 			tags: [],
-			alerts: 'none'
+			alerts: 'none',
+			pinned: false
 		}
 	];
-	const all = { q: '', status: null, type: null, tag: null, notAlerting: false };
+	const all = { q: '', status: null, type: null, tag: null, notAlerting: false, pinned: false };
 	const names = (f: Partial<Parameters<typeof filterMonitors>[1]>) =>
 		filterMonitors(items, { ...all, ...f }).map((m) => m.name);
 	assert.deepEqual(names({}), ['Shop', 'Blog', 'API', 'DB', 'Old']);
 	assert.deepEqual(names({ notAlerting: true }), ['Blog', 'API', 'DB']);
 	assert.deepEqual(names({ notAlerting: true, status: 'down' }), ['API', 'DB']);
 	assert.deepEqual(names({ notAlerting: true, status: 'down', tag: 'web' }), ['API']);
+	assert.deepEqual(names({ pinned: true }), ['Shop']);
+	assert.deepEqual(names({ pinned: true, status: 'down' }), []);
 	assert.deepEqual(names({ type: 'tcp' }), ['DB']);
 	assert.deepEqual(names({ type: 'http', status: 'down' }), ['API']);
 	assert.deepEqual(names({ notAlerting: true, q: ' BLOG.test ' }), ['Blog']);
@@ -70,11 +85,38 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 
 void test('pickedMonitors applies an action only to rows that are shown', () => {
 	const rows: (Parameters<typeof filterMonitors>[0][number] & { id: number })[] = [
-		{ id: 1, name: 'Shop', target: 'a', type: 'http', status: 'up', tags: [], alerts: 'none' },
-		{ id: 2, name: 'Blog', target: 'b', type: 'http', status: 'down', tags: [], alerts: 'none' },
-		{ id: 3, name: 'API', target: 'c', type: 'http', status: 'down', tags: [], alerts: 'ok' }
+		{
+			id: 1,
+			name: 'Shop',
+			target: 'a',
+			type: 'http',
+			status: 'up',
+			tags: [],
+			alerts: 'none',
+			pinned: false
+		},
+		{
+			id: 2,
+			name: 'Blog',
+			target: 'b',
+			type: 'http',
+			status: 'down',
+			tags: [],
+			alerts: 'none',
+			pinned: false
+		},
+		{
+			id: 3,
+			name: 'API',
+			target: 'c',
+			type: 'http',
+			status: 'down',
+			tags: [],
+			alerts: 'ok',
+			pinned: false
+		}
 	];
-	const all = { q: '', status: null, type: null, tag: null, notAlerting: false };
+	const all = { q: '', status: null, type: null, tag: null, notAlerting: false, pinned: false };
 	const ids = (ticked: number[], f: { status?: 'down' }) =>
 		pickedMonitors(filterMonitors(rows, { ...all, ...f }), ticked).map((m) => m.id);
 
@@ -98,6 +140,7 @@ const row = (id: number, name: string, over: Partial<Row> = {}): Row => ({
 	status: 'up',
 	lastResponseMs: null,
 	uptime24h: null,
+	pinned: false,
 	...over
 });
 const sorted = (rows: Row[], sort: Parameters<typeof sortMonitors>[1], locale = 'en-GB') =>
@@ -116,6 +159,45 @@ void test('the default order is problems first, then by name with numbers in ord
 	assert.deepEqual(sorted(rows, { key: 'status', dir: 'asc' }), [5, 6, 3, 1, 4, 2]);
 	assert.deepEqual(sorted(rows, { key: 'status', dir: 'desc' }), [4, 3, 1, 6, 5, 2]);
 	assert.deepEqual(rows[0].id, 1); // the input is not reordered
+});
+
+void test('the default order is down, pending, pinned, then the rest', () => {
+	const pinned = true;
+	const rows = [
+		row(1, 'a'),
+		row(2, 'b', { status: 'paused' }),
+		row(3, 'y', { pinned, status: 'paused' }),
+		row(4, 'z', { pinned }),
+		row(5, 'x', { pinned }),
+		row(6, 'd', { status: 'pending' }),
+		row(7, 'e', { pinned, status: 'pending' }),
+		row(8, 'm', { status: 'down' }),
+		row(9, 'n', { pinned, status: 'down' }),
+		row(10, 'x', { pinned })
+	];
+	assert.deepEqual(sorted(rows, null), [8, 9, 6, 7, 5, 10, 4, 3, 1, 2]);
+	// A pin that goes down moves up, and nothing else changes place.
+	const down = rows.map((m) => (m.id === 4 ? { ...m, status: 'down' as const } : m));
+	assert.deepEqual(sorted(down, null), [8, 9, 4, 6, 7, 5, 10, 3, 1, 2]);
+	// An order that was asked for is only that.
+	assert.deepEqual(sorted(rows, { key: 'name', dir: 'asc' }), [1, 6, 7, 8, 9, 5, 10, 4, 2, 3]);
+	assert.deepEqual(sorted(rows, { key: 'status', dir: 'desc' }), [1, 5, 10, 4, 6, 7, 8, 9, 2, 3]);
+});
+
+void test('the short list of pins is by name, and never leaves out a problem', () => {
+	const ids = (rows: Row[]) => pinnedShown(rows, 'en-GB').shown.map((m) => m.id);
+	const few = [
+		row(1, 'b', { pinned: true, status: 'down' }),
+		row(2, 'a', { pinned: true }),
+		row(3, 'c')
+	];
+	assert.deepEqual(ids(few), [2, 1]);
+	const many = Array.from({ length: 30 }, (_, i) => row(i, `web ${i}`, { pinned: true }));
+	assert.deepEqual(ids(many), [0, 1, 2, 3, 4, 5, 6, 7]);
+	many[29].status = 'down';
+	assert.deepEqual(ids(many), [0, 1, 2, 3, 4, 5, 6, 29]);
+	assert.equal(pinnedShown(many, 'en-GB').total, 30);
+	assert.deepEqual(pinnedShown([row(1, 'a')], 'en-GB'), { shown: [], total: 0 });
 });
 
 void test('no data, then paused, come last in both directions', () => {
@@ -179,7 +261,10 @@ void test('the view survives the URL, and unknown values fall back', () => {
 	const read = (q: string) => viewFromUrl(new URLSearchParams(q));
 	const none = { ...noFilters, sort: null };
 	assert.deepEqual(read('status=down'), { ...none, status: 'down' });
-	assert.deepEqual(read('status=broken&type=ftp&alerts=x&tag=&sort=size&dir=desc'), none);
+	assert.deepEqual(
+		read('status=broken&type=ftp&alerts=x&pinned=yes&tag=&sort=size&dir=desc'),
+		none
+	);
 	assert.deepEqual(read('sort=name&dir=up'), { ...none, sort: { key: 'name', dir: 'asc' } });
 	assert.deepEqual(read('sort=status&dir=asc'), none);
 	const view: ReturnType<typeof read> = {
@@ -188,6 +273,7 @@ void test('the view survives the URL, and unknown values fall back', () => {
 		type: 'tcp',
 		tag: '#1 [x]',
 		notAlerting: true,
+		pinned: true,
 		sort: { key: 'uptime', dir: 'desc' }
 	};
 	assert.deepEqual(read(viewToUrl('', view)), view);
