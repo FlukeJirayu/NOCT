@@ -116,6 +116,12 @@ a real alert, add a second monitor with the URL `http://localhost:9`, where noth
 answers. With the default settings it is down after two failed checks, about a minute
 later, and Noct sends an alert that starts with `[🔴 Down]`. Delete that monitor afterwards.
 
+When `PUBLIC_URL` is set, each alert ends with a link to the monitor's page, for example
+`https://status.example.com/monitors/42`. A webhook gets it in the JSON field `url`. The test
+message links to the **Notifications** page instead, so you can check that the address is
+right. If you are not logged in, the link opens the login page first. Without `PUBLIC_URL`,
+Noct does not know its own address, so alerts have no link and the JSON has no `url`.
+
 ### Run a binary without Docker
 
 The [releases page](https://github.com/FlukeJirayu/NOCT/releases) has archives for Linux,
@@ -345,7 +351,7 @@ have a command-line flag, which overrides the variable: `-addr` for `ADDR` and `
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PUBLIC_URL` | unset | The URL users open, e.g. `https://status.example.com`. Used to build push URLs. When it is `https`, it also sets the `Secure` cookie flag. Set it behind a reverse proxy. It may have a path, e.g. `https://example.com/noct`: see [Serving under a sub-path](#serving-under-a-sub-path). |
+| `PUBLIC_URL` | unset | The URL users open, e.g. `https://status.example.com`. Used to build push URLs and the links in alerts, which have no link when it is unset. When it is `https`, it also sets the `Secure` cookie flag. Set it behind a reverse proxy. It may have a path, e.g. `https://example.com/noct`: see [Serving under a sub-path](#serving-under-a-sub-path). |
 | `TRUSTED_PROXIES` | unset | Comma-separated IPs or CIDRs of proxies whose `X-Forwarded-For` header is trusted. The login rate limit uses that header. |
 | `TZ` | `Asia/Bangkok` | Time zone for times in alert messages. |
 | `ADDR` | `:8080` | Listen address. |

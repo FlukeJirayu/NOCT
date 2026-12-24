@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"sync"
 	"time"
@@ -25,6 +26,8 @@ const (
 // provider accepted a message but before the job row is deleted sends it again. While the
 // database refuses writes, outcomes are kept in memory, so only a restart sends it again.
 type Worker struct {
+	BaseURL string // where users open Noct, no trailing slash; "" sends alerts without a link
+
 	st     *store.Store
 	client *http.Client
 	log    *slog.Logger
@@ -60,6 +63,7 @@ func (w *Worker) Wake() {
 func (w *Worker) Send(ctx context.Context, typ, config string, e Event) error {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
+	e.URL = pageURL(w.BaseURL, e)
 	bad := func(err error) error { return fmt.Errorf("bad stored config: %w", err) }
 	switch typ {
 	case "discord":
@@ -67,13 +71,13 @@ func (w *Worker) Send(ctx context.Context, typ, config string, e Event) error {
 		if err := json.Unmarshal([]byte(config), &c); err != nil {
 			return bad(err)
 		}
-		return sendDiscord(ctx, w.client, c, Text(e))
+		return sendDiscord(ctx, w.client, c, Text(e), e.URL)
 	case "telegram":
 		var c TelegramConfig
 		if err := json.Unmarshal([]byte(config), &c); err != nil {
 			return bad(err)
 		}
-		return sendTelegram(ctx, w.client, c, Text(e))
+		return sendTelegram(ctx, w.client, c, Text(e), e.URL)
 	case "webhook":
 		var c WebhookConfig
 		if err := json.Unmarshal([]byte(config), &c); err != nil {
@@ -85,7 +89,7 @@ func (w *Worker) Send(ctx context.Context, typ, config string, e Event) error {
 		if err := json.Unmarshal([]byte(config), &c); err != nil {
 			return bad(err)
 		}
-		return sendEmail(ctx, c, Text(e))
+		return sendEmail(ctx, c, withLink(Text(e), e.URL, math.MaxInt))
 	default:
 		return fmt.Errorf("channel type %q is not supported yet", typ)
 	}
