@@ -481,6 +481,13 @@ export interface paths {
          *     Lines of different containers are not in time order in the first part: sort by
          *     `time`. ANSI colour codes are removed and lines over 16 KiB are cut.
          *
+         *     With `since`, only lines from that long ago until now are sent before the new
+         *     ones, and still at most `tail` per container. If the range holds more, the newest
+         *     `tail` lines are kept and the older ones left out, so the log has no gap before the
+         *     new lines. The server then sends `event: cut` with `data: {"container": "web"}`. It
+         *     also sends it when the range holds exactly `tail` lines, as Docker does not tell
+         *     the two apart. It relies on the Docker host's clock matching Noct's.
+         *
          *     When one container's log ends (it stopped, or was missing from the start) the
          *     server sends `event: ended` with `data: {"container": "web"}`. After the last one
          *     it sends `event: end` and closes. 404 means none of the containers exist. At most
@@ -2070,6 +2077,8 @@ export interface operations {
                 /** @description Container name; repeat it for more containers */
                 name: string[];
                 tail?: number;
+                /** @description How far back to start. Without it, only `tail` limits the first part. */
+                since?: "15m" | "1h" | "6h" | "24h";
             };
             header?: never;
             path?: never;
