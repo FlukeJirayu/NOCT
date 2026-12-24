@@ -229,7 +229,10 @@ func TestMetricMonitor(t *testing.T) {
 		{map[string]any{"metric": ""}, "metric.metric"},
 		{map[string]any{"labels": map[string]any{"a:b": "0"}}, "metric.labels"},
 		{map[string]any{"labels": map[string]any{"": ""}}, "metric.labels"},
-		{map[string]any{"labels": map[string]any{"gpu": strings.Repeat("0", 501)}}, "metric.labels"},
+		{map[string]any{"labels": map[string]any{strings.Repeat("a", 201): "0"}}, "metric.labels"},
+		{map[string]any{"labels": map[string]any{"gpu": strings.Repeat("0", 501)}}, "metric.labels.gpu"},
+		{map[string]any{"labels": map[string]any{"gpu": "0\n"}}, "metric.labels.gpu"},
+		{map[string]any{"labels": map[string]any{"gpu": "\u0085"}}, "metric.labels.gpu"},
 		{map[string]any{"aggregate": "p99"}, "metric.aggregate"},
 		{map[string]any{"op": "ge"}, "metric.op"},
 		{map[string]any{"threshold": "omit"}, "metric.threshold"},
@@ -249,6 +252,10 @@ func TestMetricMonitor(t *testing.T) {
 	var m, put Monitor
 	if res := c.do("POST", "/monitors", in(map[string]any{"threshold": 0}), &put); res.StatusCode != 201 || put.Metric.Threshold != 0 {
 		t.Errorf("threshold 0 = %d, want 201", res.StatusCode)
+	}
+	longest := map[string]any{strings.Repeat("a", 200): strings.Repeat("é", 500)}
+	if res := c.do("POST", "/monitors", in(map[string]any{"labels": longest}), nil); res.StatusCode != 201 {
+		t.Errorf("longest label = %d, want 201", res.StatusCode)
 	}
 	if res := c.do("POST", "/monitors", in(nil), &m); res.StatusCode != 201 {
 		t.Fatalf("create = %d", res.StatusCode)

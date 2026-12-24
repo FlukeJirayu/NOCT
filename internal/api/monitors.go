@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/FlukeJirayu/NOCT/internal/check"
 	"github.com/FlukeJirayu/NOCT/internal/docker"
@@ -461,7 +462,7 @@ func validHost(h string) bool {
 }
 
 // Stricter than for a metric name: no colon.
-var labelNameRE = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+var labelNameRE = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]{0,199}$`)
 
 // typeConfig checks that exactly the config object for in.Type is set, validates it and
 // returns it as stored: every default filled.
@@ -558,10 +559,13 @@ func typeConfig(in MonitorInput, add func(field, msg string)) string {
 		if c.Labels == nil {
 			c.Labels = map[string]string{}
 		}
-		for name := range c.Labels {
-			if !labelNameRE.MatchString(name) {
-				add("metric.labels", "label names use only letters, digits and _, and do not start with a digit")
+		for name, value := range c.Labels { // the schema limits the length of a value
+			if !labelNameRE.MatchString(name) { // not repeated in the field: it can be huge
+				add("metric.labels", "label names use only letters, digits and _, do not start with a digit and have at most 200 characters")
 				break
+			}
+			if strings.ContainsFunc(value, unicode.IsControl) {
+				add("metric.labels."+name, "must not contain control characters")
 			}
 		}
 		if c.Aggregate == "" {

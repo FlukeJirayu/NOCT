@@ -80,6 +80,7 @@ func TestMetric(t *testing.T) {
 		// Failures
 		{"nothing matches", three, MetricConfig{Metric: "x"}, false, "no series matches x"},
 		{"no label matches", three, MetricConfig{Labels: labels{"gpu": "9", "a": "b"}}, false, `no series matches m{a="b",gpu="9"}`},
+		{"a long filter is cut", three, MetricConfig{Labels: labels{"a": strings.Repeat("é", 500)}}, false, `no series matches m{a="` + strings.Repeat("é", maxMessage-23) + "…"},
 		{"empty page", "", MetricConfig{}, false, "no series matches m"},
 		{"HTML", "<!doctype html>\nm 5", MetricConfig{}, false, badLine1},
 		{"JSON", `{"m": 5}`, MetricConfig{}, false, badLine1},

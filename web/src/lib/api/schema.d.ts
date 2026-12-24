@@ -715,7 +715,9 @@ export interface components {
              */
             metric: string;
             /**
-             * @description Only series with all of these label values count. Exact match
+             * @description Only series with all of these label values count. Exact match. A name has up to
+             *     200 letters, digits and `_`, and does not start with a digit. A value has no
+             *     control characters.
              * @default {}
              * @example {
              *       "gpu": "0"

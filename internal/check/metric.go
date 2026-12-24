@@ -90,7 +90,7 @@ func (r *readings) add(v float64) {
 // judge turns the readings into a result.
 func (c MetricConfig) judge(r readings) (ok bool, msg string) {
 	if r.matched == 0 {
-		return false, "no series matches " + c.series()
+		return false, clip("no series matches " + c.series())
 	}
 	v := math.NaN()
 	if r.values > 0 {

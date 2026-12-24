@@ -579,7 +579,7 @@ check. Noct does not store the metric's history.
 |---|---|
 | `url` | The exporter's address, e.g. `http://nvidia-gpu-exporter:9835/metrics`. Noct itself must be able to reach it: inside a container, `localhost` is Noct. |
 | `metric` | Full series name, for a histogram or summary with its suffix, e.g. `request_seconds_count`. |
-| `labels` | Optional. Only series with all of these label values count, e.g. `gpu` = `0`. Exact match. |
+| `labels` | Optional. Only series with all of these label values count, e.g. `gpu` = `0`. Exact match. Up to 20 labels, with names of up to 200 and values of up to 500 characters. |
 | `aggregate` | Turns several matching series into one value: `max` (default), `min`, `sum` or `avg`. |
 | `op`, `threshold` | Down while the value is greater than (`gt`) or less than (`lt`) the threshold. A value equal to the threshold is up. Use the metric's own unit. |
 
