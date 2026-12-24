@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -199,4 +200,65 @@ func TestMonitorValidation(t *testing.T) {
 	if res := c.do("PUT", "/monitors/999", map[string]any{"name": "x", "type": "http", "http": map[string]any{"url": "http://x"}}, nil); res.StatusCode != 404 {
 		t.Errorf("put missing = %d, want 404", res.StatusCode)
 	}
+}
+
+func TestMetricMonitor(t *testing.T) {
+	c := loggedIn(t)
+	exporter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("gpu_temp{gpu=\"0\"} 70\ngpu_temp{gpu=\"1\"} 80\n"))
+	}))
+	defer exporter.Close()
+	in := func(change map[string]any) map[string]any {
+		cfg := map[string]any{"url": exporter.URL, "metric": "gpu_temp", "op": "gt", "threshold": 85}
+		for k, v := range change {
+			if v == "omit" {
+				delete(cfg, k)
+			} else {
+				cfg[k] = v
+			}
+		}
+		return map[string]any{"name": "gpu", "type": "metric", "retries": 0, "metric": cfg}
+	}
+	for _, tc := range []struct {
+		change map[string]any
+		field  string // start of the reported field
+	}{
+		{map[string]any{"url": "ftp://x"}, "metric.url"},
+		{map[string]any{"url": "https://http://x/"}, "metric.url"},
+		{map[string]any{"metric": "gpu-temp"}, "metric.metric"},
+		{map[string]any{"metric": ""}, "metric.metric"},
+		{map[string]any{"labels": map[string]any{"a:b": "0"}}, "metric.labels"},
+		{map[string]any{"labels": map[string]any{"": ""}}, "metric.labels"},
+		{map[string]any{"labels": map[string]any{"gpu": strings.Repeat("0", 501)}}, "metric.labels"},
+		{map[string]any{"aggregate": "p99"}, "metric.aggregate"},
+		{map[string]any{"op": "ge"}, "metric.op"},
+		{map[string]any{"threshold": "omit"}, "metric.threshold"},
+		{map[string]any{"threshold": nil}, "metric.threshold"},
+	} {
+		var p Problem
+		if res := c.do("POST", "/monitors", in(tc.change), &p); res.StatusCode != 422 || p.Errors == nil || len(*p.Errors) == 0 || !strings.HasPrefix((*p.Errors)[0].Field, tc.field) {
+			t.Errorf("%v = %d %+v, want 422 for %s", tc.change, res.StatusCode, p.Errors, tc.field)
+		}
+	}
+	wrong := in(nil)
+	wrong["type"], wrong["push"] = "push", map[string]any{}
+	if res := c.do("POST", "/monitors", wrong, nil); res.StatusCode != 422 {
+		t.Errorf("metric config with type push = %d, want 422", res.StatusCode)
+	}
+
+	var m, put Monitor
+	if res := c.do("POST", "/monitors", in(map[string]any{"threshold": 0}), &put); res.StatusCode != 201 || put.Metric.Threshold != 0 {
+		t.Errorf("threshold 0 = %d, want 201", res.StatusCode)
+	}
+	if res := c.do("POST", "/monitors", in(nil), &m); res.StatusCode != 201 {
+		t.Fatalf("create = %d", res.StatusCode)
+	}
+	status := func(want MonitorStatus) func() bool {
+		return func() bool { got, _ := c.monitor(m.Id); return got.Status == want }
+	}
+	waitFor(t, "80 is not above 85", status(Up))
+	if res := c.do("PUT", "/monitors/"+itoa(m.Id), in(map[string]any{"threshold": 79.5, "labels": map[string]any{"gpu": "1"}}), &put); res.StatusCode != 200 || put.Metric.Threshold != 79.5 || (*put.Metric.Labels)["gpu"] != "1" {
+		t.Fatalf("update = %d %+v", res.StatusCode, put.Metric)
+	}
+	waitFor(t, "80 is above 79.5", status(Down))
 }

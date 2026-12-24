@@ -362,6 +362,9 @@ func (s *Server) toMonitor(ctx context.Context, row store.Monitor) (Monitor, err
 	case Memory:
 		m.Memory = &MemoryConfig{}
 		dst = m.Memory
+	case Metric:
+		m.Metric = &MetricConfig{}
+		dst = m.Metric
 	case Push:
 		if row.PushToken != nil {
 			u := baseURLFrom(ctx) + basePath + "/push/" + *row.PushToken
@@ -457,10 +460,13 @@ func validHost(h string) bool {
 	return len(h) <= 253 && hostnameRE.MatchString(h)
 }
 
+// Stricter than for a metric name: no colon.
+var labelNameRE = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
 // typeConfig checks that exactly the config object for in.Type is set, validates it and
 // returns it as stored: every default filled.
 func typeConfig(in MonitorInput, add func(field, msg string)) string {
-	set := map[MonitorType]bool{Http: in.Http != nil, Tcp: in.Tcp != nil, Ping: in.Ping != nil, Dns: in.Dns != nil, Push: in.Push != nil, Docker: in.Docker != nil, Memory: in.Memory != nil}
+	set := map[MonitorType]bool{Http: in.Http != nil, Tcp: in.Tcp != nil, Ping: in.Ping != nil, Dns: in.Dns != nil, Push: in.Push != nil, Docker: in.Docker != nil, Memory: in.Memory != nil, Metric: in.Metric != nil}
 	for t, ok := range set {
 		if ok && t != in.Type {
 			add(string(t), "must match type")
@@ -475,6 +481,11 @@ func typeConfig(in MonitorInput, add func(field, msg string)) string {
 			add(field, "must be a hostname or IP address (no scheme, port or path)")
 		}
 	}
+	httpURL := func(field, raw string) {
+		if u, err := url.Parse(raw); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") {
+			add(field, "must be http or https URL")
+		}
+	}
 	names := func(field string, containers []string) {
 		for i, name := range containers {
 			if !docker.ValidName(name) {
@@ -486,9 +497,7 @@ func typeConfig(in MonitorInput, add func(field, msg string)) string {
 	switch in.Type {
 	case Http:
 		h := in.Http
-		if u, err := url.Parse(h.Url); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") {
-			add("http.url", "must be http or https URL")
-		}
+		httpURL("http.url", h.Url)
 		if h.Body != nil && val(h.Method) != "POST" {
 			add("http.body", "only allowed with POST")
 		}
@@ -540,6 +549,23 @@ func typeConfig(in MonitorInput, add func(field, msg string)) string {
 			c.Unit = check.MB
 		} else if m.Threshold > 100 {
 			add("memory.threshold", "must be at most 100 percent")
+		}
+		cfg = c
+	case Metric:
+		m := in.Metric
+		httpURL("metric.url", m.Url)
+		c := check.MetricConfig{URL: m.Url, Metric: m.Metric, Labels: val(m.Labels), Aggregate: string(val(m.Aggregate)), Op: string(m.Op), Threshold: m.Threshold}
+		if c.Labels == nil {
+			c.Labels = map[string]string{}
+		}
+		for name := range c.Labels {
+			if !labelNameRE.MatchString(name) {
+				add("metric.labels", "label names use only letters, digits and _, and do not start with a digit")
+				break
+			}
+		}
+		if c.Aggregate == "" {
+			c.Aggregate = check.Max
 		}
 		cfg = c
 	case Push:

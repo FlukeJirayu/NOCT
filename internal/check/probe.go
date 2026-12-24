@@ -23,6 +23,7 @@ type Config struct {
 	DNS    *DNSConfig
 	Docker *DockerConfig
 	Memory *MemoryConfig
+	Metric *MetricConfig
 }
 
 // Decode reads a stored monitors.config for typ.
@@ -48,6 +49,9 @@ func Decode(typ, raw string) (Config, error) {
 	case "memory":
 		c.Memory = &MemoryConfig{}
 		dst = c.Memory
+	case "metric":
+		c.Metric = &MetricConfig{}
+		dst = c.Metric
 	case "push":
 		return c, nil
 	default:
@@ -74,6 +78,8 @@ func (c Config) Target() string {
 		return "container " + strings.Join(c.Docker.Containers, ", ")
 	case c.Memory != nil:
 		return c.Memory.target()
+	case c.Metric != nil:
+		return c.Metric.target()
 	default:
 		return "push"
 	}
@@ -106,6 +112,8 @@ func (k *Checker) Probe(ctx context.Context, c Config, timeout time.Duration) Re
 		return k.Docker.Check(ctx, *c.Docker, timeout)
 	case c.Memory != nil:
 		return Memory(ctx, *c.Memory, k.Memory, timeout)
+	case c.Metric != nil:
+		return k.HTTP.Metric(ctx, *c.Metric, timeout)
 	default:
 		return Result{Message: "no probe for type " + c.Type}
 	}

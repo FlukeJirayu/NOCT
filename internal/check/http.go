@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// Result of one probe. Message is empty when OK.
+// Result of one probe. Message says why it failed; memory and metric also give the reading when OK.
 type Result struct {
 	OK         bool
 	ResponseMs *int // nil when no response arrived
@@ -54,10 +54,10 @@ const maxBody = 1 << 20
 
 const userAgent = "Noct/1 (uptime check)"
 
-// HTTP holds the two shared transports. Keep-alive is off so every check
+// HTTP holds the shared transports; direct ignores HTTP_PROXY. Keep-alive is off so every check
 // opens a fresh connection and sees the current certificate.
 type HTTP struct {
-	verify, insecure *http.Transport
+	verify, insecure, direct *http.Transport
 }
 
 func NewHTTP() *HTTP {
@@ -65,7 +65,9 @@ func NewHTTP() *HTTP {
 	base.DisableKeepAlives = true
 	insecure := base.Clone()
 	insecure.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // user opted in with ignoreTls
-	return &HTTP{verify: base, insecure: insecure}
+	direct := base.Clone()
+	direct.Proxy = nil
+	return &HTTP{verify: base, insecure: insecure, direct: direct}
 }
 
 // Check probes cfg.URL. timeout covers connect, headers and body.

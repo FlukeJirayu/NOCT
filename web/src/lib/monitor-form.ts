@@ -4,13 +4,14 @@ type Monitor = components['schemas']['Monitor'];
 export type MonitorInput = components['schemas']['MonitorInput'];
 type Method = components['schemas']['HttpConfig']['method'];
 export type MonitorType = MonitorInput['type'];
+type MetricConfig = components['schemas']['MetricConfig'];
 type RecordType = components['schemas']['DnsConfig']['recordType'];
 
-// Flat, string-friendly state for the http form. Defaults mirror api/openapi.yaml.
+// Flat, string-friendly state for the monitor form. Defaults mirror api/openapi.yaml.
 export type FormState = {
 	name: string;
 	type: MonitorType;
-	url: string;
+	url: string; // http, metric
 	host: string; // tcp, ping, dns
 	port: number | null;
 	packets: number;
@@ -19,8 +20,12 @@ export type FormState = {
 	expectedValue: string;
 	containers: string[]; // docker, memory
 	memoryOf: 'host' | 'containers';
-	threshold: number | null;
+	threshold: number | null; // memory, metric
 	unit: 'percent' | 'mb';
+	metric: string;
+	labels: string; // "name=value" per line
+	aggregate: MetricConfig['aggregate'];
+	op: MetricConfig['op'];
 	method: Method;
 	body: string;
 	headers: string; // "Name: value" per line
@@ -54,6 +59,10 @@ export const emptyForm = (): FormState => ({
 	memoryOf: 'host',
 	threshold: 90,
 	unit: 'percent',
+	metric: '',
+	labels: '',
+	aggregate: 'max',
+	op: 'gt',
 	method: 'GET',
 	body: '',
 	headers: '',
@@ -107,6 +116,13 @@ export function fromMonitor(m: Monitor): FormState {
 			containers: m.memory.containers ?? [],
 			threshold: m.memory.threshold,
 			unit: m.memory.unit
+		});
+	if (m.metric)
+		Object.assign(f, {
+			...m.metric,
+			labels: Object.entries(m.metric.labels)
+				.map(([k, v]) => `${k}=${v}`)
+				.join('\n')
 		});
 	if (m.dns)
 		Object.assign(f, {
@@ -173,6 +189,28 @@ export function toInput(f: FormState): MonitorInput {
 					unit: f.unit
 				}
 			};
+		case 'metric':
+			return {
+				...base,
+				metric: {
+					url: f.url.trim(),
+					metric: f.metric.trim(),
+					// A line without "=" is kept: dropping it would silently widen the filter.
+					labels: Object.fromEntries(
+						f.labels
+							.split('\n')
+							.filter((line) => line.trim())
+							.map((line) => {
+								const [name, ...value] = line.split('=');
+								return [name.trim(), value.join('=').trim()];
+							})
+					),
+					aggregate: f.aggregate,
+					op: f.op,
+					// An empty input is null, which the API rejects. 0 is a valid threshold.
+					threshold: f.threshold as number
+				}
+			};
 		case 'http': {
 			const headers: Record<string, string> = {};
 			for (const line of f.headers.split('\n')) {
@@ -198,7 +236,7 @@ export function toInput(f: FormState): MonitorInput {
 	}
 }
 
-const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker', 'memory'];
+const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker', 'memory', 'metric'];
 
 // Maps a 422 field such as "tcp.host" or "http.acceptedStatusCodes.0" to a form field.
 export function formField(apiField: string): keyof FormState | 'form' {

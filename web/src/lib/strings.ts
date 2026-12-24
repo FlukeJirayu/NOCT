@@ -120,7 +120,8 @@ const th = {
 		dns: 'DNS',
 		push: 'Push',
 		docker: 'Docker',
-		memory: 'RAM'
+		memory: 'RAM',
+		metric: 'Metric'
 	},
 	span: {
 		minutes: (n: number) => `${n} นาที`,
@@ -191,7 +192,8 @@ const th = {
 			dns: 'DNS',
 			push: 'Push (cron job ส่งสัญญาณเข้ามา)',
 			docker: 'Docker container',
-			memory: 'RAM (หน่วยความจำ)'
+			memory: 'RAM (หน่วยความจำ)',
+			metric: 'Metric (ค่าจาก exporter เช่น GPU)'
 		},
 		push: {
 			url: 'URL สำหรับส่งสัญญาณ',
@@ -642,7 +644,8 @@ const en: typeof th = {
 		dns: 'DNS',
 		push: 'Push',
 		docker: 'Docker',
-		memory: 'RAM'
+		memory: 'RAM',
+		metric: 'Metric'
 	},
 	span: {
 		minutes: (n: number) => `${n} min`,
@@ -716,7 +719,8 @@ const en: typeof th = {
 			dns: 'DNS',
 			push: 'Push (a cron job sends the signal)',
 			docker: 'Docker container',
-			memory: 'RAM (memory)'
+			memory: 'RAM (memory)',
+			metric: 'Metric (a value from an exporter, such as a GPU)'
 		},
 		push: {
 			url: 'Push URL',

@@ -9,9 +9,10 @@
 
 Noct is a self-hosted uptime monitor. It is a single Go binary with the web UI embedded,
 and it stores all its state in one SQLite file. It checks HTTP(S), TCP, ICMP ping, DNS,
-push heartbeats from cron jobs, Docker containers, and the memory use of the host and
-its containers. It shows the results on a live dashboard and sends alerts to Discord,
-Telegram, email or a signed webhook.
+push heartbeats from cron jobs, Docker containers, the memory use of the host and its
+containers, and metrics from Prometheus exporters, such as a GPU's temperature. It shows
+the results on a live dashboard and sends alerts to Discord, Telegram, email or a signed
+webhook.
 
 > **Language:** the web UI is in Thai and English. It follows the browser's language until
 > you pick one with the TH/EN button. **Alert messages are in Thai in this version**, and no
@@ -37,6 +38,7 @@ Telegram, email or a signed webhook.
 - [How a check becomes an alert](#how-a-check-becomes-an-alert)
 - [Docker integration](#docker-integration)
 - [Memory readings](#memory-readings)
+- [Metric monitors](#metric-monitors)
 - [API, metrics and automation](#api-metrics-and-automation)
 - [Security model](#security-model)
 - [Architecture](#architecture)
@@ -406,6 +408,7 @@ host name of its own for Noct unless you trust everything else served from that 
 | `push` | A signal arrives at `/api/v1/push/{token}` within the interval | For cron jobs and backups. `?status=down` marks the monitor down immediately. |
 | `docker` | Every selected container is running, and its healthcheck (if any) is healthy | One container or a group of up to 50. See [Docker integration](#docker-integration). |
 | `memory` | The host, or every selected container, uses less memory than the threshold | In percent or MB. See [Memory alerts](#memory-alerts). |
+| `metric` | One metric from a Prometheus exporter is not above, or not below, the threshold | See [Metric monitors](#metric-monitors). |
 
 Every type has the same scheduling settings:
 
@@ -566,6 +569,66 @@ the monitor form, and choose the host or up to 50 containers.
 - **No reading** also counts as down, for example when a selected container is stopped.
 - Readings are one minute old at most. To ignore short peaks, raise the number of retries.
 
+## Metric monitors
+
+A `metric` monitor reads one metric from an exporter's page in the Prometheus text format,
+for example GPU temperature or free disk space, and compares it with a threshold on each
+check. Noct does not store the metric's history.
+
+| Field | Meaning |
+|---|---|
+| `url` | The exporter's address, e.g. `http://nvidia-gpu-exporter:9835/metrics`. Noct itself must be able to reach it: inside a container, `localhost` is Noct. |
+| `metric` | Full series name, for a histogram or summary with its suffix, e.g. `request_seconds_count`. |
+| `labels` | Optional. Only series with all of these label values count, e.g. `gpu` = `0`. Exact match. |
+| `aggregate` | Turns several matching series into one value: `max` (default), `min`, `sum` or `avg`. |
+| `op`, `threshold` | Down while the value is greater than (`gt`) or less than (`lt`) the threshold. A value equal to the threshold is up. Use the metric's own unit. |
+
+- **No value counts as down:** the exporter cannot be reached or does not answer 200, the page
+  is not in the text format, no series matches, or the value is NaN. When several series
+  match, those that are NaN are skipped.
+- **To reverse the comparison, change `op`. Do not use Invert:** it also inverts errors, so an
+  exporter that cannot be reached would count as up.
+- The response can be up to 8 MiB after decompression. A larger one fails.
+- Noct connects directly and ignores `HTTP_PROXY`. There are no settings for a login, custom
+  headers or skipping TLS verification, so keep the exporter on a private network.
+
+### Example: NVIDIA GPU
+
+Add an exporter to the Compose file that runs Noct. Both then share a network, and no port
+needs to be published. The host needs the NVIDIA driver and the NVIDIA Container Toolkit.
+
+```yaml
+services:
+  nvidia-gpu-exporter:
+    image: utkuozdemir/nvidia_gpu_exporter:2.2.0
+    restart: unless-stopped
+    environment: { NVIDIA_DRIVER_CAPABILITIES: utility }
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+```
+
+This monitor is down while any GPU is hotter than 85 °C:
+
+```json
+{
+  "name": "GPU temperature",
+  "type": "metric",
+  "metric": {
+    "url": "http://nvidia-gpu-exporter:9835/metrics",
+    "metric": "nvidia_smi_temperature_gpu",
+    "op": "gt",
+    "threshold": 85
+  }
+}
+```
+
+NVIDIA's own dcgm-exporter works too: see its
+[install guide](https://docs.nvidia.com/datacenter/dcgm/latest/gpu-telemetry/dcgm-exporter.html).
+Version 4.9.0 renamed metrics and changed units (utilisation from percent to 0-1, memory
+from MiB to bytes), so check the metric name and the threshold after an upgrade.
+
 ## API, metrics and automation
 
 **API keys.** Create a key in Settings and send it as `Authorization: Bearer noct_…`.
@@ -660,7 +723,8 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
             │   ▼                 │ SSE                   │
             │ runner ──▶ checkers (http/tcp/ping/dns/     │
             │   │         docker/ │                       │
-            │   ▼         memory) │                       │
+            │   │         memory/ │                       │
+            │   ▼         metric) │                       │
             │ state machine ──▶ stats writer ──▶ SQLite   │
             │                     │  (single writer, WAL) │
             │                     ▼                       │
