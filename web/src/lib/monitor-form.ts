@@ -36,6 +36,7 @@ export type FormState = {
 	invertKeyword: boolean;
 	ignoreTls: boolean;
 	certExpiryAlert: boolean;
+	domainExpiryAlert: boolean;
 	intervalSeconds: number;
 	retryIntervalSeconds: number | null;
 	timeoutSeconds: number;
@@ -74,6 +75,7 @@ export const emptyForm = (): FormState => ({
 	invertKeyword: false,
 	ignoreTls: false,
 	certExpiryAlert: true,
+	domainExpiryAlert: true,
 	intervalSeconds: 60,
 	retryIntervalSeconds: null,
 	timeoutSeconds: 10,
@@ -149,7 +151,8 @@ export function fromMonitor(m: Monitor): FormState {
 			keyword: h.keyword ?? '',
 			invertKeyword: h.invertKeyword,
 			ignoreTls: h.ignoreTls,
-			certExpiryAlert: h.certExpiryAlert
+			certExpiryAlert: h.certExpiryAlert,
+			domainExpiryAlert: h.domainExpiryAlert ?? false
 		});
 	}
 	if (m.tcp) Object.assign(f, { host: m.tcp.host, port: m.tcp.port });
@@ -300,7 +303,8 @@ export function toInput(f: FormState): MonitorInput {
 					keyword: f.keyword || null,
 					invertKeyword: f.invertKeyword,
 					ignoreTls: f.ignoreTls,
-					certExpiryAlert: f.certExpiryAlert
+					certExpiryAlert: f.certExpiryAlert,
+					domainExpiryAlert: f.domainExpiryAlert
 				}
 			};
 		}

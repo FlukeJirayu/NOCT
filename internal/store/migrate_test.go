@@ -526,3 +526,48 @@ func TestAPIKeyScopeMigrationKeepsKeys(t *testing.T) {
 		t.Error("unknown scope accepted")
 	}
 }
+
+// 00014 only adds a table: monitors and what was alerted about their certificates stay, and the
+// domain option of an existing monitor is not set, which means off.
+func TestDomainsMigrationKeepsMonitors(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 13); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, cert_expires_at, created_at, updated_at)
+			VALUES ('web', 'http', 60, 10, 0, 0, 0, 'up', '[]', '{"certExpiryAlert":true,"url":"https://example.com"}', 5, 1, 1)`,
+		`INSERT INTO cert_alerts_sent VALUES (1, 21, 'fp')`,
+		`INSERT INTO notifications (name, type, is_default, config, created_at) VALUES ('n', 'ntfy', 0, '{}', 1)`,
+		`INSERT INTO monitor_notifications VALUES (1, 1)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	const all = `SELECT json_array((SELECT json_array(id, name, status, config, cert_expires_at) FROM monitors), (SELECT json_array(monitor_id, days, fingerprint) FROM cert_alerts_sent), (SELECT count(*) FROM monitor_notifications), (SELECT count(*) FROM notifications))`
+	var before, after string
+	if err := db.QueryRowContext(ctx, all).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.R.QueryRowContext(ctx, all).Scan(&after); err != nil || after != before {
+		t.Errorf("after the migration = %s (%v), want %s", after, err, before)
+	}
+	if rows, err := st.ListDomains(ctx); err != nil || len(rows) != 0 {
+		t.Errorf("domains = %+v (%v), want none", rows, err)
+	}
+}

@@ -44,6 +44,19 @@ void test('a disk monitor keeps its config through the form', () => {
 	assert.equal(toInput({ ...emptyForm(), type: 'disk', path: ' /data ' }).disk?.path, '/data');
 });
 
+void test('the domain option is on for a new monitor and keeps its value for an existing one', () => {
+	const input = toInput({ ...emptyForm(), name: 'site' });
+	assert.equal(input.http?.domainExpiryAlert, true);
+	for (const domainExpiryAlert of [true, false, undefined]) {
+		const monitor = {
+			...input,
+			http: { ...input.http, domainExpiryAlert },
+			status: 'up'
+		} as unknown as Parameters<typeof fromMonitor>[0];
+		assert.equal(toInput(fromMonitor(monitor)).http?.domainExpiryAlert, domainExpiryAlert ?? false);
+	}
+});
+
 void test('pathProblem says why a path is refused', () => {
 	for (const ok of ['/', ' /data ', '/mnt/my disk', '/' + '😀'.repeat(4095)])
 		assert.equal(pathProblem(ok), null);

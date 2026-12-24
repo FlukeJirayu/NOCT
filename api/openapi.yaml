@@ -1191,6 +1191,13 @@ components:
           type: boolean
           default: true
           description: Alert when the TLS cert has 21 / 14 / 7 days left
+        domainExpiryAlert:
+          type: boolean
+          description: |
+            Alert when the registration of the domain name in `url` has 30 / 14 / 7 / 1 days left,
+            and when it has expired. While it is on, Noct asks the domain's registry for the date
+            once a day. It does nothing for an IP address or a local name.
+            If omitted: on for a new monitor, unchanged in an update. Always present in a response.
 
     TcpConfig:
       type: object
@@ -1450,6 +1457,7 @@ components:
             - tags
             - notificationIds
             - alerts
+            - domain
           properties:
             id: { type: integer, format: int64 }
             status: { $ref: "#/components/schemas/MonitorStatus" }
@@ -1470,6 +1478,35 @@ components:
               type: array
               items: { type: integer, format: int64 }
             alerts: { $ref: "#/components/schemas/AlertDelivery" }
+            domain:
+              readOnly: true
+              oneOf:
+                - $ref: "#/components/schemas/DomainStatus"
+                - type: "null"
+
+    DomainStatus:
+      type: object
+      description: |
+        The registration of the domain name that an http monitor with `domainExpiryAlert` uses.
+        Monitors on the same domain share it. The field that holds it is null for any other
+        monitor, and for an address without a registered domain name.
+      required: [name, state, expiresAt, daysLeft, registrar, checkedAt, error]
+      properties:
+        name: { type: string, examples: [example.com] }
+        state:
+          type: string
+          enum: [unchecked, ok, no_rdap, not_found, error]
+          description: |
+            `unchecked`: not looked up yet. `no_rdap`: the registry does not publish expiry dates.
+            `not_found`: the registry does not know the domain. `error`: the last lookup failed;
+            the date, if any, is from an earlier one.
+        expiresAt: { type: [string, "null"], format: date-time }
+        daysLeft:
+          type: [integer, "null"]
+          description: Whole days until `expiresAt`, negative once it has passed
+        registrar: { type: [string, "null"] }
+        checkedAt: { type: [string, "null"], format: date-time }
+        error: { type: [string, "null"], description: Why the last lookup failed }
 
     AlertDelivery:
       type: string
@@ -1482,7 +1519,7 @@ components:
     MonitorSummary:
       type: object
       description: Lightweight row for the dashboard list
-      required: [id, name, type, status, tags, target, uptime24h, lastResponseMs, lastCheckedAt, recent, alerts]
+      required: [id, name, type, status, tags, target, uptime24h, lastResponseMs, lastCheckedAt, recent, alerts, domain]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -1512,6 +1549,10 @@ components:
               status: { $ref: "#/components/schemas/MonitorStatus" }
               time: { type: string, format: date-time }
         alerts: { $ref: "#/components/schemas/AlertDelivery" }
+        domain:
+          oneOf:
+            - $ref: "#/components/schemas/DomainStatus"
+            - type: "null"
 
     MonitorStats:
       type: object

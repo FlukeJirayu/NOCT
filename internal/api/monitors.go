@@ -141,6 +141,9 @@ func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObje
 	if err != nil {
 		return nil, err
 	}
+	if h := req.Body.Http; h != nil && h.DomainExpiryAlert == nil {
+		h.DomainExpiryAlert = new(true)
+	}
 	f, errs := validateMonitor(*req.Body, notifs, s.Docker != nil)
 	if errs != nil {
 		return CreateMonitor422ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse(validation(errs))}, nil
@@ -212,6 +215,12 @@ func (s *Server) updateMonitor(ctx context.Context, req UpdateMonitorRequestObje
 	notifs, err := r.ListNotificationRefs(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// A script from before the option existed must not turn it on, nor off.
+	if h := req.Body.Http; h != nil && h.DomainExpiryAlert == nil {
+		if cfg, err := check.Decode(old.Type, old.Config); err == nil && cfg.HTTP != nil {
+			h.DomainExpiryAlert = &cfg.HTTP.DomainExpiryAlert
+		}
 	}
 	f, errs := validateMonitor(*req.Body, notifs, s.Docker != nil)
 	if string(req.Body.Type) != old.Type {
@@ -402,6 +411,20 @@ func (s *Server) toMonitor(ctx context.Context, row store.Monitor) (Monitor, err
 			return Monitor{}, err
 		}
 	}
+	if m.Http != nil {
+		if m.Http.DomainExpiryAlert == nil {
+			m.Http.DomainExpiryAlert = new(false)
+		}
+		cfg, err := check.Decode(row.Type, row.Config)
+		if err != nil {
+			return Monitor{}, err
+		}
+		status, err := domainStatuses(ctx, store.New(s.Store.R))
+		if err != nil {
+			return Monitor{}, err
+		}
+		m.Domain = status(cfg)
+	}
 	return m, nil
 }
 
@@ -466,6 +489,11 @@ func (s *Server) summaries(ctx context.Context, rows []store.Monitor) ([]Monitor
 		return nil, err
 	}
 
+	domains, err := domainStatuses(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+
 	items := make([]MonitorSummary, 0, len(rows))
 	for _, row := range rows {
 		// shortcut: one query per monitor; fine for ~100 monitors, batch it if lists grow.
@@ -482,6 +510,7 @@ func (s *Server) summaries(ctx context.Context, rows []store.Monitor) ([]Monitor
 			return nil, err
 		}
 		item.Target = cfg.Target()
+		item.Domain = domains(cfg)
 		if u, ok := uptime[row.ID]; ok {
 			item.Uptime24h = &u
 		}
@@ -570,6 +599,11 @@ func typeConfig(in MonitorInput, add func(field, msg string)) string {
 		}
 		if h.Headers == nil {
 			h.Headers = &map[string]string{}
+		}
+		// Off is stored as no key, like in a monitor from before the option existed: saving that
+		// one unchanged must not count as new check settings.
+		if !val(h.DomainExpiryAlert) {
+			h.DomainExpiryAlert = nil
 		}
 		cfg = h
 	case Tcp:

@@ -26,6 +26,18 @@ type DockerSeen struct {
 	SeenAt int64
 }
 
+type Domain struct {
+	Name        string
+	State       string
+	Error       *string
+	ExpiresAt   *int64
+	Registrar   *string
+	CheckedAt   int64
+	NextCheckAt int64
+	Failures    int64
+	AlertedDays *int64
+}
+
 type Heartbeats10m struct {
 	MonitorID   int64
 	Bucket      int64
