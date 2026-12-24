@@ -136,10 +136,11 @@ func TestLookup(t *testing.T) {
 		t.Errorf("User-Agent = %q", ua)
 	}
 	n := f.lookups.Load()
-	for _, name := range []string{"example.zz", "example.org"} { // not in the list; only a plain http server
-		if r := c.Lookup(t.Context(), name); r.State != NoRDAP || r.Error != "" {
-			t.Errorf("%s: %+v, want no_rdap", name, r)
-		}
+	if r := c.Lookup(t.Context(), "example.zz"); r != (Result{State: NoRDAP}) { // not in the list
+		t.Errorf("not in the list: %+v, want no_rdap", r)
+	}
+	if r := c.Lookup(t.Context(), "example.org"); r != (Result{State: Failed, Error: errRefused.Error(), Refused: "http://registry.example/"}) {
+		t.Errorf("only a plain http server: %+v, want an error", r)
 	}
 	if f.lookups.Load() != n || f.lists.Load() != 1 {
 		t.Errorf("%d more lookups and %d lists, want 0 and 1", f.lookups.Load()-n, f.lists.Load())
@@ -178,6 +179,9 @@ func TestLookupFailures(t *testing.T) {
 		f := newFake(t, tc.h)
 		c := newTestClient(t, f, t.TempDir())
 		c.timeout = 200 * time.Millisecond
+		if tc.want.Error == errRefused.Error() {
+			tc.want.Refused = f.URL + "/rdap/"
+		}
 		if got := c.Lookup(t.Context(), "example.com"); got != tc.want {
 			t.Errorf("%s: %+v, want %+v", name, got, tc.want)
 		}
@@ -294,7 +298,7 @@ func TestBootstrapUnavailable(t *testing.T) {
 
 func TestBootstrapURL(t *testing.T) {
 	for u, ok := range map[string]bool{
-		DefaultBootstrapURL: true, "https://93.184.215.14/": true, "https://127.0.0.1/": false, "https://10.0.0.1/": false, "https://localhost/": false, "https://mirror.lan/": false, "https://127.1/": false,
+		DefaultBootstrapURL: true, "https://93.184.215.14/": true, "https://127.0.0.1/": false, "https://10.0.0.1/": false, "https://localhost/": false, "https://127.1/": false,
 		"http://127.0.0.1:1/dns.json": true, "http://[::1]:1/": true,
 		"http://data.example/dns.json": false, "http://localhost/": false, "https://": false, "https://a:b@data.example/": false, "file:///etc/passwd": false, "": false,
 	} {
@@ -304,8 +308,38 @@ func TestBootstrapURL(t *testing.T) {
 	}
 	// With the real list, plain http is refused even to this machine.
 	c, _ := NewClient(DefaultBootstrapURL, t.TempDir(), "")
-	if list := c.parseList([]byte(`{"services":[[["com"],["http://127.0.0.1/"]],[["net"],["https://127.0.0.1/","https://[::ffff:10.0.0.1]/","https://169.254.169.254/","https://rdap.example.com/"]],[["org"],["https://192.168.1.1/"]]]}`)); len(list) != 1 || list["net"] != "https://rdap.example.com/" {
+	if list := c.parseList([]byte(`{"services":[[["com"],["http://127.0.0.1/"]],[["net"],["https://127.0.0.1/","https://[::ffff:10.0.0.1]/","https://169.254.169.254/","https://rdap.example.com/"]],[["org"],["https://192.168.1.1/"]]]}`)); len(list) != 3 || list["net"] != "https://rdap.example.com/" {
 		t.Errorf("list = %v", list)
+	}
+}
+
+// Which hosts may be asked at all. What a name points to is checked when dialing.
+func TestAllowedHosts(t *testing.T) {
+	for host, want := range map[string]bool{
+		"rdap.example.com": true, "RDAP.Example.COM": true, "rdap.example.com.": true, "my_rdap.example.com": true,
+		"rdap.nic.newtld": true, "nic.newbrand": true, "RDAP.NIC.NEWTLD.": true, // not in the public suffix list
+		"rdap.nic.ไทย": true, "rdap.nic.xn--o3cw4h": true, "rdap.nic.XN--O3CW4H.": true, "rdap。nic。ไทย": true, "rdap.nic.xn--newtld": true,
+		"localhost": false, "localhost.": false, "LOCALHOST": false, "ไทย": false, ".": false, ".com": false, "a..": false, "": false,
+		"nas.local": false, "registry.lan": false, "Registry.LAN.": false, "metadata.google.internal": false, "rdap.corp": false,
+		"home.arpa": false, "home.arpa.": false, "nas.home.arpa": false, "a.localhost": false, "a.test": false, "a.invalid": false,
+		"registry.example": false, "a.onion": false, "registry。lan": false,
+		"rdap.mylan": true, "lan.newtld": true, "myhome.arpa": true, "rdap.example.net": true, // only whole labels count
+		"127.1": false, "2130706433": false, "0x7f.1": false, "1.0x7f": false, "0177.0.0.1": false, "127.0.0.1.": false, "127。0。0。1": false, "１２７.0.0.1": false,
+		"127.0.0.1": false, "10.0.0.1": false, "169.254.169.254": false, "100.64.0.1": false, "93.184.215.14": true,
+		"[::1]": false, "[::ffff:127.0.0.1]": false, "[fd12::1]": false, "[fe80::1%25en0]": false, "[2606:2800:21f::1]": true,
+	} {
+		u, err := url.Parse("https://" + host + "/")
+		if err != nil {
+			t.Errorf("%q: %v", host, err)
+			continue
+		}
+		if got := allowed(u, false); got != want {
+			t.Errorf("allowed(%q) = %v", host, got)
+		}
+		u.Scheme = "http"
+		if allowed(u, false) {
+			t.Errorf("http to %q is allowed", host)
+		}
 	}
 }
 
@@ -324,8 +358,8 @@ func TestPublic(t *testing.T) {
 }
 
 // production makes a client as it runs for users, except that it trusts the certificate of a TLS
-// server on this machine, which stands for a service in the local network, and that the name
-// example.com resolves to that server.
+// server on this machine, which stands for a service in the local network, and that every name
+// resolves to that server.
 func production(t *testing.T, proxy func(*http.Request) (*url.URL, error)) (c *Client, tr *transport, local *httptest.Server, hits *atomic.Int32) {
 	t.Helper()
 	hits = &atomic.Int32{}
@@ -355,7 +389,7 @@ func production(t *testing.T, proxy func(*http.Request) (*url.URL, error)) (c *C
 func resolve(h *http.Transport, to *httptest.Server) {
 	dial := h.DialContext
 	h.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if addr == "example.com:443" {
+		if host, _, _ := net.SplitHostPort(addr); net.ParseIP(host) == nil {
 			addr = to.Listener.Addr().String()
 		}
 		return dial(ctx, network, addr)
@@ -382,11 +416,14 @@ func TestLocalNetworkUnreachable(t *testing.T) {
 	c, tr, local, hits := production(t, noProxy)
 	refused := func(what string) {
 		t.Helper()
-		if r := c.Lookup(t.Context(), "example.com"); r != (Result{State: Failed, Error: errRefused.Error()}) || hits.Load() != 0 {
+		if r := c.Lookup(t.Context(), "example.com"); r != (Result{State: Failed, Error: errRefused.Error(), Refused: c.servers["com"]}) || hits.Load() != 0 {
 			t.Errorf("%s: %+v, %d requests arrived", what, r, hits.Load())
 		}
 	}
-	for _, target := range []string{local.URL, "https://example.com"} {
+	// The certificate counts for every name, so that only the address can stop a request.
+	tr.direct.TLSClientConfig.ServerName = "example.com"
+	names := []string{"https://example.com", "https://rdap.nic.newtld/", "https://nic.newbrand", "https://RDAP.nic.ไทย/", "https://rdap.nic.xn--o3cw4h./", "https://registry.newtld"}
+	for _, target := range append([]string{local.URL}, names...) {
 		c.servers = map[string]string{"com": target}
 		refused("direct to " + target)
 		c.servers = map[string]string{"com": "https://rdap.example.net/"}
@@ -398,9 +435,34 @@ func TestLocalNetworkUnreachable(t *testing.T) {
 	// Without the check at dialing, the same request arrives: the test is not refused by accident.
 	tr.direct.DialContext = (&net.Dialer{}).DialContext
 	resolve(tr.direct, local)
-	c.servers = map[string]string{"com": "https://example.com"}
-	if r := c.Lookup(t.Context(), "example.com"); r.State != OK || hits.Load() != 1 {
-		t.Errorf("without the check: %+v, %d requests", r, hits.Load())
+	for i, name := range names {
+		c.servers = map[string]string{"com": name}
+		if r := c.Lookup(t.Context(), "example.com"); r.State != OK || hits.Load() != int32(i+1) {
+			t.Errorf("without the check, %s: %+v, %d requests", name, r, hits.Load())
+		}
+	}
+}
+
+// The same with a name that the system's own resolver turns into 127.0.0.1.
+func TestResolvedToLoopback(t *testing.T) {
+	_, _, local, hits := production(t, noProxy)
+	tr := newTransport(noProxy)
+	tr.direct.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	_, port, _ := net.SplitHostPort(local.Listener.Addr().String())
+	get := func() error {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://localhost:"+port, nil)
+		resp, err := tr.RoundTrip(req)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+	if err := get(); !errors.Is(err, errRefused) || hits.Load() != 0 {
+		t.Errorf("err = %v, %d requests arrived", err, hits.Load())
+	}
+	tr.direct.DialContext = (&net.Dialer{}).DialContext
+	if err := get(); err != nil || hits.Load() != 1 {
+		t.Errorf("without the check: %v, %d requests", err, hits.Load())
 	}
 }
 
@@ -419,7 +481,7 @@ func TestProxy(t *testing.T) {
 		t.Errorf("%+v, proxy got %v", r, asked)
 	}
 	c.servers = map[string]string{"com": "https://rdap.example.net/"}
-	for _, to := range []string{local.URL, "https://localhost/", "https://10.0.0.1/"} {
+	for _, to := range []string{local.URL, "https://localhost/", "https://10.0.0.1/", "https://registry.lan/"} {
 		c.transport = redirecting{tr, to}
 		if r := c.Lookup(t.Context(), "example.com"); r.Error != errRefused.Error() || len(asked) != 1 {
 			t.Errorf("redirect to %s: %+v, proxy got %v", to, r, asked)

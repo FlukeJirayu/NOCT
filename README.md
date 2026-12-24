@@ -983,10 +983,12 @@ public domain name, Noct connects over `https` to:
 After an error, Noct tries again after 1 hour, then 6 hours, then daily, or later if the server
 asks for that.
 
-Noct refuses to connect to a private, loopback or other non-public address for a lookup, also
-when a public name points to one. With a proxy in `HTTPS_PROXY`, lookups go through the proxy,
-which resolves the names itself: Noct then refuses only a private address written in the URL, so
-limit what the proxy can reach.
+Noct asks a registry only over `https`, and refuses to connect to a private, loopback or other
+non-public address for a lookup, also when a public name points to one. The monitor's page then
+shows the error, and the log has it once a day for each registry server. With a proxy in
+`HTTPS_PROXY`, lookups go through the proxy, which resolves the names itself: Noct then refuses
+only a private address, a name without a dot and a local name such as `nas.lan` or
+`db.internal` written in the URL, so limit what the proxy can reach.
 
 **To turn it off**, clear the option in each `http` monitor. Noct then makes none of these
 connections. A paused monitor makes none either.
