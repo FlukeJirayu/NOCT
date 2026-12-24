@@ -1,3 +1,11 @@
+<script lang="ts" module>
+	import type { PageProps } from './$types';
+
+	// Docker's last answer, kept while the user is on another page: the overview is then as
+	// tall as before when they come back, so the browser can return to the same place.
+	let lastDocker: Awaited<PageProps['data']['containers']> | undefined;
+</script>
+
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
 	import { untrack } from 'svelte';
@@ -18,12 +26,14 @@
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import MetricCard from '#lib/components/metric-card.svelte';
+	import ProjectCards from '#lib/components/project-cards.svelte';
 	import RamBar from '#lib/components/ram-bar.svelte';
 	import Sparkline from '#lib/components/sparkline.svelte';
 	import StatTile from '#lib/components/stat-tile.svelte';
 	import StatusGrid from '#lib/components/status-grid.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { containerKind } from '#lib/containers.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
@@ -40,12 +50,31 @@
 		verdict
 	} from '#lib/trend.js';
 	import { locale, t } from '#lib/strings.js';
-	import type { PageProps } from './$types';
 
 	type Change = components['schemas']['RecentChange'];
 	type Overview = components['schemas']['Overview'];
 
 	let { data }: PageProps = $props();
+	let answer = $state.raw(lastDocker);
+	let dockerStale = $state(false); // the last refresh failed, so an older list is shown
+	$effect(() => {
+		let current = true;
+		void data.containers.then((d) => {
+			if (!current) return;
+			dockerStale = !d.items && !d.off && !!answer?.items;
+			if (!dockerStale) answer = lastDocker = d;
+		});
+		return () => (current = false);
+	});
+	// Undefined until the first answer, unless the RAM reading already says there is no Docker.
+	const docker = $derived(
+		answer ?? (data.memory?.docker === 'off' ? { items: null, off: true } : undefined)
+	);
+	async function retryDocker() {
+		await invalidate('app:memory');
+		await data.containers;
+	}
+	const dockerContainers = $derived(docker?.items ?? null);
 	const L = t.overview;
 	const MINUTE = 60_000;
 	const HOUR = 60 * MINUTE;
@@ -240,7 +269,7 @@
 	);
 	// A stopped container is grey, not red: a job that finished is not an outage. Red comes
 	// from a monitor that watches the container.
-	function containerCell(c: NonNullable<typeof data.containers>[number]) {
+	function containerCell(c: NonNullable<typeof dockerContainers>[number]) {
 		const kind = containerKind(c);
 		// Running but near its memory limit or growing: the same warning the list above gives.
 		const warn = kind === 'up' && heavy.some((h) => h.name === c.name);
@@ -250,9 +279,9 @@
 		};
 	}
 	const containerCells = $derived(
-		data.containers &&
+		dockerContainers &&
 			sorted(
-				data.containers.map((c) => ({
+				dockerContainers.map((c) => ({
 					key: c.name,
 					href: resolve('/containers/[name]', { name: c.name }),
 					...containerCell(c)
@@ -614,7 +643,7 @@
 				<h2 id="health" class="font-semibold">
 					{L.health.title}
 					<span class="text-[0.8125rem] font-normal text-muted-foreground">
-						{L.health.count(monitors.items.length, data.containers?.length ?? null)}
+						{L.health.count(monitors.items.length, dockerContainers?.length ?? null)}
 					</span>
 				</h2>
 				<div>
@@ -625,17 +654,21 @@
 					</h3>
 					<StatusGrid cells={monitorCells} />
 				</div>
-				{#if containerCells?.length}
+				{#if containerCells?.length || (!docker && containers.length)}
 					<div>
 						<h3
 							class="mb-1.5 text-xs leading-5 text-subtle-foreground in-[:lang(en)]:font-mono in-[:lang(en)]:tracking-wider in-[:lang(en)]:uppercase"
 						>
 							{L.health.containers}
 						</h3>
-						<StatusGrid cells={containerCells} />
+						{#if containerCells}
+							<StatusGrid cells={containerCells} />
+						{:else}
+							<div class="flex flex-wrap gap-1.5">
+								{#each containers as c (c.name)}<Skeleton class="size-11 sm:size-7" />{/each}
+							</div>
+						{/if}
 					</div>
-				{:else if !data.containers}
-					<p class="text-[0.8125rem] text-muted-foreground">{L.health.noDocker}</p>
 				{/if}
 				<ul class="flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] text-muted-foreground">
 					{#each legend as l (l.word)}
@@ -656,15 +689,24 @@
 						<dd class="font-semibold tabular-nums">{c.n}</dd>
 					</div>
 				{/each}
-				{#if data.containers}
+				{#if dockerContainers || !docker}
 					<div class="flex justify-between gap-2">
 						<dt class="text-muted-foreground">{L.health.containers}</dt>
-						<dd class="font-semibold tabular-nums">{data.containers.length}</dd>
+						<dd class="font-semibold tabular-nums">{dockerContainers?.length ?? '–'}</dd>
 					</div>
 				{/if}
 			</dl>
 		</section>
 	{/if}
+
+	<ProjectCards
+		list={docker}
+		stale={dockerStale}
+		memory={containers}
+		{heavy}
+		totalBytes={host?.totalBytes}
+		onretry={retryDocker}
+	/>
 
 	{#snippet line(
 		values: (number | null)[],
