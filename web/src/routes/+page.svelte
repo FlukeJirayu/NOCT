@@ -155,10 +155,13 @@
 	<PageHeader title={L.title}>
 		{#snippet meta()}
 			{#if monitors.loaded}
-				<p role="status" class="flex items-center gap-1.5">
-					{#if monitors.connected}
-						<span class="size-2 rounded-full bg-status-up" aria-hidden="true"></span>{L.live}
-					{:else}{t.home.reconnecting}{/if}
+				<!-- Only the connection state is announced: the time changes with every check. -->
+				<p class="flex items-center gap-1.5">
+					<span role="status" class="flex items-center gap-1.5">
+						{#if monitors.connected}
+							<span class="size-2 rounded-full bg-status-up" aria-hidden="true"></span>{L.live}
+						{:else}{t.home.reconnecting}{/if}
+					</span>
 					{#if lastChecked}<span>· {L.lastChecked(seconds.format(lastChecked))}</span>{/if}
 				</p>
 			{/if}
