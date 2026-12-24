@@ -3,8 +3,10 @@ package check
 import (
 	"compress/gzip"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +25,7 @@ func TestMetric(t *testing.T) {
 
 	const three = "m{gpu=\"0\"} 1\nm{gpu=\"1\"} 2\nm{gpu=\"2\"} 6\n"
 	const badLine1 = "not Prometheus text format (line 1)"
+	huge := formatValue(1e308)
 	type labels = map[string]string
 	for _, tc := range []struct {
 		name string
@@ -60,6 +63,12 @@ func TestMetric(t *testing.T) {
 		{"avg", three, MetricConfig{Aggregate: Avg}, true, "m = 3 (limit > 100), avg of 3 series"},
 		{"NaN skipped", three + "m NaN\n", MetricConfig{Aggregate: Avg}, true, "m = 3 (limit > 100), avg of 3 series"},
 		{"only NaN", "m{a=\"1\"} NaN\nm NaN\n", MetricConfig{}, false, "m has no value (NaN)"},
+		{"sum passes the largest number on the way", "m 1e308\nm 1e308\nm -1e308\n", MetricConfig{Aggregate: Sum, Op: LT}, true, "m = " + huge + " (limit < 100), sum of 3 series"},
+		{"avg of a sum that is too large", "m 1e308\nm 1e308\n", MetricConfig{Aggregate: Avg, Op: LT}, true, "m = " + huge + " (limit < 100), avg of 2 series"},
+		{"avg with an infinity", "m +Inf\nm 5\n", MetricConfig{Aggregate: Avg}, false, "m = +Inf (limit > 100), avg of 2 series"},
+		{"fractions", "m 0.1\nm 0.2\n", MetricConfig{Aggregate: Sum}, true, "m = 0.30000000000000004 (limit > 100), sum of 2 series"},
+		{"negative max", "m -3\nm -2\n", MetricConfig{}, true, "m = -2 (limit > 100), max of 2 series"},
+		{"positive min", "m 3\nm 2\n", MetricConfig{Aggregate: Min}, true, "m = 2 (limit > 100), min of 2 series"},
 		{"infinities cancel out", "m{a=\"1\"} +Inf\nm -Inf\n", MetricConfig{Aggregate: Sum}, false, "m has no value (NaN)"},
 		// Threshold
 		{"gt above", "m 85.6", MetricConfig{Threshold: 85.5}, false, "m = 85.6 (limit > 85.5)"},
@@ -103,6 +112,43 @@ func TestMetric(t *testing.T) {
 			t.Errorf("%s = %v %q (ms %v), want %v %q", tc.name, got.OK, got.Message, got.ResponseMs, tc.ok, tc.msg)
 		}
 	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+type readFunc func([]byte) (int, error)
+
+func (f readFunc) Read(b []byte) (int, error) { return f(b) }
+
+// The largest page has 2 million series. A check must not hold them all: many can run at once.
+func TestMetricMemory(t *testing.T) {
+	heap := func() uint64 {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	page := strings.Repeat("m 1\n", maxMetrics/4)
+	var before, after uint64
+	h := NewHTTP()
+	h.direct.RegisterProtocol("test", roundTripFunc(func(*http.Request) (*http.Response, error) {
+		before = heap()
+		end := readFunc(func([]byte) (int, error) { // the check has read every series but not judged them
+			after = heap()
+			return 0, io.EOF
+		})
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(io.MultiReader(strings.NewReader(page), end))}, nil
+	}))
+	got := h.Metric(context.Background(), MetricConfig{URL: "test://x", Metric: "m", Aggregate: Max, Op: GT, Threshold: 100}, time.Minute)
+	if want := "m = 1 (limit > 100), max of 2097152 series"; got.Message != want {
+		t.Errorf("message = %q, want %q", got.Message, want)
+	}
+	if grown := int64(after) - int64(before); grown > 2<<20 { //nolint:gosec // heap sizes fit
+		t.Errorf("a check holds %d KiB after reading the page", grown>>10)
+	}
+	runtime.KeepAlive(page)
 }
 
 func TestMetricResponseFailures(t *testing.T) {

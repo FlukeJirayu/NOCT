@@ -63,27 +63,46 @@ func (c MetricConfig) series() string {
 	return c.Metric + "{" + strings.Join(pairs, ",") + "}"
 }
 
-// judge turns the values of the matching series into a result.
-func (c MetricConfig) judge(values []float64) (ok bool, msg string) {
-	if len(values) == 0 {
+// sumScale keeps a sum from overflowing: a page has fewer series than this. Being a power of
+// two, it does not change the digits.
+const sumScale = 1 << 30
+
+// readings sums up the matching series, so a check does not hold them all.
+type readings struct {
+	matched       int
+	values        int     // matched and not NaN; the fields below cover only these
+	min, max, sum float64 // sum is divided by sumScale
+}
+
+func (r *readings) add(v float64) {
+	r.matched++
+	if math.IsNaN(v) {
+		return
+	}
+	if r.values == 0 {
+		r.min, r.max = v, v
+	}
+	r.values++
+	r.min, r.max = min(r.min, v), max(r.max, v)
+	r.sum += v / sumScale
+}
+
+// judge turns the readings into a result.
+func (c MetricConfig) judge(r readings) (ok bool, msg string) {
+	if r.matched == 0 {
 		return false, "no series matches " + c.series()
 	}
-	values = slices.DeleteFunc(values, math.IsNaN)
 	v := math.NaN()
-	if len(values) > 0 {
+	if r.values > 0 {
 		switch c.Aggregate {
 		case Min:
-			v = slices.Min(values)
-		case Sum, Avg:
-			v = 0
-			for _, x := range values {
-				v += x
-			}
-			if c.Aggregate == Avg {
-				v /= float64(len(values))
-			}
+			v = r.min
+		case Sum:
+			v = r.sum * sumScale
+		case Avg:
+			v = r.sum / float64(r.values) * sumScale
 		default:
-			v = slices.Max(values)
+			v = r.max
 		}
 	}
 	if math.IsNaN(v) { // compares false with everything, so it would look up
@@ -94,8 +113,8 @@ func (c MetricConfig) judge(values []float64) (ok bool, msg string) {
 		sign, down = "<", v < c.Threshold
 	}
 	msg = fmt.Sprintf("%s = %s (limit %s %s)", c.Metric, formatValue(v), sign, formatValue(c.Threshold))
-	if len(values) > 1 {
-		msg += fmt.Sprintf(", %s of %d series", c.Aggregate, len(values))
+	if r.values > 1 {
+		msg += fmt.Sprintf(", %s of %d series", c.Aggregate, r.values)
 	}
 	return !down, msg
 }
@@ -124,16 +143,14 @@ func (h *HTTP) Metric(ctx context.Context, cfg MetricConfig, timeout time.Durati
 
 	body := &io.LimitedReader{R: res.Body, N: maxMetrics + 1}
 	lines := bufio.NewScanner(body)
-	// shortcut: one float per matching series, about 16 MB for the worst 8 MiB page; fold them
-	// while reading if that ever matters.
-	var values []float64
+	var found readings
 	line, valid := 0, true
 	for valid && lines.Scan() {
 		line++
 		var v float64
 		var match bool
 		if v, match, valid = cfg.parseLine(lines.Text()); match {
-			values = append(values, v)
+			found.add(v)
 		}
 	}
 	// A cut-off body can end in half a line, so rule that out before judging what was read.
@@ -151,7 +168,7 @@ func (h *HTTP) Metric(ctx context.Context, cfg MetricConfig, timeout time.Durati
 		r.Message = fmt.Sprintf("not Prometheus text format (line %d)", line)
 		return r
 	}
-	r.OK, r.Message = cfg.judge(values)
+	r.OK, r.Message = cfg.judge(found)
 	return r
 }
 
