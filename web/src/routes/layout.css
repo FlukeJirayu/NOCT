@@ -165,7 +165,7 @@
 @utility panel-down {
 	@apply rounded-xl border;
 	border-color: color-mix(in srgb, var(--status-down) 45%, var(--card));
-	background: color-mix(in srgb, var(--status-down) 10%, var(--card));
+	background: color-mix(in srgb, var(--status-down) 6%, var(--card));
 }
 @utility row-down {
 	background: color-mix(in srgb, var(--status-down) 6%, var(--card));
