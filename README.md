@@ -11,8 +11,8 @@ Noct is a self-hosted uptime monitor. It is a single Go binary with the web UI e
 and it stores all its state in one SQLite file. It checks HTTP(S), TCP, ICMP ping, DNS,
 push heartbeats from cron jobs, Docker containers, the memory use of the host and its
 containers, disk space, and metrics from Prometheus exporters, such as a GPU's temperature.
-It shows the results on a live dashboard and sends alerts to Discord, Telegram, email or a
-signed webhook.
+It shows the results on a live dashboard and sends alerts to Discord, Telegram, ntfy, email
+or a signed webhook.
 
 > **Language:** the web UI is in Thai and English. It follows the browser's language until
 > you pick one with the TH/EN button. **Alert messages are in Thai in this version**, and no
@@ -103,8 +103,8 @@ On a server that the internet can reach, do not stay on plain `http`: see
 
 ### 3. Get a first alert
 
-1. Open **Notifications** and select **Add channel**. Choose Discord, Telegram, Email or
-   Webhook, and fill in its fields. Leave **Attach to new monitors automatically** ticked,
+1. Open **Notifications** and select **Add channel**. Choose Discord, Telegram, ntfy,
+   Email or Webhook, and fill in its fields ([ntfy](#ntfy) is explained below). Leave **Attach to new monitors automatically** ticked,
    then select **Save**.
 2. Select **Send test** next to the channel. The page shows `Test message sent`, and the
    message arrives. It is in Thai and starts with `[🔔 ทดสอบ]`, which means "test". A webhook
@@ -122,7 +122,32 @@ When `PUBLIC_URL` is set, each alert ends with a link to the monitor's page, for
 `https://status.example.com/monitors/42`. A webhook gets it in the JSON field `url`. The test
 message links to the **Notifications** page instead, so you can check that the address is
 right. If you are not logged in, the link opens the login page first. Without `PUBLIC_URL`,
-Noct does not know its own address, so alerts have no link and the JSON has no `url`.
+Noct does not know its own address, so alerts have no link and the JSON has no `url`. In ntfy,
+the link is not in the text: it opens when you tap the notification.
+
+### ntfy
+
+[ntfy](https://github.com/binwiederhier/ntfy) sends push notifications to phones and browsers.
+You can run your own server or use a hosted one.
+
+1. In the ntfy app, subscribe to a topic on your server, for example `noct-Zk3vR8qTx1`.
+2. In Noct, add a channel of type **ntfy** and enter:
+   - **Server URL**: `https://ntfy.example.com`, without the topic. A server on your LAN works.
+   - **Topic**: the same topic, up to 64 letters, digits, `_` and `-`.
+   - **Authentication**: an access token, or a username and password, if your server needs one.
+     Over an `http` URL these are sent unencrypted.
+   - **Priority when down**: 1 to 5, 4 by default. All other messages use 3.
+3. Select **Save**, then **Send test**.
+
+**On a public server the topic name works like a password.** Anyone who knows it can read your
+alerts, which include the URL of the monitor, and send fake ones. Choose a topic that is hard to
+guess, and keep passwords and tokens out of monitor URLs. Noct never shows
+the topic again after you save it. If you change the server URL, enter the topic and the token or password again.
+
+If sending fails, Noct shows the HTTP status, for example
+`authentication failed (401 Unauthorized)`, or why it could not connect, but never the server's
+reply. Redirects are not
+followed, so enter the `https` URL if your server redirects to it.
 
 ### Run a binary without Docker
 
@@ -847,7 +872,7 @@ from MiB to bytes), so check the metric name and the threshold after an upgrade.
   - everything in the URL of an `http` or `metric` monitor and of a webhook channel except the
     scheme, host and port
 - Everything else is shown, for example keywords, expected DNS values, metric labels, check
-  messages, the SMTP username and the Telegram chat ID. Do not give a read-only key to someone
+  messages, the SMTP or ntfy username and the Telegram chat ID. Do not give a read-only key to someone
   who must not see your monitor settings.
 - When a read-only key tries to change something, the log gets a `WARN` line with the ID of the
   key, at most one a minute for each key.
@@ -1035,7 +1060,8 @@ Send these alerts by a route that does not go through Noct.
   request must arrive in full within 30 s.
 - **Revocation.** Logout, password change and key revocation also close the SSE and log
   streams opened with that credential, not only future requests.
-- **Secrets on disk.** Notification secrets (bot tokens, SMTP passwords, webhook keys)
+- **Secrets on disk.** Notification secrets (bot tokens, SMTP passwords, webhook keys,
+  ntfy topics, tokens and passwords)
   are stored in plaintext in `monitor.db`, so protect that file, which is created with
   mode `0600`. The API never returns these after they are saved, and hides other secrets, such
   as push tokens, from a read-only API key.
@@ -1069,6 +1095,7 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
             │                     ▼                       │
             │               notify queue ──▶ Discord,     │
             │                                 Telegram,   │
+            │                                 ntfy,       │
             │                                 email,      │
             │                                 webhook     │
             └─────────────────────────────────────────────┘

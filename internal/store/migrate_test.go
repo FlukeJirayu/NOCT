@@ -326,6 +326,67 @@ func TestIncidentsMigrationBackfill(t *testing.T) {
 	}
 }
 
+// 00013 rebuilds notifications: channels, their links, queued alerts and the id counter must survive.
+func TestNtfyTypeMigrationKeepsData(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 12); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
+			VALUES ('m', 'http', 60, 10, 0, 0, 0, 'up', '[]', '{}', 1, 1)`,
+		`INSERT INTO notifications (name, type, is_default, config, created_at, last_error, last_error_at)
+			VALUES ('team', 'webhook', 1, '{"url":"http://127.0.0.1"}', 1001, 'timeout', 1002), ('gone', 'discord', 0, '{}', 1, NULL, NULL)`,
+		`DELETE FROM notifications WHERE id = 2`,
+		`INSERT INTO monitor_notifications VALUES (1, 1)`,
+		`INSERT INTO notify_jobs (notification_id, payload, attempts, next_attempt_at, created_at) VALUES (1, '{"event":"test"}', 2, 3, 4)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	_ = db.Close()
+
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	check := func(q, want string) {
+		t.Helper()
+		var got string
+		if err := st.W.QueryRowContext(ctx, q).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %s (%v), want %s", q, got, err, want)
+		}
+	}
+	check(`SELECT json_group_array(json_array(id, name, type, is_default, config, created_at, last_error, last_error_at)) FROM notifications`,
+		`[[1,"team","webhook",1,"{\"url\":\"http://127.0.0.1\"}",1001,"timeout",1002]]`)
+	check(`SELECT json_group_array(json_array(monitor_id, notification_id)) FROM monitor_notifications`, `[[1,1]]`)
+	check(`SELECT json_group_array(json_array(id, notification_id, payload, attempts, next_attempt_at, created_at)) FROM notify_jobs`, `[[1,1,"{\"event\":\"test\"}",2,3,4]]`)
+	check(`SELECT seq FROM sqlite_sequence WHERE name = 'notifications'`, "2") // a deleted id is not reused
+	check(`PRAGMA foreign_keys`, "1")
+	check(`SELECT count(*) FROM pragma_foreign_key_check`, "0")
+
+	insert := `INSERT INTO notifications (name, type, is_default, config, created_at) VALUES ('n', ?, 0, '{}', 1)`
+	if _, err := st.W.ExecContext(ctx, insert, "ntfy"); err != nil {
+		t.Errorf("ntfy rejected after the migration: %v", err)
+	}
+	if _, err := st.W.ExecContext(ctx, insert, "nope"); err == nil {
+		t.Error("unknown type accepted after the migration")
+	}
+	if _, err := st.W.ExecContext(ctx, "DELETE FROM notifications WHERE id = 1"); err != nil {
+		t.Fatal(err)
+	}
+	check(`SELECT (SELECT count(*) FROM monitor_notifications) || ' ' || (SELECT count(*) FROM notify_jobs)`, "0 0") // still cascades
+}
+
 var (
 	sqlNoise  = regexp.MustCompile(`--[^\n]*|[\s"]+`)
 	typeCheck = regexp.MustCompile(`CHECK\(typeIN\([^)]*\)\)`)

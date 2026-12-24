@@ -158,7 +158,7 @@ const th = {
 			monitor: 'เพิ่ม monitor',
 			monitorBody: 'เลือกเว็บ, API หรือ container ที่อยากให้ Noct เฝ้าดู',
 			channel: 'เพิ่มช่องทางแจ้งเตือน',
-			channelBody: 'เลือกว่าจะรับข้อความทางไหน เช่น Discord, Telegram หรือ Email',
+			channelBody: 'เลือกว่าจะรับข้อความทางไหน เช่น Discord, Telegram, ntfy หรือ Email',
 			attach: 'ผูกช่องทางกับ monitor',
 			attachBody: 'เปิด monitor กดแก้ไข แล้วเลือกช่องทางในหัวข้อ “ส่งแจ้งเตือนไปที่”'
 		},
@@ -528,7 +528,7 @@ const th = {
 		newTitle: 'เพิ่มช่องทางแจ้งเตือน',
 		editTitle: 'แก้ไขช่องทางแจ้งเตือน',
 		empty:
-			'ยังไม่มีช่องทางแจ้งเตือน เพิ่ม Discord, Telegram, Email หรือ Webhook เพื่อรับข้อความเมื่อ monitor ล่มหรือกลับมา',
+			'ยังไม่มีช่องทางแจ้งเตือน เพิ่ม Discord, Telegram, ntfy, Email หรือ Webhook เพื่อรับข้อความเมื่อ monitor ล่มหรือกลับมา',
 		name: 'ชื่อ',
 		namePlaceholder: (type: string) => `${type} ทีม`,
 		type: 'ช่องทาง',
@@ -540,6 +540,7 @@ const th = {
 		types: {
 			discord: 'Discord',
 			telegram: 'Telegram',
+			ntfy: 'ntfy',
 			email: 'Email',
 			webhook: 'Webhook',
 			line: 'LINE'
@@ -561,6 +562,20 @@ const th = {
 		urlHint: 'ระบบ POST JSON ไปที่ URL นี้ ส่งไปเครื่องใน LAN ได้ ถ้าส่งไม่สำเร็จจะเห็นแค่ HTTP status',
 		secret: 'Secret สำหรับลงชื่อ (ไม่บังคับ)',
 		secretHint: 'ถ้าใส่ จะมี header X-Signature: sha256=<HMAC-SHA256 ของ body>',
+		serverUrl: 'URL ของ server',
+		serverUrlHint:
+			'ที่อยู่ของ ntfy server ไม่ต้องใส่ topic ส่งไปเครื่องใน LAN ได้ ถ้าส่งไม่สำเร็จจะเห็นแค่ HTTP status เมื่อเปลี่ยน URL ต้องใส่ topic และ token หรือรหัสผ่านใหม่',
+		topic: 'Topic',
+		topicHint:
+			'ใช้ได้เฉพาะ A-Z a-z 0-9 _ และ - ยาวไม่เกิน 64 ตัว บน server สาธารณะ ชื่อ topic เหมือนรหัสผ่าน ใครรู้ก็อ่านข้อความได้ ให้ตั้งชื่อที่เดายาก',
+		auth: 'การยืนยันตัวตน',
+		authOptions: { none: 'ไม่ใช้', token: 'Access token', basic: 'ชื่อผู้ใช้และรหัสผ่าน' },
+		token: 'Access token',
+		ntfyUsername: 'ชื่อผู้ใช้',
+		ntfyPassword: 'รหัสผ่าน',
+		priority: 'ความสำคัญเมื่อล่ม',
+		priorityOptions: { 5: '5 สูงสุด', 4: '4 สูง', 3: '3 ปกติ', 2: '2 ต่ำ', 1: '1 ต่ำสุด' },
+		priorityHint: 'ข้อความอื่น เช่น เมื่อกลับมาปกติ ใช้ 3 เสมอ',
 		isDefault: 'ผูกกับ monitor ที่สร้างใหม่โดยอัตโนมัติ',
 		defaultBadge: 'ค่าเริ่มต้น',
 		test: 'ส่งทดสอบ',
@@ -932,7 +947,7 @@ const en: typeof th = {
 			monitor: 'Add a monitor',
 			monitorBody: 'Pick a website, API or container for Noct to watch',
 			channel: 'Add a notification channel',
-			channelBody: 'Choose where messages go, for example Discord, Telegram or email',
+			channelBody: 'Choose where messages go, for example Discord, Telegram, ntfy or email',
 			attach: 'Attach the channel to the monitor',
 			attachBody: 'Open the monitor, choose Edit, then pick the channel under “Send alerts to”'
 		},
@@ -1320,7 +1335,7 @@ const en: typeof th = {
 		newTitle: 'Add notification channel',
 		editTitle: 'Edit notification channel',
 		empty:
-			'No notification channels yet. Add Discord, Telegram, email or a webhook to get a message when a monitor goes down or comes back.',
+			'No notification channels yet. Add Discord, Telegram, ntfy, email or a webhook to get a message when a monitor goes down or comes back.',
 		name: 'Name',
 		namePlaceholder: (type: string) => `${type} team`,
 		type: 'Channel type',
@@ -1333,6 +1348,7 @@ const en: typeof th = {
 		types: {
 			discord: 'Discord',
 			telegram: 'Telegram',
+			ntfy: 'ntfy',
 			email: 'Email',
 			webhook: 'Webhook',
 			line: 'LINE'
@@ -1360,6 +1376,20 @@ const en: typeof th = {
 			'Noct sends a JSON POST to this URL. Addresses on your LAN work. If sending fails you see only the HTTP status.',
 		secret: 'Signing secret (optional)',
 		secretHint: 'When set, requests carry the header X-Signature: sha256=<HMAC-SHA256 of the body>',
+		serverUrl: 'Server URL',
+		serverUrlHint:
+			'The address of the ntfy server, without the topic. Addresses on your LAN work. If sending fails you see only the HTTP status. When you change the URL, enter the topic and the token or password again.',
+		topic: 'Topic',
+		topicHint:
+			'Up to 64 letters, digits, _ or -. On a public server the topic works like a password: anyone who knows it can read your alerts, so choose one that is hard to guess.',
+		auth: 'Authentication',
+		authOptions: { none: 'None', token: 'Access token', basic: 'Username and password' },
+		token: 'Access token',
+		ntfyUsername: 'Username',
+		ntfyPassword: 'Password',
+		priority: 'Priority when down',
+		priorityOptions: { 5: '5 Max', 4: '4 High', 3: '3 Default', 2: '2 Low', 1: '1 Min' },
+		priorityHint: 'Other messages, such as recovery, always use 3',
 		isDefault: 'Attach to new monitors automatically',
 		defaultBadge: 'Default',
 		test: 'Send test',

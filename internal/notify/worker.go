@@ -97,6 +97,12 @@ func (w *Worker) Send(ctx context.Context, typ, config string, e Event) error {
 			return bad(err)
 		}
 		return sendEmail(ctx, c, withLink(Text(e), e.URL, math.MaxInt))
+	case "ntfy":
+		var c NtfyConfig
+		if err := json.Unmarshal([]byte(config), &c); err != nil {
+			return bad(err)
+		}
+		return sendNtfy(ctx, w.client, c, e)
 	default:
 		return fmt.Errorf("channel type %q is not supported yet", typ)
 	}
