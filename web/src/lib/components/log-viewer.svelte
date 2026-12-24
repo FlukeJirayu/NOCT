@@ -9,6 +9,7 @@
 	import { resolve } from '$app/paths';
 	import { api, apiBase } from '#lib/api/client.js';
 	import type { components } from '#lib/api/schema.js';
+	import { logLevel, matchesLevel } from '#lib/logs.js';
 	import { locale, t } from '#lib/strings.js';
 
 	type Line = components['schemas']['ContainerLogLine'] & { id: number; at: string };
@@ -41,6 +42,8 @@
 	let trimmed = $state(false);
 	let tail = $state('200');
 	let filter = $state('');
+	let only = $state(''); // one container of a merged log; '' shows all
+	let minLevel = $state<'all' | 'warn' | 'error'>('all');
 	let follow = $state(true);
 	let wrap = $state(true);
 	let ended = $state<string[]>([]); // containers whose log ended while others go on
@@ -71,20 +74,19 @@
 		const d = new Date(s);
 		return (d.toDateString() === today ? time : dayTime).format(d);
 	}
-	// Colour by the level word in the line, as most log viewers do. stderr alone says
-	// little: many programs (Go's slog, Python logging) write every line there.
-	function level(text: string) {
-		if (/\b(error|fatal|panic|critical)\b/i.test(text)) return 'text-destructive';
-		if (/\bwarn(ing)?\b/i.test(text)) return 'text-status-pending';
-		return '';
-	}
+	const levelClass = { error: 'text-destructive', warn: 'text-status-pending', '': '' };
+	// Filters only hide lines: picking a container must not reopen the stream, which
+	// would drop the lines already read.
+	const picked = $derived(merged && list.includes(only) ? only : '');
 	const shown = $derived.by(() => {
 		const q = filter.trim().toLowerCase();
-		return q
-			? lines.filter((l) =>
-					(merged ? l.container + ' ' + l.text : l.text).toLowerCase().includes(q)
-				)
-			: lines;
+		if (!q && !picked && minLevel === 'all') return lines;
+		return lines.filter(
+			(l) =>
+				(!picked || l.container === picked) &&
+				matchesLevel(l.text, minLevel) &&
+				(!q || (merged ? l.container + ' ' + l.text : l.text).toLowerCase().includes(q))
+		);
 	});
 
 	// Lines arrive in bursts (the backlog is up to 1000 at once): queue them and render
@@ -205,6 +207,25 @@
 	</div>
 
 	<div class="flex flex-wrap items-end gap-3">
+		{#if merged}
+			<div class="grid min-w-0 gap-1">
+				<Label for="only" class="text-xs">{L.source}</Label>
+				<NativeSelect.Root id="only" bind:value={only} class="h-8 max-w-56" size="sm">
+					<NativeSelect.Option value="">{L.allSources(list.length)}</NativeSelect.Option>
+					{#each list as n (n)}
+						<NativeSelect.Option value={n}>{labels.get(n)?.text ?? n}</NativeSelect.Option>
+					{/each}
+				</NativeSelect.Root>
+			</div>
+		{/if}
+		<div class="grid gap-1">
+			<Label for="level" class="text-xs">{L.level}</Label>
+			<NativeSelect.Root id="level" bind:value={minLevel} class="h-8" size="sm">
+				<NativeSelect.Option value="all">{L.levelAll}</NativeSelect.Option>
+				<NativeSelect.Option value="warn">{L.levelWarn}</NativeSelect.Option>
+				<NativeSelect.Option value="error">{L.levelError}</NativeSelect.Option>
+			</NativeSelect.Root>
+		</div>
 		<div class="grid gap-1">
 			<Label for="filter" class="text-xs">{L.filter}</Label>
 			<Input id="filter" type="search" bind:value={filter} class="h-8 w-56" />
@@ -251,7 +272,9 @@
 			{/if}
 			{#each shown as l (l.id)}
 				<div
-					class="flex gap-x-3 {merged ? 'flex-wrap sm:flex-nowrap' : ''} {level(l.text)}"
+					class="flex gap-x-3 {merged ? 'flex-wrap sm:flex-nowrap' : ''} {levelClass[
+						logLevel(l.text)
+					]}"
 					data-stream={l.stream || undefined}
 				>
 					<time
