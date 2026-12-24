@@ -1,0 +1,22 @@
+import CircleCheck from '@lucide/svelte/icons/circle-check';
+import CircleX from '@lucide/svelte/icons/circle-x';
+import Clock from '@lucide/svelte/icons/clock';
+import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+import Wrench from '@lucide/svelte/icons/wrench';
+import CirclePause from '@lucide/svelte/icons/circle-pause';
+
+// Colour always comes with an icon and text. The chip background is the status colour
+// mixed into the card colour, opaque, so the text contrast does not depend on what is
+// behind the chip.
+export const look = {
+	up: { icon: CircleCheck, cls: 'text-status-up', color: 'var(--status-up)' },
+	down: { icon: CircleX, cls: 'text-status-down', color: 'var(--status-down)' },
+	pending: { icon: Clock, cls: 'text-status-pending', color: 'var(--status-pending)' },
+	maintenance: {
+		icon: Wrench,
+		cls: 'text-status-maintenance',
+		color: 'var(--status-maintenance)'
+	},
+	paused: { icon: CirclePause, cls: 'text-status-paused', color: 'var(--status-paused)' },
+	warning: { icon: TriangleAlert, cls: 'text-status-pending', color: 'var(--status-pending)' }
+};

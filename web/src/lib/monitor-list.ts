@@ -9,19 +9,99 @@ export function alertsNobody(m: Pick<Summary, 'status' | 'alerts'>): boolean {
 
 // The monitors page's filters. notAlerting keeps the monitors whose alerts reach nobody.
 export function filterMonitors<
-	T extends Pick<Summary, 'name' | 'target' | 'status' | 'tags' | 'alerts'>
+	T extends Pick<Summary, 'name' | 'target' | 'type' | 'status' | 'tags' | 'alerts'>
 >(
 	items: T[],
-	f: { q: string; status: Summary['status'] | null; tag: string | null; notAlerting: boolean }
+	f: {
+		q: string;
+		status: Summary['status'] | null;
+		type: Summary['type'] | null;
+		tag: string | null;
+		notAlerting: boolean;
+	}
 ): T[] {
 	const q = f.q.trim().toLowerCase();
 	return items.filter(
 		(m) =>
 			(!f.status || m.status === f.status) &&
+			(!f.type || m.type === f.type) &&
 			(!f.tag || m.tags.includes(f.tag)) &&
 			(!f.notAlerting || alertsNobody(m)) &&
 			(!q || m.name.toLowerCase().includes(q) || m.target.toLowerCase().includes(q))
 	);
+}
+
+// Problems first. Also the order of the status filter.
+export const statuses: Summary['status'][] = ['down', 'pending', 'up', 'maintenance', 'paused'];
+// A record, so that a new type cannot be left out.
+const types = Object.keys({
+	http: 0,
+	tcp: 0,
+	ping: 0,
+	dns: 0,
+	push: 0,
+	docker: 0,
+	memory: 0,
+	metric: 0
+} satisfies Record<Summary['type'], 0>) as Summary['type'][];
+const sortKeys = ['name', 'status', 'response', 'uptime'] as const;
+export type SortKey = (typeof sortKeys)[number];
+// null: the default order, problems first
+export type Sort = { key: SortKey; dir: 'asc' | 'desc' } | null;
+
+// What a click on a column header does: ascending, descending, then the default order.
+export function nextSort(sort: Sort, key: SortKey): Sort {
+	if (sort?.key !== key) return { key, dir: 'asc' };
+	return sort.dir === 'asc' ? { key, dir: 'desc' } : null;
+}
+
+// Paused monitors are last, and before them those with no value in the sorted column, in both
+// directions. Equal ones are by name, A to Z in both directions.
+export function sortMonitors<
+	T extends Pick<Summary, 'name' | 'status' | 'lastResponseMs' | 'uptime24h'>
+>(items: T[], sort: Sort, locale: string): T[] {
+	const { key, dir } = sort ?? { key: 'status', dir: 'asc' };
+	const sign = dir === 'asc' ? 1 : -1;
+	const names = new Intl.Collator(locale, { numeric: true }); // faster than localeCompare
+	return items
+		.map((m) => {
+			const value = {
+				name: 0,
+				status: statuses.indexOf(m.status),
+				response: m.lastResponseMs,
+				uptime: m.uptime24h
+			}[key];
+			return { m, name: m.name, value, last: m.status === 'paused' ? 2 : value === null ? 1 : 0 };
+		})
+		.sort(
+			(a, b) =>
+				a.last - b.last ||
+				sign * ((a.value ?? 0) - (b.value ?? 0)) ||
+				(key === 'name' ? sign : 1) * names.compare(a.name, b.name)
+		)
+		.map((x) => x.m);
+}
+
+type View = { status: Summary['status'] | null; type: Summary['type'] | null; sort: Sort };
+
+// The part of the monitors page that is in its URL. An unknown value counts as not set.
+export function viewFromUrl(params: Pick<URLSearchParams, 'get'>): View {
+	const key = sortKeys.find((k) => k === params.get('sort'));
+	return {
+		status: statuses.find((s) => s === params.get('status')) ?? null,
+		type: types.find((x) => x === params.get('type')) ?? null,
+		sort: key ? { key, dir: params.get('dir') === 'desc' ? 'desc' : 'asc' } : null
+	};
+}
+
+// The query string for a view, with '?' unless empty. Other parameters stay.
+export function viewToUrl(search: string, { status, type, sort }: View): '' | `?${string}` {
+	const params = new URLSearchParams(search);
+	for (const [k, v] of Object.entries({ status, type, sort: sort?.key, dir: sort?.dir })) {
+		if (v) params.set(k, v);
+		else params.delete(k);
+	}
+	return params.size ? `?${params}` : '';
 }
 
 // The rows a bulk action applies to: ticked, and shown now. A row that a live update takes out
