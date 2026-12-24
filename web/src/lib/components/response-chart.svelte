@@ -3,6 +3,7 @@
 	import 'uplot/dist/uPlot.min.css';
 	import type { components } from '#lib/api/schema.js';
 	import { locale, t } from '#lib/strings.js';
+	import { theme } from '#lib/theme.svelte.js';
 
 	type Point = components['schemas']['HeartbeatPoint'];
 	let { points, from, to }: { points: Point[]; from: number; to: number } = $props();
@@ -20,6 +21,9 @@
 
 	const downCount = $derived(points.filter((p) => p.status === 'down').length);
 
+	// The canvas does not inherit the page font.
+	const AXIS_FONT = '12px "Inter Variable", "Noto Sans Thai", sans-serif';
+
 	function css(name: string) {
 		return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 	}
@@ -27,6 +31,7 @@
 	// Rebuilt when data or size changes; uPlot is cheap to create and this keeps it simple.
 	$effect(() => {
 		if (!box || width === 0) return;
+		void theme.dark; // colours are read from CSS below: redraw when the theme changes
 		const xs = points.map((p) => Date.parse(p.time) / 1000);
 		const ys = points.map((p) => p.responseMs ?? null);
 		const down = points.map((p) => p.status === 'down' || p.status === 'pending');
@@ -45,6 +50,7 @@
 				axes: [
 					{
 						stroke: fg,
+						font: AXIS_FONT,
 						grid: { stroke: grid, width: 1, dash: [4, 4] },
 						ticks: { stroke: grid },
 						// 24h clock for short ranges, day and month for long ones.
@@ -53,6 +59,7 @@
 					},
 					{
 						stroke: fg,
+						font: AXIS_FONT,
 						grid: { stroke: grid, width: 1, dash: [4, 4] },
 						ticks: { stroke: grid },
 						size: 48
@@ -62,7 +69,7 @@
 					{ label: t.detail.time },
 					{
 						label: 'ms',
-						stroke: css('--status-up'),
+						stroke: css('--chart-1'), // not a status colour: the line is not a verdict
 						width: 1.5,
 						spanGaps: false,
 						points: { show: false }
