@@ -757,7 +757,7 @@ const en: typeof th = {
 			push: 'Push (a cron job sends the signal)',
 			docker: 'Docker container',
 			memory: 'RAM (memory)',
-			metric: 'Metric (a value from an exporter, such as a GPU)'
+			metric: 'Metric (from an exporter, e.g. GPU)'
 		},
 		push: {
 			url: 'Push URL',
