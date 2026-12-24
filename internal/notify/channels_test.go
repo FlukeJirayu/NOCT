@@ -235,4 +235,9 @@ func TestWithLinkLimit(t *testing.T) {
 	if utf8.RuneCountInString(got) != 40 || !strings.HasSuffix(got, "ก…\nhttps://example.com/monitors/1") {
 		t.Errorf("got %q", got)
 	}
+	// A link longer than the limit must not panic: the link still goes out whole.
+	long := "https://example.com/" + strings.Repeat("a", 60)
+	if got := withLink("down", long, 40); !strings.HasSuffix(got, "\n"+long) {
+		t.Errorf("got %q", got)
+	}
 }

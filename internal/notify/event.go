@@ -49,7 +49,7 @@ func withLink(text, link string, limit int) string {
 	}
 	limit -= utf8.RuneCountInString(link)
 	if utf8.RuneCountInString(text) > limit {
-		text = string([]rune(text)[:limit-1]) + "…"
+		text = string([]rune(text)[:max(limit-1, 0)]) + "…"
 	}
 	return text + link
 }

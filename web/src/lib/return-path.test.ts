@@ -68,6 +68,9 @@ void test('returnPath falls back to the overview for anything else', () => {
 			'login',
 			'login/',
 			'login?next=%2Fmonitors',
+			'api',
+			'api/v1/auth/me',
+			'api/v1/monitors?limit=1',
 			'./login'
 		])
 			assert.equal(returnPath(base + rest, base), base, JSON.stringify(base + rest));
