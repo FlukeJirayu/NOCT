@@ -154,6 +154,46 @@ func TestRestartDelivers(t *testing.T) {
 	}
 }
 
+// A queued alert keeps the language it fired in. One from before languages has none: it is Thai.
+func TestQueuedAlertKeepsLanguage(t *testing.T) {
+	st := openStore(t, filepath.Join(t.TempDir(), "db"))
+	defer func() { _ = st.Close() }()
+	mid, _ := setup(t, st)
+	for _, payload := range []string{
+		`{"event":"monitor.down","monitor":{"name":"m"}}`,
+		`{"event":"monitor.down","monitor":{"name":"m"},"language":"th"}`,
+		`{"event":"monitor.down","monitor":{"name":"m"},"language":"en"}`,
+	} {
+		if _, err := st.EnqueueMonitorNotify(t.Context(), store.EnqueueMonitorNotifyParams{Payload: payload, Now: 1, MonitorID: mid}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetAlertLanguage(t.Context(), English); err != nil {
+		t.Fatal(err)
+	}
+	p := &provider{fail: func(int) error { return nil }}
+	stop := start(st, p)
+	defer stop()
+	waitFor(t, "all sent", func() bool { n, _ := jobs(t, st); return n == 0 })
+	got := p.sent()
+	if len(got) != 3 || !strings.Contains(got[0], "เวลา (") || !strings.Contains(got[1], "เวลา (") || !strings.Contains(got[2], "Time (") {
+		t.Errorf("sent %q, want Thai, Thai, English", got)
+	}
+}
+
+// A webhook always says which language the message is in.
+func TestWebhookLanguageOfOldJob(t *testing.T) {
+	rt := &roundTrip{}
+	w := New(nil, &http.Client{Transport: rt}, quiet)
+	for _, language := range []string{"", "xx"} {
+		e := testEvent
+		e.Language = language
+		if err := w.Send(t.Context(), "webhook", `{"url":"http://hook.test"}`, e); err != nil || !strings.Contains(string(rt.body), `"language":"th"`) {
+			t.Errorf("%q: %s %v", language, rt.body, err)
+		}
+	}
+}
+
 // Up must not pass a down that is waiting for its retry.
 func TestOrderKeptAcrossRetry(t *testing.T) {
 	fastBackoff(t)

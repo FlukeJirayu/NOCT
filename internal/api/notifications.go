@@ -329,14 +329,19 @@ func (s *Server) DeleteNotification(ctx context.Context, req DeleteNotificationR
 
 // TestNotification sends right away, outside the queue, and reports the provider's answer.
 func (s *Server) TestNotification(ctx context.Context, req TestNotificationRequestObject) (TestNotificationResponseObject, error) {
-	n, err := store.New(s.Store.R).GetNotification(ctx, req.NotificationId)
+	q := store.New(s.Store.R)
+	n, err := q.GetNotification(ctx, req.NotificationId)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TestNotification404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse(notificationNotFound())}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	e := notify.Event{Event: "test", Monitor: notify.Monitor{Name: n.Name}, Time: time.Now().UTC()}
+	language, err := q.AlertLanguage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	e := notify.Event{Event: "test", Language: language, Monitor: notify.Monitor{Name: n.Name}, Time: time.Now().UTC()}
 	if err := s.Notifier.Send(ctx, n.Type, n.Config, e); err != nil {
 		detail := err.Error()
 		return TestNotification502ApplicationProblemPlusJSONResponse{Title: "Provider rejected the message", Status: http.StatusBadGateway, Detail: &detail}, nil
