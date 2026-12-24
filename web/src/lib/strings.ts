@@ -61,7 +61,7 @@ const th = {
 		},
 		metrics: {
 			response: 'Response เฉลี่ย',
-			uptime: 'Uptime 24 ชม.',
+			uptime: 'Uptime 24\u00a0ชม.',
 			uptime30d: 'Uptime 30 วัน',
 			slowest: 'Monitor ที่ช้าสุด',
 			httpOnly: 'เฉพาะ monitor แบบ HTTP · 24 ชม. ที่ผ่านมา',
@@ -196,19 +196,39 @@ const th = {
 		search: 'ค้นหาชื่อหรือ URL',
 		all: 'ทั้งหมด',
 		statusFilter: 'กรองตามสถานะ',
+		typeFilter: 'กรองตามประเภท',
+		allTypes: 'ทุกประเภท',
 		tagFilter: 'กรองตาม tag',
+		allTags: 'ทุก tag',
 		notAlerting: 'แจ้งเตือนไม่ถึงใคร',
 		noMatch: 'ไม่มี monitor ที่ตรงกับตัวกรอง',
 		clearFilters: 'ล้างตัวกรอง',
 		addFirst: 'เพิ่ม monitor แรก',
 		emptyHint: 'ยังไม่มี monitor เริ่มจากเว็บหรือ API ที่อยากเฝ้าดู',
 		actionsFor: (name: string) => `เพิ่มเติมสำหรับ ${name}: พักไว้ แก้ไข ลบ`,
-		subtitle: (n: number) => `${n} ตัว · เรียงตัวที่มีปัญหาไว้บนสุด`,
+		columns: {
+			name: 'ชื่อ',
+			status: 'สถานะ',
+			type: 'ประเภท',
+			response: 'Response ล่าสุด',
+			uptime: 'Uptime 24\u00a0ชม.',
+			recent: 'การเช็คล่าสุด',
+			actions: 'เพิ่มเติม'
+		},
+		sortBy: 'เรียงตาม',
+		sortOptions: {
+			status: { asc: 'ตัวที่มีปัญหาก่อน', desc: 'ตัวที่มีปัญหาไว้ท้าย' },
+			name: { asc: 'ชื่อ ก–ฮ', desc: 'ชื่อ ฮ–ก' },
+			response: { asc: 'Response ล่าสุด เร็วก่อน', desc: 'Response ล่าสุด ช้าก่อน' },
+			uptime: { asc: 'Uptime 24 ชม. ต่ำก่อน', desc: 'Uptime 24 ชม. สูงก่อน' }
+		},
+		lastChecked: (time: string) => `เช็คล่าสุด ${time}`,
+		subtitle: (n: number, column?: string) =>
+			`${n} ตัว · ${column ? `เรียงตาม ${column}` : 'เรียงตัวที่มีปัญหาไว้บนสุด'}`,
 		forSpan: (status: string, length: string) => `${status}มา ${length}`,
 		in24h: 'ใน 24 ชม.',
 		last: (ms: string) => `ล่าสุด: ${ms}`,
-		summary: (shown: number, total: number) =>
-			shown === total ? `${total} รายการ` : `${shown} จาก ${total} รายการ`
+		summary: (shown: number, total: number) => `แสดง ${shown} จาก ${total} monitor`
 	},
 	bulk: {
 		select: (name: string) => `เลือก ${name}`,
@@ -916,21 +936,40 @@ const en: typeof th = {
 		search: 'Search name or URL',
 		all: 'All',
 		statusFilter: 'Filter by status',
+		typeFilter: 'Filter by type',
+		allTypes: 'All types',
 		tagFilter: 'Filter by tag',
+		allTags: 'All tags',
 		notAlerting: 'Alerts reach nobody',
 		noMatch: 'No monitors match the filters',
 		clearFilters: 'Clear filters',
 		addFirst: 'Add your first monitor',
 		emptyHint: 'No monitors yet. Start with a website or API you want to watch.',
 		actionsFor: (name: string) => `More for ${name}: pause, edit, delete`,
-		subtitle: (n: number) => `${n} ${n === 1 ? 'monitor' : 'monitors'} · problems first`,
+		columns: {
+			name: 'Name',
+			status: 'Status',
+			type: 'Type',
+			response: 'Last response',
+			uptime: 'Uptime 24\u00a0h',
+			recent: 'Recent checks',
+			actions: 'More'
+		},
+		sortBy: 'Sort by',
+		sortOptions: {
+			status: { asc: 'Problems first', desc: 'Problems last' },
+			name: { asc: 'Name, A to Z', desc: 'Name, Z to A' },
+			response: { asc: 'Last response, fastest first', desc: 'Last response, slowest first' },
+			uptime: { asc: 'Uptime 24 h, lowest first', desc: 'Uptime 24 h, highest first' }
+		},
+		lastChecked: (time: string) => `Last check ${time}`,
+		subtitle: (n: number, column?: string) =>
+			`${n} ${n === 1 ? 'monitor' : 'monitors'} · ${column ? `sorted by ${column.toLowerCase()}` : 'problems first'}`,
 		forSpan: (status: string, length: string) => `${status} for ${length}`,
 		in24h: 'in 24 h',
 		last: (ms: string) => `Last: ${ms}`,
 		summary: (shown: number, total: number) =>
-			shown === total
-				? `${total} ${total === 1 ? 'monitor' : 'monitors'}`
-				: `${shown} of ${total} monitors`
+			`Showing ${shown} of ${total} ${total === 1 ? 'monitor' : 'monitors'}`
 	},
 	bulk: {
 		select: (name: string) => `Select ${name}`,
