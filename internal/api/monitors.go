@@ -59,7 +59,22 @@ type monitorFields struct {
 
 // checkSettings is what PUT compares to decide on a reset.
 func (f monitorFields) checkSettings() any {
-	return [6]any{f.interval, val(f.retryInterval), f.timeout, f.retries, f.upsideDown, f.config}
+	return [6]any{f.interval, val(f.retryInterval), f.timeout, f.retries, f.upsideDown, checkConfig(f.config)}
+}
+
+// checkConfig is a stored config without the options that the check does not read: turning one
+// of those on must not end an incident or repeat an alert.
+func checkConfig(config string) string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(config), &fields) != nil {
+		return config
+	}
+	delete(fields, "domainExpiryAlert")
+	b, err := json.Marshal(fields) // sorted
+	if err != nil {
+		return config
+	}
+	return string(b)
 }
 
 func rowFields(m store.Monitor) monitorFields {
@@ -149,6 +164,9 @@ func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObje
 	if err != nil {
 		return nil, err
 	}
+	if h := req.Body.Http; h != nil && h.DomainExpiryAlert == nil {
+		h.DomainExpiryAlert = new(true)
+	}
 	f, errs := validateMonitor(*req.Body, notifs, s.Docker != nil)
 	if errs != nil {
 		return CreateMonitor422ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse(validation(errs))}, nil
@@ -231,6 +249,12 @@ func (s *Server) updateMonitor(ctx context.Context, req UpdateMonitorRequestObje
 	if err != nil {
 		return nil, err
 	}
+	// A script from before the option existed must not turn it on, nor off.
+	if h := req.Body.Http; h != nil && h.DomainExpiryAlert == nil {
+		if cfg, err := check.Decode(old.Type, old.Config); err == nil && cfg.HTTP != nil {
+			h.DomainExpiryAlert = &cfg.HTTP.DomainExpiryAlert
+		}
+	}
 	f, errs := validateMonitor(*req.Body, notifs, s.Docker != nil)
 	if string(req.Body.Type) != old.Type {
 		errs = append(errs, fieldError{"type", "cannot change after create"})
@@ -250,7 +274,7 @@ func (s *Server) updateMonitor(ctx context.Context, req UpdateMonitorRequestObje
 		if err != nil {
 			return err
 		}
-		if f.config != old.Config { // new target: the stored cert belongs to the old one
+		if checkConfig(f.config) != checkConfig(old.Config) { // new target: the stored cert belongs to the old one
 			if err := q.SetMonitorCert(ctx, store.SetMonitorCertParams{ID: old.ID}); err != nil {
 				return err
 			}
@@ -420,6 +444,20 @@ func (s *Server) toMonitor(ctx context.Context, row store.Monitor) (Monitor, err
 			return Monitor{}, err
 		}
 	}
+	if m.Http != nil {
+		if m.Http.DomainExpiryAlert == nil {
+			m.Http.DomainExpiryAlert = new(false)
+		}
+		cfg, err := check.Decode(row.Type, row.Config)
+		if err != nil {
+			return Monitor{}, err
+		}
+		status, err := domainStatuses(ctx, store.New(s.Store.R))
+		if err != nil {
+			return Monitor{}, err
+		}
+		m.Domain = status(cfg)
+	}
 	return m, nil
 }
 
@@ -484,6 +522,11 @@ func (s *Server) summaries(ctx context.Context, rows []store.Monitor) ([]Monitor
 		return nil, err
 	}
 
+	domains, err := domainStatuses(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+
 	items := make([]MonitorSummary, 0, len(rows))
 	for _, row := range rows {
 		// shortcut: one query per monitor; fine for ~100 monitors, batch it if lists grow.
@@ -500,6 +543,7 @@ func (s *Server) summaries(ctx context.Context, rows []store.Monitor) ([]Monitor
 			return nil, err
 		}
 		item.Target = cfg.Target()
+		item.Domain = domains(cfg)
 		if u, ok := uptime[row.ID]; ok {
 			item.Uptime24h = &u
 		}

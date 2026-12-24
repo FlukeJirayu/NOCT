@@ -179,6 +179,15 @@ const th = {
 		noReason: 'ไม่มีข้อความจากการเช็ค',
 		noChannel: 'ยังไม่มีช่องทางแจ้งเตือน',
 		noChannelBody: 'ถ้า monitor ล่ม จะไม่มีใครได้รับข้อความ',
+		domainExpires: (d: number) =>
+			d === 0 ? 'โดเมนจะหมดอายุภายใน 24 ชั่วโมง' : `โดเมนจะหมดอายุในอีก ${d} วัน`,
+		domainExpired: (ago: number) =>
+			ago === 0 ? 'โดเมนหมดอายุแล้ววันนี้ ควรต่ออายุทันที' : `โดเมนหมดอายุแล้ว ${ago} วัน ควรต่ออายุทันที`,
+		domainChecking: 'เลยวันหมดอายุของโดเมนแล้ว กำลังเช็คกับทะเบียน',
+		domainMissing: 'ทะเบียนไม่มีโดเมนนี้แล้ว ควรตรวจกับผู้ให้บริการจดโดเมน',
+		domainDate: (at: string) => `วันหมดอายุ ${at}`,
+		domainLastDate: (at: string) => `วันหมดอายุที่ทราบล่าสุด ${at}`,
+		seeMonitor: 'ดู monitor',
 		start: {
 			title: 'เริ่มใช้งานใน 3 ขั้น',
 			done: 'เสร็จแล้ว',
@@ -426,6 +435,9 @@ const th = {
 			invertKeyword: 'กลับเงื่อนไข: ต้องไม่มีข้อความนี้',
 			ignoreTls: 'ไม่ตรวจ certificate (TLS)',
 			certExpiryAlert: 'แจ้งเตือนเมื่อ certificate ใกล้หมดอายุ',
+			domainExpiryAlert: 'แจ้งเตือนก่อนโดเมนหมดอายุ',
+			domainExpiryHint:
+				'Noct จะถามวันหมดอายุจากผู้ดูแลทะเบียนโดเมน (registry) ผ่านอินเทอร์เน็ตวันละครั้ง แล้วแจ้งเตือนเมื่อเหลือ 30, 14, 7 และ 1 วัน ไม่มีผลกับ IP และชื่อในวงเครือข่ายภายใน',
 			intervalSeconds: 'เช็คทุก (วินาที)',
 			retryIntervalSeconds: 'เช็คซ้ำระหว่างรอผลทุก (วินาที)',
 			retryHint: 'เว้นว่าง = เท่ากับรอบปกติ',
@@ -468,6 +480,20 @@ const th = {
 		avgResponse: 'response เฉลี่ย 24 ชม.',
 		cert: 'cert หมดอายุ',
 		certDays: (d: number) => (d < 0 ? `หมดอายุแล้ว ${-d} วัน` : `อีก ${d} วัน`),
+		domain: 'โดเมนหมดอายุ',
+		domainDays: (d: number) => (d === 0 ? 'ภายใน 24 ชั่วโมง' : `อีก ${d} วัน`),
+		domainExpired: (ago: number) => (ago === 0 ? 'หมดอายุแล้ววันนี้' : `หมดอายุแล้ว ${ago} วัน`),
+		domainPassed: 'เลยวันหมดอายุแล้ว',
+		domainChecking: 'กำลังเช็คกับทะเบียน',
+		domainMissing: 'ทะเบียนไม่มีโดเมนนี้แล้ว',
+		domainLastDate: (at: string) => `วันหมดอายุที่ทราบล่าสุด ${at}`,
+		domainState: {
+			unchecked: 'รอเช็คครั้งแรก',
+			ok: '',
+			no_rdap: 'ทะเบียนของโดเมนนี้ไม่เผยแพร่วันหมดอายุ',
+			not_found: 'ไม่พบโดเมนนี้ในทะเบียน',
+			error: 'เช็ควันหมดอายุไม่สำเร็จ จะลองใหม่'
+		},
 		chartTitle: 'Response time (ms)',
 		response: 'Response time',
 		noValue: 'ไม่มีข้อมูล',
@@ -1049,6 +1075,19 @@ const en: typeof th = {
 		noReason: 'The check gave no message',
 		noChannel: 'No notification channels',
 		noChannelBody: 'If a monitor goes down, nobody gets a message',
+		domainExpires: (d: number) =>
+			d === 0
+				? 'The domain expires in under a day'
+				: `The domain expires in ${d} ${d === 1 ? 'day' : 'days'}`,
+		domainExpired: (ago: number) =>
+			ago === 0
+				? 'The domain expired today. Renew it now'
+				: `The domain expired ${ago} ${ago === 1 ? 'day' : 'days'} ago. Renew it now`,
+		domainChecking: 'The domain’s expiry date passed. Checking with the registry',
+		domainMissing: 'The registry no longer lists this domain. Check with your registrar',
+		domainDate: (at: string) => `Expiry date ${at}`,
+		domainLastDate: (at: string) => `Last known expiry date ${at}`,
+		seeMonitor: 'See monitor',
 		start: {
 			title: 'Get started in 3 steps',
 			done: 'Done',
@@ -1303,6 +1342,9 @@ const en: typeof th = {
 			invertKeyword: 'Invert: must not contain this text',
 			ignoreTls: 'Do not verify the certificate (TLS)',
 			certExpiryAlert: 'Alert when the certificate is about to expire',
+			domainExpiryAlert: 'Warn before the domain expires',
+			domainExpiryHint:
+				'Once a day, Noct asks the registry of the domain for the expiry date over the internet. It alerts at 30, 14, 7 and 1 days. This does nothing for an IP address or a local name.',
 			intervalSeconds: 'Check every (seconds)',
 			retryIntervalSeconds: 'While pending, check every (seconds)',
 			retryHint: 'Empty = same as the normal interval',
@@ -1351,6 +1393,21 @@ const en: typeof th = {
 				: d === 0
 					? 'in under a day'
 					: `in ${d} ${d === 1 ? 'day' : 'days'}`,
+		domain: 'Domain expires',
+		domainDays: (d: number) => (d === 0 ? 'in under a day' : `in ${d} ${d === 1 ? 'day' : 'days'}`),
+		domainExpired: (ago: number) =>
+			ago === 0 ? 'Expired today' : `Expired ${ago} ${ago === 1 ? 'day' : 'days'} ago`,
+		domainPassed: 'Expiry date passed',
+		domainChecking: 'Checking with the registry',
+		domainMissing: 'The registry no longer lists this domain',
+		domainLastDate: (at: string) => `Last known expiry date ${at}`,
+		domainState: {
+			unchecked: 'Not looked up yet',
+			ok: '',
+			no_rdap: 'This registry does not publish expiry dates',
+			not_found: 'The registry does not know this domain',
+			error: 'Could not read the expiry date, will retry'
+		},
 		chartTitle: 'Response time (ms)',
 		response: 'Response time',
 		noValue: 'No data',

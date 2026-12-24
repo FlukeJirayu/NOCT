@@ -25,7 +25,7 @@ func everyMonitor() []MonitorInput {
 	list := []MonitorInput{base("web", Http), base("tcp", Tcp), base("ping", Ping), base("dns", Dns), base("cron", Push), base("docker", Docker), base("memory", Memory), base("gpu", Metric), base("disk", Disk)}
 	list[0].Http = &HttpConfig{Url: "http://u:" + secret + "@127.0.0.1:1/health/live?k=" + secret + "#" + secret, Method: new(HttpConfigMethod("POST")), Body: new(secret),
 		Headers: &map[string]string{"X-Key": secret, "X.Dotted.Key": secret}, AcceptedStatusCodes: &[]string{"200", "401-403"}, MaxRedirects: new(3),
-		Keyword: new("fine"), InvertKeyword: new(true), IgnoreTls: new(true), CertExpiryAlert: new(false)}
+		Keyword: new("fine"), InvertKeyword: new(true), IgnoreTls: new(true), CertExpiryAlert: new(false), DomainExpiryAlert: new(true)}
 	*list[0].UpsideDown = false
 	list[1].Tcp = &TcpConfig{Host: "127.0.0.1", Port: 1}
 	list[2].Ping = &PingConfig{Host: "127.0.0.1", Packets: new(1)}

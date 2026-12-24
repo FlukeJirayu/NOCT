@@ -827,6 +827,13 @@ export interface components {
              * @default true
              */
             certExpiryAlert: boolean;
+            /**
+             * @description Alert when the registration of the domain name in `url` has 30 / 14 / 7 / 1 days left,
+             *     and when it has expired. While it is on, Noct asks the domain's registry for the date
+             *     once a day. It does nothing for an IP address or a local name.
+             *     If omitted: on for a new monitor, unchanged in an update. Always present in a response.
+             */
+            domainExpiryAlert?: boolean;
         };
         TcpConfig: {
             host: string;
@@ -1062,6 +1069,38 @@ export interface components {
             tags: string[];
             notificationIds: number[];
             alerts: components["schemas"]["AlertDelivery"];
+            readonly domain: components["schemas"]["DomainStatus"] | null;
+        };
+        /**
+         * @description The registration of the domain name that an http monitor with `domainExpiryAlert` uses.
+         *     Monitors on the same domain share it. The field that holds it is null for any other
+         *     monitor, and for an address without a registered domain name.
+         */
+        DomainStatus: {
+            /** @example example.com */
+            name: string;
+            /**
+             * @description `unchecked`: not looked up yet. `no_rdap`: the registry does not publish expiry dates.
+             *     `not_found`: the registry does not know the domain; this stays while lookups fail, and
+             *     `error` has the reason. `error`: the last lookup failed.
+             *     With these two, the date, if any, is from an earlier lookup.
+             * @enum {string}
+             */
+            state: "unchecked" | "ok" | "no_rdap" | "not_found" | "error";
+            /** Format: date-time */
+            expiresAt: string | null;
+            /** @description Whole days until `expiresAt`, negative once it has passed */
+            daysLeft: number | null;
+            /**
+             * @description The date has passed, and the registry still gave the same one after that. false with a
+             *     negative `daysLeft`: Noct is still asking, as the domain may have been renewed.
+             */
+            expired: boolean;
+            registrar: string | null;
+            /** Format: date-time */
+            checkedAt: string | null;
+            /** @description Why the last lookup failed */
+            error: string | null;
         };
         /**
          * @description Whether an alert from this monitor reaches anyone. `none`: no notification is
@@ -1092,6 +1131,7 @@ export interface components {
                 time: string;
             }[];
             alerts: components["schemas"]["AlertDelivery"];
+            domain: components["schemas"]["DomainStatus"] | null;
         };
         /**
          * @description uptime = up / (up + down) * 100, 2 decimals; pending counts as down,

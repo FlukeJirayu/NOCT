@@ -41,6 +41,7 @@ or a signed webhook.
 - [Memory readings](#memory-readings)
 - [Disk monitors](#disk-monitors)
 - [Metric monitors](#metric-monitors)
+- [Domain expiry](#domain-expiry)
 - [API, metrics and automation](#api-metrics-and-automation)
 - [Watching Noct itself](#watching-noct-itself)
 - [Security model](#security-model)
@@ -464,6 +465,7 @@ have a command-line flag, which overrides the variable: `-addr` for `ADDR` and `
 | `DATA_DIR` | `/data` in the image, `./data` otherwise | Directory of `monitor.db`. Noct creates the database with mode `0600`. |
 | `DOCKER_HOST` | unset | Docker Engine API address: `tcp://host:port`, `http://host:port` (the same) or `unix:///path`. Turns on docker monitors, the Container page and memory readings per container. |
 | `DOCKER_AUTO_MONITOR` | `false` | `true`: Noct creates a docker monitor for each new container and deletes it once the container is gone. `project`: one monitor per Compose project instead. See [Automatic monitors](#automatic-monitors). Needs `DOCKER_HOST`. |
+| `RDAP_BOOTSTRAP_URL` | `https://data.iana.org/rdap/dns.json` | The list of registries for [Domain expiry](#domain-expiry), for example a mirror of it. Must be `https` with a public address; `http` works only with a loopback IP address, for tests. |
 
 Noct refuses to start if a value is invalid, for example a malformed `PUBLIC_URL` or
 `DOCKER_AUTO_MONITOR=true` without `DOCKER_HOST`.
@@ -571,7 +573,7 @@ host name of its own for Noct unless you trust everything else served from that 
 
 | Type | Passes when | Notes |
 |---|---|---|
-| `http` | The status code is in the accepted list (default `200-299`) and the optional keyword is in the body (or absent, when inverted) | GET, HEAD or POST. Custom headers, up to 20 redirects, optional TLS verification skip. Alerts when the certificate has 21, 14 and 7 days left. |
+| `http` | The status code is in the accepted list (default `200-299`) and the optional keyword is in the body (or absent, when inverted) | GET, HEAD or POST. Custom headers, up to 20 redirects, optional TLS verification skip. Alerts when the certificate has 21, 14 and 7 days left, and before the [domain name expires](#domain-expiry). |
 | `tcp` | A connection opens within the timeout | |
 | `ping` | ICMP echo replies arrive | Uses unprivileged ICMP sockets. See [Ping in containers](#ping-in-containers). |
 | `dns` | The name resolves, and matches the expected value if one is set | A, AAAA, CNAME, MX, TXT and NS records. Optional custom resolver. |
@@ -938,6 +940,57 @@ NVIDIA's own dcgm-exporter works too: see its
 Version 4.9.0 renamed metrics and changed units (utilisation from percent to 0-1, memory
 from MiB to bytes), so check the metric name and the threshold after an upgrade.
 
+## Domain expiry
+
+An `http` monitor can warn before the registration of its domain name runs out. Noct reads the
+date from the domain's registry and alerts when 30, 14, 7 and 1 days are left, and once more
+when the domain has expired. Each alert is sent once, and a renewed domain starts over. A channel
+that you link after an alert was sent gets the next one. The monitor's page shows the date, and
+**Needs attention** on the overview lists every domain with 30 days or less.
+
+- **The option** is **Warn before the domain expires** in the monitor's HTTP settings
+  (`http.domainExpiryAlert` in the API). It is on for a new `http` monitor. It stays off for
+  monitors from before the upgrade to the version that added it, until you turn it on. The
+  check does not read this option, so changing it keeps the monitor's status and open incident.
+  An import from an older export leaves it off too.
+- **Which domain.** The part of the host that somebody registered: `example.co.th` for
+  `https://www.example.co.th/`. Monitors on the same domain share one lookup and one alert. The
+  alert names up to five of them, opens the first, and goes once to each channel that any of them
+  has. IP addresses, local names such as `nas.lan`, and names that a hosting company gives out,
+  such as `name.github.io`, have no registration, so the option does nothing for them.
+- **Registries without a date.** Some country domains have no RDAP service or do not publish
+  the date. The monitor's page says so, and Noct never alerts about it.
+- **On the expiry date** Noct asks the registry again, within 15 minutes after the date passes.
+  Until the registry answers, the web says that the date has passed, not that the domain has
+  expired. Some registries extend the date by themselves at that moment: Noct then shows the new
+  date and sends no "expired" alert, even if the renewal is not paid yet.
+- **A domain that disappears.** If the registry gave a date before and then says that it does not
+  know the domain, Noct alerts once with the last known date, and again only if the domain comes
+  back and disappears again. It stays in **Needs attention** until then.
+- **An alert is not an incident**, and it does not change the monitor's status. A webhook gets the
+  event `domain.expiring`, with `domainState` as `expiring`, `expired` or `not_found`.
+
+**Connections that this makes.** Only while an active `http` monitor has the option on and a
+public domain name, Noct connects over `https` to:
+
+- `data.iana.org`, at most once a week if it answers, for the list of registries. The answer is
+  kept as `rdap-dns.json` in `DATA_DIR`.
+- the RDAP server of the domain's registry, once a day for each domain. The request has the
+  domain name and the version of Noct, nothing about you or your installation. The registry
+  sees the IP address of your server, as with any request, and can pass Noct on to another
+  server of its own.
+
+After an error, Noct tries again after 1 hour, then 6 hours, then daily, or later if the server
+asks for that.
+
+Noct refuses to connect to a private, loopback or other non-public address for a lookup, also
+when a public name points to one. With a proxy in `HTTPS_PROXY`, lookups go through the proxy,
+which resolves the names itself: Noct then refuses only a private address written in the URL, so
+limit what the proxy can reach.
+
+**To turn it off**, clear the option in each `http` monitor. Noct then makes none of these
+connections. A paused monitor makes none either.
+
 ## API, metrics and automation
 
 **API keys.** Create a key in Settings and send it as `Authorization: Bearer noct_…`.
@@ -1241,6 +1294,7 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
 | `internal/runner`, `internal/scheduler` | Check scheduling and live monitor state |
 | `internal/stats` | Heartbeat writer and rollups |
 | `internal/notify` | Alert channels and the delivery queue |
+| `internal/domain` | Domain expiry dates from the registries, and their alerts |
 | `internal/docker` | Read-only Docker Engine API client |
 | `internal/memory` | Memory readings of the host and containers |
 | `internal/purge` | Retention job |

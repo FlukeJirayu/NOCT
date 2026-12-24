@@ -45,11 +45,16 @@ func TestNtfyPayload(t *testing.T) {
 		{"monitor.still_down", 5, "rotating_light", "/monitors/1"},
 		{"monitor.up", 3, "white_check_mark", "/monitors/1"},
 		{"cert.expiring", 3, "warning", "/monitors/1"},
+		{"domain.expiring", 3, "warning", "/monitors/1"},
 		{"test", 3, "bell", "/notifications"},
 		{"some.new_event", 3, "bell", "/monitors/1"},
 	} {
 		e := testEvent
 		e.Event = tc.event
+		title := e.Monitor.Name
+		if tc.event == "domain.expiring" { // about the domain, which can have several monitors
+			e.Domain, title = "example.com", "example.com"
+		}
 		if err := w.Send(context.Background(), "ntfy", string(config), e); err != nil {
 			t.Fatal(err)
 		}
@@ -57,7 +62,7 @@ func TestNtfyPayload(t *testing.T) {
 		if err := json.Unmarshal(got.body, &body); err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]any{"topic": "alerts", "title": "เว็บหลัก", "message": Text(e), "priority": tc.priority, "tags": []any{tc.tag}, "click": w.BaseURL + tc.click}
+		want := map[string]any{"topic": "alerts", "title": title, "message": Text(e), "priority": tc.priority, "tags": []any{tc.tag}, "click": w.BaseURL + tc.click}
 		if got.uri != "POST /" || !reflect.DeepEqual(body, want) {
 			t.Errorf("%s: %s %v\nwant POST / %v", tc.event, got.uri, body, want)
 		}
