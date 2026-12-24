@@ -621,3 +621,85 @@ func TestPinnedMigrationKeepsMonitors(t *testing.T) {
 		t.Errorf("pinned = %s (%v), want 0,0", pins, err)
 	}
 }
+
+// 00017: monitors keep every column, link and history row, and no window exists. Then a window
+// goes with its target rows, a deleted monitor only takes its own row, and the window stays.
+func TestMaintenanceMigrationKeepsMonitors(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 15); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO monitors (id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers, pinned)
+			VALUES (3, 'web', 'docker', 61, 31, 11, 2, 3, 1, 'down', '["t"]', '{"containers":["web"]}', 'tok', 1001, 'ca', 1002, 1003, '["web"]', 1),
+			(5, 'site', 'http', 60, NULL, 10, 0, 0, 0, 'up', '[]', '{}', NULL, NULL, NULL, 1, 1, NULL, 0)`,
+		`INSERT INTO notifications (name, type, is_default, config, created_at) VALUES ('n', 'discord', 0, '{}', 1)`,
+		`INSERT INTO monitor_notifications VALUES (3, 1)`,
+		`INSERT INTO heartbeats_raw VALUES (3, 1, 'down', 1, NULL, 2, 1), (3, 2, 'down', 1, NULL, 3, 2)`,
+		`INSERT INTO heartbeats_10m VALUES (3, 0, 4, 2, 0, 5, 1, 9)`,
+		`INSERT INTO heartbeats_1h VALUES (3, 0, 4, 2, 0, 5, 1, 9)`,
+		`INSERT INTO status_changes VALUES (3, 1, 'down', NULL, NULL)`,
+		`INSERT INTO incidents (monitor_id, started_at, alerts_recorded) VALUES (3, 1, 1)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	const all = `SELECT (SELECT json_group_array(json_array(id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers, pinned)) FROM monitors)
+		|| (SELECT count(*) FROM monitor_notifications) || (SELECT count(*) FROM status_changes) || (SELECT count(*) FROM incidents WHERE ended_at IS NULL)
+		|| (SELECT json_group_array(json_array(time, status, retries, down_count)) FROM heartbeats_raw)
+		|| (SELECT json_group_array(json_array(up, down, maintenance, avg_ms)) FROM (SELECT * FROM heartbeats_10m UNION ALL SELECT * FROM heartbeats_1h))`
+	var before, after string
+	if err := db.QueryRowContext(ctx, all).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.R.QueryRowContext(ctx, all).Scan(&after); err != nil || after != before {
+		t.Errorf("after the migration = %s (%v), want %s", after, err, before)
+	}
+	if rows, err := st.ListMaintenanceWindows(ctx); err != nil || len(rows) != 0 {
+		t.Errorf("windows = %+v (%v), want none", rows, err)
+	}
+
+	from, to := int64(1), int64(2)
+	w, err := st.CreateMaintenanceWindow(ctx, CreateMaintenanceWindowParams{Name: "w", Target: "monitors", Kind: "once", StartsAt: &from, EndsAt: &to})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{3, 5} {
+		if err := st.AddMaintenanceMonitor(ctx, AddMaintenanceMonitorParams{WindowID: w.ID, MonitorID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.AddMaintenanceMonitor(ctx, AddMaintenanceMonitorParams{WindowID: w.ID, MonitorID: 99}); err == nil {
+		t.Error("a target row for a monitor that does not exist was accepted")
+	}
+	targets := func() (n int) {
+		rows, err := st.ListMaintenanceMonitors(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rows)
+	}
+	for _, id := range []int64{3, 5} { // the second is the last target
+		if _, err := st.DeleteMonitor(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := st.GetMaintenanceWindow(ctx, w.ID); err != nil || got.Target != "monitors" || targets() != 0 {
+		t.Errorf("after both monitors went: %+v (%v), %d targets; want the empty window", got, err, targets())
+	}
+}

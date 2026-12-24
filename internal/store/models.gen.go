@@ -91,6 +91,30 @@ type IncidentNotification struct {
 	Outcome        *string
 }
 
+type MaintenanceWindow struct {
+	ID          int64
+	Name        string
+	Note        string
+	Target      string
+	Tag         *string
+	Kind        string
+	StartsAt    *int64
+	EndsAt      *int64
+	Days        *string
+	StartTime   *string
+	DurationMin *int64
+	Zone        *string
+	EndDate     *string
+	CutAt       *int64
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
+type MaintenanceWindowMonitor struct {
+	WindowID  int64
+	MonitorID int64
+}
+
 type Memory10m struct {
 	SeriesID int64
 	Bucket   int64
