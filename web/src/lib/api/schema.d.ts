@@ -535,9 +535,9 @@ export interface components {
          */
         MonitorStatus: "up" | "down" | "pending" | "maintenance" | "paused";
         /** @enum {string} */
-        MonitorType: "http" | "tcp" | "ping" | "dns" | "push" | "docker" | "memory";
+        MonitorType: "http" | "tcp" | "ping" | "dns" | "push" | "docker" | "memory" | "metric";
         /**
-         * @description Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` / `memory` must be set, matching `type`.
+         * @description Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` / `memory` / `metric` must be set, matching `type`.
          *     Flat shape (instead of oneOf) keeps oapi-codegen and openapi-typescript output simple.
          *     `timeoutSeconds` must be below `intervalSeconds` and `retryIntervalSeconds`.
          */
@@ -584,6 +584,7 @@ export interface components {
             push?: components["schemas"]["PushConfig"];
             docker?: components["schemas"]["DockerConfig"];
             memory?: components["schemas"]["MemoryConfig"];
+            metric?: components["schemas"]["MetricConfig"];
         };
         HttpConfig: {
             /**
@@ -695,6 +696,49 @@ export interface components {
              * @enum {string}
              */
             unit: "percent" | "mb";
+        };
+        /**
+         * @description Reads one metric from a Prometheus text-format endpoint (any exporter) on each check.
+         *     Down while the value is above (`gt`) or below (`lt`) the threshold; a value equal to
+         *     the threshold is up. Down also when the endpoint cannot be read, no series matches,
+         *     or the value is NaN.
+         */
+        MetricConfig: {
+            /**
+             * Format: uri
+             * @example http://gpu-exporter:9835/metrics
+             */
+            url: string;
+            /**
+             * @description Full series name, for a histogram or summary with its suffix
+             * @example nvidia_smi_temperature_gpu
+             */
+            metric: string;
+            /**
+             * @description Only series with all of these label values count. Exact match. A name has up to
+             *     200 letters, digits and `_`, and does not start with a digit. A value has no
+             *     control characters.
+             * @default {}
+             * @example {
+             *       "gpu": "0"
+             *     }
+             */
+            labels: {
+                [key: string]: string;
+            };
+            /**
+             * @description Turns several matching series into one value. NaN series are skipped
+             * @default max
+             * @enum {string}
+             */
+            aggregate: "max" | "min" | "sum" | "avg";
+            /**
+             * @description Down while the value is: gt = greater than, lt = less than the threshold
+             * @enum {string}
+             */
+            op: "gt" | "lt";
+            /** Format: double */
+            threshold: number;
         };
         /** @description The machine Noct runs on. used + cache + free = total */
         HostMemory: {

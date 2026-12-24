@@ -9,7 +9,17 @@
 	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { resolve } from '$app/paths';
-	import { formField, toInput, type FormState, type MonitorInput } from '#lib/monitor-form.js';
+	import { tick } from 'svelte';
+	import {
+		applyPreset,
+		formField,
+		labelProblem,
+		metricPresets,
+		toInput,
+		withType,
+		type FormState,
+		type MonitorInput
+	} from '#lib/monitor-form.js';
 	import type { components } from '#lib/api/schema.js';
 	import { api } from '#lib/api/client.js';
 	import { copyText } from '#lib/clipboard.js';
@@ -30,7 +40,8 @@
 	let { title, initial, channels, lockType = false, pushUrl, onsave, oncancel }: Props = $props();
 	let copied = $state<boolean | 'manual'>(false);
 	let pushField = $state<HTMLInputElement | null>(null);
-	const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker', 'memory'] as const;
+	const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker', 'memory', 'metric'] as const;
+	const exporters = [...new Set(metricPresets.map((p) => p.exporter))];
 	const recordTypes = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as const;
 
 	async function copy() {
@@ -60,14 +71,38 @@
 	let busy = $state(false);
 	const L = t.monitor.fields;
 
-	async function submit(e: SubmitEvent) {
+	// What to show for a 422 error. A metric field says what it expects; the rest show the
+	// server's text.
+	function errorText(key: keyof typeof errors, message: string) {
+		const own: Partial<Record<typeof key, string>> = t.monitor.metricErrors;
+		if (f.type === 'metric' && own[key]) return own[key];
+		return key === 'form' ? message : `${t.monitor.invalid}: ${message}`;
+	}
+
+	// A long form can hide the error, above all on a phone; focus scrolls it into view.
+	async function submit(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
 		e.preventDefault();
+		const form = e.currentTarget; // null after the first await
+		await save();
+		await tick();
+		form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+	}
+
+	async function save() {
+		const bad = f.type === 'metric' && labelProblem(f.labels);
+		if (bad) {
+			errors = { labels: t.monitor.labelErrors[bad.kind](bad.at) };
+			return;
+		}
 		busy = true;
 		try {
 			const p = await onsave(toInput(f), replace ? replaceable.map((m) => m.id) : []);
 			errors = {};
 			if (p) {
-				for (const err of p.errors ?? []) errors[formField(err.field)] ??= err.message;
+				for (const err of p.errors ?? []) {
+					const key = formField(err.field);
+					errors[key] ??= errorText(key, err.message);
+				}
 				if (!p.errors?.length) errors.form = p.title;
 			}
 		} catch {
@@ -79,8 +114,8 @@
 </script>
 
 {#snippet err(key: keyof FormState)}
-	{#if errors[key]}<p id="{key}-error" class="text-sm text-destructive">
-			{t.monitor.invalid}: {errors[key]}
+	{#if errors[key]}<p id="{key}-error" class="text-sm wrap-anywhere text-destructive">
+			{errors[key]}
 		</p>{/if}
 {/snippet}
 
@@ -94,16 +129,20 @@
 		| 'port'
 		| 'threshold'
 		| 'packets',
-	label: string
+	label: string,
+	step?: 'any',
+	hint?: string // id of a hint shown elsewhere
 )}
 	<div class="grid gap-2">
 		<Label for={key}>{label}</Label>
 		<Input
 			id={key}
 			type="number"
+			{step}
 			bind:value={f[key]}
 			aria-invalid={!!errors[key]}
-			aria-describedby={errors[key] ? `${key}-error` : undefined}
+			aria-describedby={[hint, errors[key] && `${key}-error`].filter(Boolean).join(' ') ||
+				undefined}
 		/>
 		{@render err(key)}
 	</div>
@@ -144,6 +183,10 @@
 					<NativeSelect.Root
 						id="type"
 						bind:value={f.type}
+						onchange={(e: Event & { currentTarget: HTMLSelectElement }) => {
+							f = withType(f, e.currentTarget.value as FormState['type']);
+							errors = {}; // the types share fields, but not their rules
+						}}
 						disabled={lockType}
 						aria-describedby={lockType ? 'type-hint' : undefined}
 					>
@@ -216,16 +259,16 @@
 					{/if}
 					<div class="grid gap-2">
 						<div class="grid grid-cols-2 gap-4">
-							{@render num('threshold', L.threshold)}
+							{@render num('threshold', L.threshold, undefined, 'threshold-hint')}
 							<div class="grid content-start gap-2">
 								<Label for="unit">{L.unit}</Label>
-								<NativeSelect.Root id="unit" bind:value={f.unit}>
+								<NativeSelect.Root id="unit" bind:value={f.unit} aria-describedby="threshold-hint">
 									<NativeSelect.Option value="percent">%</NativeSelect.Option>
 									<NativeSelect.Option value="mb">MB</NativeSelect.Option>
 								</NativeSelect.Root>
 							</div>
 						</div>
-						<p class="text-xs text-muted-foreground">
+						<p id="threshold-hint" class="text-xs text-muted-foreground">
 							{f.unit === 'mb'
 								? L.thresholdMbHint
 								: f.memoryOf === 'host'
@@ -233,6 +276,110 @@
 									: L.thresholdLimitHint}
 						</p>
 					</div>
+				{:else if f.type === 'metric'}
+					{#if !lockType}
+						<div class="grid gap-2">
+							<Label for="preset">{L.preset}</Label>
+							<NativeSelect.Root
+								id="preset"
+								class="max-w-full"
+								aria-describedby="preset-hint"
+								onchange={(e: Event & { currentTarget: HTMLSelectElement }) =>
+									(f = applyPreset(f, e.currentTarget.value))}
+							>
+								<NativeSelect.Option value="">{L.presetNone}</NativeSelect.Option>
+								{#each exporters as exporter (exporter)}
+									<NativeSelect.OptGroup label={exporter}>
+										{#each metricPresets.filter((p) => p.exporter === exporter) as p (p.id)}
+											<NativeSelect.Option value={p.id}>
+												{t.monitor.presets[p.kind]}
+											</NativeSelect.Option>
+										{/each}
+									</NativeSelect.OptGroup>
+								{/each}
+							</NativeSelect.Root>
+							<p id="preset-hint" class="text-xs text-muted-foreground">{L.presetHint}</p>
+						</div>
+					{/if}
+					<div class="grid gap-2">
+						<Label for="url">{L.exporterUrl}</Label>
+						<Input
+							id="url"
+							type="url"
+							bind:value={f.url}
+							required
+							aria-invalid={!!errors.url}
+							aria-describedby="url-hint{errors.url ? ' url-error' : ''}"
+						/>
+						<p id="url-hint" class="text-xs text-muted-foreground">{L.exporterUrlHint}</p>
+						{@render err('url')}
+					</div>
+					<div class="grid gap-2">
+						<Label for="metric">{L.metric}</Label>
+						<Input
+							id="metric"
+							bind:value={f.metric}
+							required
+							autocapitalize="off"
+							spellcheck="false"
+							class="font-mono"
+							aria-invalid={!!errors.metric}
+							aria-describedby={errors.metric ? 'metric-error' : undefined}
+						/>
+						{@render err('metric')}
+					</div>
+					<div class="grid gap-2">
+						<Label for="labels">{L.labels}</Label>
+						<Textarea
+							id="labels"
+							bind:value={f.labels}
+							rows={2}
+							autocapitalize="off"
+							spellcheck="false"
+							class="font-mono"
+							aria-invalid={!!errors.labels}
+							aria-describedby="labels-hint{errors.labels ? ' labels-error' : ''}"
+						/>
+						<p id="labels-hint" class="text-xs text-muted-foreground">{L.labelsHint}</p>
+						{@render err('labels')}
+					</div>
+					<div class="grid gap-2">
+						<div class="grid grid-cols-2 gap-4">
+							<div class="grid content-start gap-2">
+								<Label for="op">{L.op}</Label>
+								<NativeSelect.Root
+									id="op"
+									class="w-full"
+									bind:value={f.op}
+									aria-invalid={!!errors.op}
+									aria-describedby="threshold-hint{errors.op ? ' op-error' : ''}"
+								>
+									{#each ['gt', 'lt'] as const as op (op)}
+										<NativeSelect.Option value={op}>{L.ops[op]}</NativeSelect.Option>
+									{/each}
+								</NativeSelect.Root>
+								{@render err('op')}
+							</div>
+							{@render num('threshold', L.limit, 'any', 'threshold-hint')}
+						</div>
+						<p id="threshold-hint" class="text-xs text-muted-foreground">{L.limitHint}</p>
+					</div>
+					<div class="grid gap-2">
+						<Label for="aggregate">{L.aggregate}</Label>
+						<NativeSelect.Root
+							id="aggregate"
+							bind:value={f.aggregate}
+							aria-invalid={!!errors.aggregate}
+							aria-describedby="aggregate-hint{errors.aggregate ? ' aggregate-error' : ''}"
+						>
+							{#each ['max', 'min', 'sum', 'avg'] as const as a (a)}
+								<NativeSelect.Option value={a}>{L.aggregates[a]}</NativeSelect.Option>
+							{/each}
+						</NativeSelect.Root>
+						<p id="aggregate-hint" class="text-xs text-muted-foreground">{L.aggregateHint}</p>
+						{@render err('aggregate')}
+					</div>
+					<p class="text-xs text-muted-foreground">{L.metricHint}</p>
 				{:else if f.type === 'push'}
 					<div class="grid gap-2 rounded-md border bg-muted/40 p-3">
 						{#if pushUrl}

@@ -1,6 +1,7 @@
 package check
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -90,6 +92,70 @@ func TestHTTP(t *testing.T) {
 	r := h.Check(context.Background(), HTTPConfig{URL: "http://127.0.0.1:1/?token=secret"}, time.Second)
 	if r.OK || r.ResponseMs != nil || !strings.Contains(r.Message, "refused") || strings.Contains(r.Message, "secret") {
 		t.Errorf("closed port = %+v", r)
+	}
+}
+
+// What a hostile or broken server sends must not reach the message.
+func TestResponseErrorMessages(t *testing.T) {
+	const broken = "net/http: HTTP/1.x transport connection broken: "
+	h := NewHTTP()
+	for _, tc := range []struct {
+		name, response, want string // a want ending in … is only the start
+	}{
+		{"huge Location", "HTTP/1.1 302 Found\r\nLocation: http://[bad" + strings.Repeat("A", 500_000) + "\r\n\r\n", "invalid redirect"},
+		{"credentials in Location", "HTTP/1.1 302 Found\r\nLocation: http://u:sekret@x:zz/<script>\r\n\r\n", "invalid redirect"},
+		{"redirect to another scheme", "HTTP/1.1 302 Found\r\nLocation: " + strings.Repeat("a", 300_000) + "://x\r\n\r\n", "invalid redirect"},
+		{"redirect to a huge host", "HTTP/1.1 302 Found\r\nLocation: http://u:sekret@" + strings.Repeat("a", 300_000) + "/\r\n\r\n", "dial tcp: lookup aaa…"},
+		{"huge status line", strings.Repeat("Z", 300_000) + "\r\n\r\n", broken + "malformed HTTP response"},
+		{"huge Content-Length", "HTTP/1.1 200 OK\r\nContent-Length: " + strings.Repeat("Z", 180_000) + "\r\n\r\n", broken + "bad Content-Length"},
+		{"bad header", "HTTP/1.1 200 OK\r\nsekret\"<script>\r\n\r\n", broken + "malformed MIME header: missing colon"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			url := rawServer(t, tc.response)
+			for kind, got := range map[string]Result{
+				"http":   h.Check(context.Background(), HTTPConfig{URL: url}, 5*time.Second),
+				"metric": h.Metric(context.Background(), MetricConfig{URL: url, Metric: "m", Aggregate: Max, Op: GT}, 5*time.Second),
+			} {
+				msg := got.Message
+				start, cut := strings.CutSuffix(tc.want, "…")
+				if cut && (!strings.HasPrefix(msg, start) || !strings.HasSuffix(msg, "…") || utf8.RuneCountInString(msg) != maxMessage+1) || !cut && msg != tc.want || got.OK {
+					t.Errorf("%s = %v, %d bytes, %.300q, want %q", kind, got.OK, len(msg), msg, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// rawServer answers every connection with response, which need not be valid HTTP.
+func rawServer(t *testing.T, response string) string {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = conn.Close() }()
+				if _, err := http.ReadRequest(bufio.NewReader(conn)); err == nil {
+					_, _ = io.WriteString(conn, response)
+				}
+			}()
+		}
+	}()
+	return "http://" + l.Addr().String()
+}
+
+func TestClip(t *testing.T) {
+	fits := strings.Repeat("é", maxMessage)
+	for in, want := range map[string]string{"": "", fits: fits, fits + "x": fits + "…"} {
+		if got := clip(in); got != want {
+			t.Errorf("clip(%d bytes) = %q", len(in), got)
+		}
 	}
 }
 

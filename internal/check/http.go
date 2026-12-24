@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// Result of one probe. Message is empty when OK.
+// Result of one probe. Message says why it failed; memory and metric also give the reading when OK.
 type Result struct {
 	OK         bool
 	ResponseMs *int // nil when no response arrived
@@ -54,10 +54,10 @@ const maxBody = 1 << 20
 
 const userAgent = "Noct/1 (uptime check)"
 
-// HTTP holds the two shared transports. Keep-alive is off so every check
+// HTTP holds the shared transports; direct ignores HTTP_PROXY. Keep-alive is off so every check
 // opens a fresh connection and sees the current certificate.
 type HTTP struct {
-	verify, insecure *http.Transport
+	verify, insecure, direct *http.Transport
 }
 
 func NewHTTP() *HTTP {
@@ -65,7 +65,9 @@ func NewHTTP() *HTTP {
 	base.DisableKeepAlives = true
 	insecure := base.Clone()
 	insecure.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // user opted in with ignoreTls
-	return &HTTP{verify: base, insecure: insecure}
+	direct := base.Clone()
+	direct.Proxy = nil
+	return &HTTP{verify: base, insecure: insecure, direct: direct}
 }
 
 // Check probes cfg.URL. timeout covers connect, headers and body.
@@ -144,6 +146,8 @@ func (h *HTTP) Check(ctx context.Context, cfg HTTPConfig, timeout time.Duration)
 	return r
 }
 
+// describe turns an error into a short message for the history and alerts, without the URL or
+// text the server sent.
 func describe(ctx context.Context, err error, timeout time.Duration) string {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return fmt.Sprintf("timeout after %s", timeout)
@@ -153,7 +157,26 @@ func describe(ctx context.Context, err error, timeout time.Duration) string {
 	if errors.As(err, &ue) {
 		err = ue.Err
 	}
-	return err.Error()
+	msg := err.Error()
+	// net/http has no type for these; both come from a redirect, as a monitor's URL is validated.
+	if strings.HasPrefix(msg, "failed to parse Location header") || strings.HasPrefix(msg, "unsupported protocol scheme") {
+		return "invalid redirect"
+	}
+	// Go quotes the response bytes it rejects. Certificate errors quote only a reason and a name.
+	var ce *tls.CertificateVerificationError
+	if !errors.As(err, &ce) {
+		msg, _, _ = strings.Cut(msg, `"`)
+		msg = strings.TrimRight(msg, " :=")
+	}
+	return clip(msg)
+}
+
+// clip shortens s to maxMessage characters and marks the cut.
+func clip(s string) string {
+	if r := []rune(s); len(r) > maxMessage {
+		return string(r[:maxMessage]) + "…"
+	}
+	return s
 }
 
 // statusAccepted matches code against entries like "200-299" or "401". Entries are

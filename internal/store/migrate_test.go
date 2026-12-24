@@ -10,7 +10,7 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// The rebuilds of monitors in 00002 and 00007 must keep rows, links, cert alerts and the id counter.
+// The rebuilds of monitors in 00002, 00007 and 00009 must keep rows, links, cert alerts and the id counter.
 func TestDockerTypeMigrationKeepsData(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "m.db")
@@ -260,5 +260,79 @@ func TestAutoContainersMigration(t *testing.T) {
 	var links, beats, changes, seen int
 	if err := st.R.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM monitor_notifications), (SELECT count(*) FROM heartbeats_raw), (SELECT count(*) FROM status_changes), (SELECT count(*) FROM docker_seen)`).Scan(&links, &beats, &changes, &seen); err != nil || links != 1 || beats != 1 || changes != 1 || seen != 7 {
 		t.Errorf("links %d, heartbeats %d, changes %d, seen %d (%v); want 1, 1, 1, 7", links, beats, changes, seen, err)
+	}
+}
+
+// 00009 rebuilds monitors again: every column, link and history row must survive.
+func TestMetricTypeMigrationKeepsData(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 8); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		// Every column has its own value, so a shifted copy shows.
+		`INSERT INTO monitors (name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers)
+			VALUES ('web', 'docker', 61, 31, 11, 2, 3, 1, 'down', '["t"]', '{"containers":["web"]}', 'tok', 1001, 'ca', 1002, 1003, '["web"]')`,
+		`INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
+			VALUES ('gone', 'http', 60, 10, 0, 0, 0, 'up', '[]', '{}', 1, 1)`,
+		`DELETE FROM monitors WHERE id = 2`,
+		`INSERT INTO notifications (name, type, is_default, config, created_at) VALUES ('n', 'discord', 0, '{}', 1)`,
+		`INSERT INTO monitor_notifications VALUES (1, 1)`,
+		`INSERT INTO cert_alerts_sent VALUES (1, 21, 'fp')`,
+		`INSERT INTO heartbeats_raw VALUES (1, 1, 'down', 1, NULL, 0, 0)`,
+		`INSERT INTO status_changes VALUES (1, 1, 'down', NULL, NULL)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	const all = `SELECT json_array(id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers) FROM monitors`
+	var before, after string
+	if err := db.QueryRowContext(ctx, all).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.W.QueryRowContext(ctx, all).Scan(&after); err != nil || after != before {
+		t.Errorf("monitor after the migration = %s (%v), want %s", after, err, before)
+	}
+	const linked = `SELECT (SELECT count(*) FROM monitor_notifications) || ' ' || (SELECT count(*) FROM cert_alerts_sent) || ' ' || (SELECT count(*) FROM heartbeats_raw) || ' ' || (SELECT count(*) FROM status_changes)`
+	for q, want := range map[string]string{
+		linked: "1 1 1 1",
+		"SELECT seq FROM sqlite_sequence WHERE name = 'monitors'": "2", // a deleted id is not reused
+		"PRAGMA foreign_keys":                           "1",
+		"SELECT count(*) FROM pragma_foreign_key_check": "0",
+	} {
+		var got string
+		if err := st.W.QueryRowContext(ctx, q).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %s (%v), want %s", q, got, err, want)
+		}
+	}
+	insert := `INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
+		VALUES ('m', ?, 60, 10, 0, 0, 0, 'pending', '[]', '{}', 1, 1)`
+	if _, err := st.W.ExecContext(ctx, insert, "metric"); err != nil {
+		t.Errorf("metric type rejected after migration: %v", err)
+	}
+	if _, err := st.W.ExecContext(ctx, insert, "nope"); err == nil {
+		t.Error("unknown type accepted after migration")
+	}
+	if _, err := st.W.ExecContext(ctx, "DELETE FROM monitors WHERE id = 1"); err != nil {
+		t.Fatal(err)
+	}
+	var links int
+	if err := st.W.QueryRowContext(ctx, "SELECT count(*) FROM monitor_notifications").Scan(&links); err != nil || links != 0 {
+		t.Errorf("%d links left (%v): ON DELETE CASCADE no longer works after the rebuild", links, err)
 	}
 }

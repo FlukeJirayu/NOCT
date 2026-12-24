@@ -892,12 +892,12 @@ components:
 
     MonitorType:
       type: string
-      enum: [http, tcp, ping, dns, push, docker, memory]
+      enum: [http, tcp, ping, dns, push, docker, memory, metric]
 
     MonitorInput:
       type: object
       description: |
-        Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` / `memory` must be set, matching `type`.
+        Exactly one of `http` / `tcp` / `ping` / `dns` / `push` / `docker` / `memory` / `metric` must be set, matching `type`.
         Flat shape (instead of oneOf) keeps oapi-codegen and openapi-typescript output simple.
         `timeoutSeconds` must be below `intervalSeconds` and `retryIntervalSeconds`.
       required: [name, type]
@@ -953,6 +953,7 @@ components:
         push: { $ref: "#/components/schemas/PushConfig" }
         docker: { $ref: "#/components/schemas/DockerConfig" }
         memory: { $ref: "#/components/schemas/MemoryConfig" }
+        metric: { $ref: "#/components/schemas/MetricConfig" }
 
     HttpConfig:
       type: object
@@ -1072,6 +1073,43 @@ components:
           description: |
             percent: of the host's memory, or of the container's own limit (of the host's
             memory if it has none). mb: units of 1024 * 1024 bytes
+
+    MetricConfig:
+      type: object
+      required: [url, metric, op, threshold]
+      description: |
+        Reads one metric from a Prometheus text-format endpoint (any exporter) on each check.
+        Down while the value is above (`gt`) or below (`lt`) the threshold; a value equal to
+        the threshold is up. Down also when the endpoint cannot be read, no series matches,
+        or the value is NaN.
+      properties:
+        url: { type: string, format: uri, examples: ["http://gpu-exporter:9835/metrics"] }
+        metric:
+          type: string
+          maxLength: 200
+          pattern: "^[a-zA-Z_:][a-zA-Z0-9_:]*$"
+          description: Full series name, for a histogram or summary with its suffix
+          examples: [nvidia_smi_temperature_gpu]
+        labels:
+          type: object
+          maxProperties: 20
+          additionalProperties: { type: string, maxLength: 500 }
+          default: {}
+          description: |
+            Only series with all of these label values count. Exact match. A name has up to
+            200 letters, digits and `_`, and does not start with a digit. A value has no
+            control characters.
+          examples: [{ gpu: "0" }]
+        aggregate:
+          type: string
+          enum: [max, min, sum, avg]
+          default: max
+          description: Turns several matching series into one value. NaN series are skipped
+        op:
+          type: string
+          enum: [gt, lt]
+          description: "Down while the value is: gt = greater than, lt = less than the threshold"
+        threshold: { type: number, format: double }
 
     HostMemory:
       type: object
