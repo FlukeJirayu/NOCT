@@ -150,7 +150,9 @@
 			</span>
 			<span class="text-sm tabular-nums">{formatBytes(c.usedBytes)}</span>
 			<span class="col-span-2 h-1 rounded-xs bg-muted" aria-hidden="true">
-				<span class="block h-full rounded-xs bg-primary/70" style="width: {pct(c.usedBytes, max)}%"
+				<span
+					class="block h-full rounded-xs {nearLimit(c) ? 'bg-status-pending' : 'bg-primary/70'}"
+					style="width: {pct(c.usedBytes, max)}%"
 				></span>
 			</span>
 		</button>

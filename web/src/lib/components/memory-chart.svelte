@@ -4,6 +4,7 @@
 	import type { components } from '#lib/api/schema.js';
 	import { formatBytes } from '#lib/memory.js';
 	import { locale, t } from '#lib/strings.js';
+	import { theme } from '#lib/theme.svelte.js';
 
 	type Series = {
 		name: string;
@@ -27,6 +28,9 @@
 	const full = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 	const empty = $derived(series.every((s) => s.points.length === 0));
 
+	// The canvas does not inherit the page font.
+	const AXIS_FONT = '12px "Inter Variable", "Noto Sans Thai", sans-serif';
+
 	function css(name: string) {
 		return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 	}
@@ -47,6 +51,7 @@
 	// Rebuilt when data or size changes, as in response-chart.
 	$effect(() => {
 		if (!box || width === 0) return;
+		void theme.dark; // colours are read from CSS below: redraw when the theme changes
 		const fg = css('--muted-foreground');
 		const line = css('--border');
 		const grid = { stroke: line, width: 1, dash: [4, 4] };
@@ -63,6 +68,7 @@
 				axes: [
 					{
 						stroke: fg,
+						font: AXIS_FONT,
 						grid,
 						ticks: { stroke: line },
 						// Dates only: one label a day at most.
@@ -72,6 +78,7 @@
 					},
 					{
 						stroke: fg,
+						font: AXIS_FONT,
 						grid,
 						ticks: { stroke: line },
 						size: 72,
