@@ -79,7 +79,7 @@
 				monitors: searchItems(items, query, (m) => ({
 					name: m.name,
 					others: searchFields(m),
-					problem: statuses.indexOf(m.status)
+					problem: statuses.indexOf(m.status) * 2 + (m.pinned ? 0 : 1)
 				})).map((m) => m.id),
 				containers: query
 					? searchItems(containers, query, (c) => ({

@@ -8,20 +8,24 @@
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { pinnedShown } from '#lib/monitor-list.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { navGroups } from '#lib/nav.js';
-	import { t } from '#lib/strings.js';
+	import { statusLook } from '#lib/status-look.js';
+	import { locale, t } from '#lib/strings.js';
 
 	// onnavigate closes the drawer on small screens.
 	type Props = { username: string; onlogout: () => void; onnavigate?: () => void };
 	let { username, onlogout, onnavigate }: Props = $props();
 
+	const uid = $props.id(); // the menu is in the page twice: here and in the drawer
 	const path = $derived(page.url.pathname);
 	// While the statuses are old: their count without a colour, or a question mark for "all up".
 	const old = $derived(monitors.old && monitors.items.length > 0);
 	const problem = $derived(
 		monitors.counts.down ? 'down' : monitors.counts.warning ? 'warning' : null
 	);
+	const pins = $derived(pinnedShown(monitors.items, locale));
 </script>
 
 <div class="flex h-full flex-col bg-sidebar text-sidebar-foreground">
@@ -33,7 +37,7 @@
 	>
 		<AppLogo />
 	</a>
-	<nav aria-label={t.nav.main} class="grid gap-5 overflow-y-auto px-3">
+	<nav aria-label={t.nav.main} class="grid grid-cols-1 gap-5 overflow-y-auto px-3">
 		{#each navGroups as g (g.label)}
 			<div>
 				<p class="px-2.5 pb-1.5 text-xs text-muted-foreground">{g.label}</p>
@@ -67,6 +71,46 @@
 				</ul>
 			</div>
 		{/each}
+		<!-- Last, so that a pin does not move the pages above. -->
+		{#if pins.total}
+			<div>
+				<p id="{uid}-pinned" class="px-2.5 pb-1.5 text-xs text-muted-foreground">
+					{t.monitor.pinned}
+				</p>
+				<ul aria-labelledby="{uid}-pinned" class="grid grid-cols-1 gap-0.5 pb-3">
+					{#each pins.shown as m (m.id)}
+						{const href = $derived(resolve('/monitors/[id]', { id: String(m.id) }))}
+						{const look = $derived(old ? statusLook.paused : statusLook[m.status])}
+						{const Icon = $derived(old ? CircleQuestionMark : look.icon)}
+						{const word = $derived(t.status[m.status])}
+						<li>
+							<a
+								{href}
+								aria-current={path === href ? 'page' : undefined}
+								title={m.name}
+								onclick={onnavigate}
+								class="flex h-11 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-foreground lg:h-9"
+							>
+								<Icon class="size-4 shrink-0 {look.cls}" aria-hidden="true" />
+								<span class="min-w-0 truncate">{m.name}</span>
+								<span class="sr-only">{old ? t.live.lastKnown(word) : word}</span>
+							</a>
+						</li>
+					{/each}
+					{#if pins.total > pins.shown.length}
+						<li>
+							<a
+								href={resolve('/monitors?pinned=1')}
+								onclick={onnavigate}
+								class="flex h-11 items-center rounded-md px-2.5 text-sm text-link hover:bg-muted lg:h-9"
+							>
+								{t.monitor.allPinned(pins.total)}
+							</a>
+						</li>
+					{/if}
+				</ul>
+			</div>
+		{/if}
 	</nav>
 	<div class="mt-auto flex items-center gap-1 border-t border-sidebar-border py-3 pr-3 pl-5">
 		<p class="min-w-0 flex-1 truncate text-sm" title={t.loggedInAs(username)}>

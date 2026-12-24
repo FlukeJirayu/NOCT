@@ -17,6 +17,8 @@
 	import { DropdownMenu } from 'bits-ui';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import Pause from '@lucide/svelte/icons/pause';
+	import Pin from '@lucide/svelte/icons/pin';
+	import PinOff from '@lucide/svelte/icons/pin-off';
 	import Play from '@lucide/svelte/icons/play';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Trash from '@lucide/svelte/icons/trash-2';
@@ -37,9 +39,10 @@
 		selected: boolean;
 		onselect: (on: boolean) => void;
 		ontoggle: () => void;
+		onpin: () => void;
 		ondelete: () => void;
 	};
-	let { m, cause, wide, selected, onselect, ontoggle, ondelete }: Props = $props();
+	let { m, cause, wide, selected, onselect, ontoggle, onpin, ondelete }: Props = $props();
 	const paused = $derived(m.status === 'paused');
 	const cell = $derived(wide ? 'cell' : undefined);
 	const checked = $derived(m.lastCheckedAt ? new Date(m.lastCheckedAt) : null);
@@ -82,6 +85,13 @@
 						: ''}"
 					title={m.name}
 				>
+					{#if m.pinned}
+						<span class="sr-only">{t.monitor.pinned}</span>
+						<Pin
+							class="mr-0.5 inline size-3.5 align-[-0.125em] text-muted-foreground"
+							aria-hidden="true"
+						/>
+					{/if}
 					{m.name}
 				</span>
 				<span
@@ -186,6 +196,9 @@
 				>
 					<DropdownMenu.Item class={item} onSelect={ontoggle}>
 						{#if paused}<Play />{t.monitor.resume}{:else}<Pause />{t.monitor.pause}{/if}
+					</DropdownMenu.Item>
+					<DropdownMenu.Item class={item} onSelect={onpin}>
+						{#if m.pinned}<PinOff />{t.monitor.unpin}{:else}<Pin />{t.monitor.pin}{/if}
 					</DropdownMenu.Item>
 					<DropdownMenu.Item class={item}>
 						{#snippet child({ props })}
