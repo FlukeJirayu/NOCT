@@ -44,8 +44,8 @@ func (s *Server) BulkMonitors(ctx context.Context, req BulkMonitorsRequestObject
 		}
 	case Delete:
 		for _, id := range in.Ids {
-			r, err := s.DeleteMonitor(ctx, DeleteMonitorRequestObject{MonitorId: id})
-			if _, ok := r.(DeleteMonitor404ApplicationProblemPlusJSONResponse); ok {
+			removed, err := s.removeMonitor(ctx, id)
+			if err == nil && !removed {
 				err = sql.ErrNoRows
 			}
 			record(id, err)

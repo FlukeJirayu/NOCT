@@ -273,14 +273,22 @@ func (s *Server) DeleteMonitor(ctx context.Context, req DeleteMonitorRequestObje
 	} else if err != nil {
 		return nil, err
 	}
-	s.Runner.Remove(req.MonitorId) // stop checks and commit queued beats before the row goes
-	if _, err := s.Store.DeleteMonitor(ctx, req.MonitorId); err != nil {
+	if _, err := s.removeMonitor(ctx, req.MonitorId); err != nil {
 		return nil, err
 	}
-	id := req.MonitorId // request and event share a shape only by chance
+	return DeleteMonitor204Response{}, nil
+}
+
+// removeMonitor reports whether this call deleted the row; another request may be faster.
+func (s *Server) removeMonitor(ctx context.Context, id int64) (bool, error) {
+	s.Runner.Remove(id) // stop checks and commit queued beats before the row goes
+	n, err := s.Store.DeleteMonitor(ctx, id)
+	if err != nil || n == 0 {
+		return false, err
+	}
 	s.Hub.Publish(eventMonitorDeleted, MonitorDeletedEvent{MonitorId: id})
 	// shortcut: heartbeats, rollups and status_changes stay until the purge job.
-	return DeleteMonitor204Response{}, nil
+	return true, nil
 }
 
 func (s *Server) PauseMonitor(ctx context.Context, req PauseMonitorRequestObject) (PauseMonitorResponseObject, error) {

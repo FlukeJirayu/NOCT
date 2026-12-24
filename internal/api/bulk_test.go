@@ -158,6 +158,28 @@ func TestBulkDatabaseError(t *testing.T) {
 	}
 }
 
+// Two deletes of one monitor at the same time: only the one that removed it says done.
+func TestBulkDeleteOverlap(t *testing.T) {
+	c := loggedIn(t)
+	id := c.pushMonitor("a")
+	tx, err := c.store().W.BeginTx(t.Context(), nil) // holds both deletes at the same point
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan BulkResult, 2)
+	for range 2 {
+		go func() { results <- c.bulk("delete", []int64{id}) }()
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	a, b := <-results, <-results
+	if len(a.Done)+len(b.Done) != 1 || len(a.Failed)+len(b.Failed) != 1 {
+		t.Errorf("results %+v and %+v, want one done and one not_found", a, b)
+	}
+}
+
 // Pause, resume and attach leave an auto-created monitor to the watcher. Deleting it is final:
 // the watcher does not create it again.
 func TestBulkAutoMonitor(t *testing.T) {
