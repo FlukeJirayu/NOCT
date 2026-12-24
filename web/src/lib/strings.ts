@@ -46,6 +46,11 @@ const th = {
 		live: 'อัปเดตสด',
 		lastChecked: (at: string) => `เช็คล่าสุด ${at}`,
 		monitors: 'Monitor',
+		delta: {
+			points: (n: number) => `${n > 0 ? '+' : ''}${n} จุด`,
+			count: (n: number) => `${n > 0 ? '+' : ''}${n}`,
+			vsDayBefore: 'เทียบกับ 24 ชม. ก่อนหน้า'
+		},
 		health: {
 			title: 'สุขภาพ service',
 			count: (m: number, c: number | null) =>
@@ -102,7 +107,6 @@ const th = {
 		growingSince: (length: string) => `โตมา ${length}`,
 		seeCause: 'ดูสาเหตุ',
 		seeContainer: 'ดู container',
-		ramPct: (n: number) => `${n}%`,
 		ramOf: (used: string, total: string) => `${used} จาก ${total}`,
 		events: 'เหตุการณ์ล่าสุด',
 		noEvents: 'ยังไม่มีการเปลี่ยนสถานะ',
@@ -549,6 +553,11 @@ const en: typeof th = {
 		live: 'Live',
 		lastChecked: (at: string) => `Last check ${at}`,
 		monitors: 'Monitors',
+		delta: {
+			points: (n: number) => `${n > 0 ? '+' : ''}${n} pts`,
+			count: (n: number) => `${n > 0 ? '+' : ''}${n}`,
+			vsDayBefore: 'compared with the 24 h before'
+		},
 		health: {
 			title: 'Service health',
 			count: (m: number, c: number | null) =>
@@ -608,7 +617,6 @@ const en: typeof th = {
 		growingSince: (length: string) => `Growing for ${length}`,
 		seeCause: 'See cause',
 		seeContainer: 'See container',
-		ramPct: (n: number) => `${n}%`,
 		ramOf: (used: string, total: string) => `${used} of ${total}`,
 		events: 'Recent events',
 		noEvents: 'No status changes yet',
