@@ -182,3 +182,12 @@
 		@apply font-sans;
 	}
 }
+
+/* uPlot ships fixed colours for its crosshair and drag selection. */
+.u-cursor-x,
+.u-cursor-y {
+	border-color: var(--muted-foreground) !important;
+}
+.u-select {
+	background: color-mix(in srgb, var(--foreground) 10%, transparent) !important;
+}
