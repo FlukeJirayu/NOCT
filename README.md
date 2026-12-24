@@ -455,7 +455,8 @@ With `DOCKER_HOST` set, Noct adds:
   - restarted since the previous check, which catches crash loops fast enough to look
     "running" at every check.
 - **Container page.** Lists every container with its state and health, grouped by Compose
-  project or one by one. From there you can open a container's log, or create a monitor
+  project or one by one. Search by name or image, and filter by state (running, warning,
+  stopped) or by project. From there you can open a container's log, or create a monitor
   for one container or for a whole project.
 - **Live log viewer.** The server streams the log over SSE. The viewer has a line
   filter and a level filter (all, warnings and errors, errors only), colours lines by log
