@@ -261,7 +261,8 @@
 			<dd class="tabular-nums">
 				{live?.lastCheckedAt ? clock.format(new Date(live.lastCheckedAt)) : L.never}
 			</dd>
-			{#if latest}
+			<!-- While down, the reason on the left is often the same text. -->
+			{#if latest && (status === 'up' || latest !== current?.message)}
 				<dt class="text-muted-foreground">{L.latestResult}</dt>
 				<dd class="wrap-anywhere tabular-nums">{latest}</dd>
 			{/if}
