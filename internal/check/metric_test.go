@@ -91,7 +91,9 @@ func TestMetric(t *testing.T) {
 		{"unclosed labels", `m{a="b" 5`, MetricConfig{}, false, badLine1},
 		{"unquoted label", `m{a=b} 5`, MetricConfig{}, false, badLine1},
 		{"lone comma", `m{,} 5`, MetricConfig{}, false, badLine1},
-		{"64 KiB line", "m 5\na{b=\"" + strings.Repeat("x", 64<<10) + "\"} 1\n", MetricConfig{}, false, "not Prometheus text format (line 2)"},
+		{"64 KiB line", "m 5\na{b=\"" + strings.Repeat("x", 64<<10) + "\"} 1\n", MetricConfig{}, false, "line 2 is longer than 64 KiB"},
+		{"64 KiB comment", "# HELP m " + strings.Repeat("x", 65_531) + "\nm 5\n", MetricConfig{}, false, "line 1 is longer than 64 KiB"},
+		{"just under 64 KiB", "# HELP m " + strings.Repeat("x", 65_526) + "\nm 5\n", MetricConfig{}, true, "m = 5 (limit > 100)"},
 	} {
 		page = tc.page
 		cfg := tc.cfg

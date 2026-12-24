@@ -588,7 +588,8 @@ check. Noct does not store the metric's history.
   match, those that are NaN are skipped.
 - **To reverse the comparison, change `op`. Do not use Invert:** it also inverts errors, so an
   exporter that cannot be reached would count as up.
-- The response can be up to 8 MiB after decompression. A larger one fails.
+- The response can be up to 8 MiB after decompression, and each line, comments included, must be
+  shorter than 64 KiB. Anything larger fails.
 - Noct connects directly and ignores `HTTP_PROXY`. There are no settings for a login, custom
   headers or skipping TLS verification, so keep the exporter on a private network.
 

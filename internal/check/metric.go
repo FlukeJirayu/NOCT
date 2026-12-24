@@ -159,7 +159,7 @@ func (h *HTTP) Metric(ctx context.Context, cfg MetricConfig, timeout time.Durati
 	case body.N == 0:
 		return Result{Message: fmt.Sprintf("response is larger than %d MiB", maxMetrics>>20)}
 	case errors.Is(err, bufio.ErrTooLong):
-		line, valid = line+1, false
+		return Result{ResponseMs: elapsedMs(start), Message: fmt.Sprintf("line %d is longer than %d KiB", line+1, bufio.MaxScanTokenSize>>10)}
 	case err != nil:
 		return Result{Message: describe(ctx, err, timeout)}
 	}
