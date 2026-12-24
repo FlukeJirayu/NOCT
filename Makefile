@@ -31,7 +31,7 @@ docker:
 
 test:
 	go test -race ./...
-	cd web && pnpm check
+	cd web && pnpm check && pnpm test
 
 lint:
 	go vet ./...

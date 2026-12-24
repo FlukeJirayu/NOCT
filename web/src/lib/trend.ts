@@ -1,0 +1,59 @@
+// Numbers behind the overview's metric cards: a day of history and the change from the
+// day before. A change is null when there is not enough history to compare honestly.
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+type MemoryPoint = { time: string; usedBytes: number };
+
+// Percent of RAM in use over the last 24 hours, and the change in percentage points from
+// the reading closest to 24 hours ago (within 30 minutes of it).
+export function ramTrend(points: MemoryPoint[], totalBytes: number, now: number) {
+	const pct = (p: MemoryPoint) => (p.usedBytes / totalBytes) * 100;
+	const at = points.map((p) => ({ t: Date.parse(p.time), v: pct(p) }));
+	const day = at.filter((p) => p.t > now - DAY);
+	const before = at
+		.filter((p) => Math.abs(p.t - (now - DAY)) <= HOUR / 2)
+		.sort((a, b) => Math.abs(a.t - (now - DAY)) - Math.abs(b.t - (now - DAY)))[0];
+	const last = day.at(-1);
+	return {
+		values: day.map((p) => p.v),
+		delta: before && last ? Math.round(last.v - before.v) : null
+	};
+}
+
+// Outages per hour over the last 24 hours (oldest first) and the change in their number
+// from the 24 hours before. times are the starts of outages in the last 48 hours.
+// complete is false when the list hit the API's page limit. watchingSince is the oldest
+// record Noct has from the last 48 hours; without one about that old, the day before is
+// not a full day and there is nothing fair to compare with.
+export function outageTrend(
+	times: number[],
+	now: number,
+	complete: boolean,
+	watchingSince: number
+) {
+	const hours = Array.from({ length: 24 }, () => 0);
+	let before = 0;
+	for (const t of times) {
+		const ago = Math.floor((now - t) / HOUR);
+		if (ago >= 0 && ago < 24) hours[23 - ago]++;
+		else if (ago >= 24 && ago < 48) before++;
+	}
+	const count = hours.reduce((a, b) => a + b, 0);
+	const comparable = complete && watchingSince <= now - 2 * DAY + HOUR;
+	return { hours, count, delta: comparable ? count - before : null };
+}
+
+// An SVG path through values, in a box of the given size. Low values sit at the bottom.
+export function sparkPath(values: number[], width: number, height: number) {
+	if (values.length < 2) return '';
+	const min = Math.min(...values);
+	const span = Math.max(...values) - min;
+	const step = width / (values.length - 1);
+	return values
+		.map((v, i) => {
+			const y = span ? height - ((v - min) / span) * height : height / 2;
+			return `${i ? 'L' : 'M'}${(i * step).toFixed(1)} ${y.toFixed(1)}`;
+		})
+		.join(' ');
+}

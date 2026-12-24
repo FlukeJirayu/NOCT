@@ -15,6 +15,8 @@
 	import type { components } from '#lib/api/schema.js';
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
+	import MetricCard from '#lib/components/metric-card.svelte';
+	import Sparkline from '#lib/components/sparkline.svelte';
 	import StatTile from '#lib/components/stat-tile.svelte';
 	import StatusGrid from '#lib/components/status-grid.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
@@ -22,6 +24,7 @@
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import type { Cell } from '#lib/status-grid.js';
+	import { outageTrend, ramTrend } from '#lib/trend.js';
 	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
@@ -58,7 +61,7 @@
 	async function loadChanges() {
 		const mine = ++changesRequest;
 		const now = Date.now();
-		const since = new Date(now - 24 * HOUR).toISOString();
+		const since = new Date(now - 48 * HOUR).toISOString(); // a day to show, a day to compare
 		const [latest, down] = await Promise.all([
 			api.GET('/changes', { params: { query: { limit: 8 } } }),
 			api.GET('/changes', { params: { query: { since, status: 'down', limit: MAX_OUTAGES } } })
@@ -86,14 +89,16 @@
 		return () => clearInterval(timer);
 	});
 
-	const hours = $derived.by(() => {
-		const bins = Array.from({ length: 24 }, () => 0);
-		for (const o of outages) {
-			const ago = Math.floor((end - Date.parse(o.time)) / HOUR);
-			bins[23 - Math.min(23, Math.max(0, ago))]++;
-		}
-		return bins;
-	});
+	const outageStats = $derived(
+		outageTrend(
+			outages.map((o) => Date.parse(o.time)),
+			end,
+			outages.length < MAX_OUTAGES,
+			// RAM readings start when Noct does, so the oldest one tells how long it has run.
+			Math.min(...data.ramHistory.map((p) => Date.parse(p.time)))
+		)
+	);
+	const hours = $derived(outageStats.hours);
 	const busiest = $derived(Math.max(4, ...hours)); // one outage alone is a short bar
 
 	const causes = new Causes();
@@ -110,6 +115,7 @@
 
 	const memory = $derived(data.memory);
 	const host = $derived(memory?.host ?? null);
+	const ram = $derived(host ? ramTrend(data.ramHistory, host.totalBytes, Date.now()) : null);
 	const containers = $derived(memory?.containers ?? []);
 	const heavy = $derived(containers.filter((c) => c.growth || nearLimit(c)));
 	const downCount = $derived(troubled.filter((m) => m.status === 'down').length);
@@ -503,63 +509,60 @@
 	{/if}
 
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-		<section class="panel p-4">
-			<h2 class="text-[0.8125rem] text-muted-foreground">{t.memory.host}</h2>
-			{#if host}
-				<a href={resolve('/memory')} class="mt-1 block text-3xl tabular-nums hover:underline">
-					{hostPct}
-					<span class="text-[0.9375rem] text-muted-foreground">%</span>
-				</a>
-				<div class="mt-2 h-1.5 rounded-xs bg-muted" role="img" aria-label={L.ramPct(hostPct)}>
-					<div class="h-full rounded-xs bg-primary" style="width: {hostPct}%"></div>
-				</div>
-				<p class="mt-2 text-[0.8125rem] text-muted-foreground tabular-nums">
-					{L.ramOf(formatBytes(host.usedBytes), formatBytes(host.totalBytes))}
-				</p>
-			{:else}
-				<p class="mt-2 text-sm">
-					{!memory ? t.memory.loadFailed : memory.sampledAt ? t.memory.noHost : t.memory.waiting}
-				</p>
-			{/if}
-		</section>
+		<MetricCard
+			title={t.memory.host}
+			value={hostPct}
+			unit="%"
+			sub={host ? L.ramOf(formatBytes(host.usedBytes), formatBytes(host.totalBytes)) : undefined}
+			href={resolve('/memory')}
+			delta={ram?.delta == null
+				? null
+				: { n: ram.delta, text: L.delta.points(ram.delta), label: L.delta.vsDayBefore }}
+			message={host
+				? undefined
+				: !memory
+					? t.memory.loadFailed
+					: memory.sampledAt
+						? t.memory.noHost
+						: t.memory.waiting}
+		>
+			{#if ram && ram.values.length > 1}<Sparkline values={ram.values} />{/if}
+		</MetricCard>
 
-		<section class="panel p-4">
-			<h2 class="text-[0.8125rem] text-muted-foreground">{L.outages}</h2>
-			{#if recent === null}
-				<p class="mt-2 text-sm text-muted-foreground">
-					{changesFailed ? t.detail.loadFailed : t.home.loading}
-				</p>
-			{:else}
-				<p class="mt-1 text-3xl tabular-nums">
-					{outages.length === MAX_OUTAGES ? L.atLeast(MAX_OUTAGES) : outages.length}
-					<span class="text-[0.9375rem] text-muted-foreground">{L.times}</span>
-				</p>
-				<div
-					role="img"
-					aria-label={L.hourly(outages.length)}
-					class="mt-2 flex h-7 items-end gap-0.5"
-				>
-					{#each hours as n, i (i)}
+		<MetricCard
+			title={L.outages}
+			value={outages.length === MAX_OUTAGES ? L.atLeast(outageStats.count) : outageStats.count}
+			unit={L.times}
+			delta={outageStats.delta === null
+				? null
+				: {
+						n: outageStats.delta,
+						text: L.delta.count(outageStats.delta),
+						label: L.delta.vsDayBefore
+					}}
+			message={recent === null ? (changesFailed ? t.detail.loadFailed : t.home.loading) : undefined}
+		>
+			<div role="img" aria-label={L.hourly(outageStats.count)} class="flex h-7 items-end gap-0.5">
+				{#each hours as n, i (i)}
+					<div
+						class="flex h-full flex-1 items-end"
+						title={L.hour(
+							clock.format(end - (24 - i) * HOUR),
+							clock.format(end - (23 - i) * HOUR),
+							n
+						)}
+					>
 						<div
-							class="flex h-full flex-1 items-end"
-							title={L.hour(
-								clock.format(end - (24 - i) * HOUR),
-								clock.format(end - (23 - i) * HOUR),
-								n
-							)}
-						>
-							<div
-								class="w-full {n ? 'rounded-t-xs bg-status-down' : 'h-0.5 bg-muted'}"
-								style={n ? `height: ${Math.max(20, pct(n, busiest))}%` : ''}
-							></div>
-						</div>
-					{/each}
-				</div>
-				<div class="mt-1 flex justify-between text-xs text-muted-foreground" aria-hidden="true">
-					<span>{L.ago24h}</span><span>{L.now}</span>
-				</div>
-			{/if}
-		</section>
+							class="w-full {n ? 'rounded-t-xs bg-status-down' : 'h-0.5 bg-muted'}"
+							style={n ? `height: ${Math.max(20, pct(n, busiest))}%` : ''}
+						></div>
+					</div>
+				{/each}
+			</div>
+			<div class="mt-1 flex justify-between text-xs text-muted-foreground" aria-hidden="true">
+				<span>{L.ago24h}</span><span>{L.now}</span>
+			</div>
+		</MetricCard>
 	</div>
 
 	<div class="grid grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]">
