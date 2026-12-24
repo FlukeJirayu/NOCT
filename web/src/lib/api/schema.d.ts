@@ -315,11 +315,24 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Uptime and response time of all monitors together, last 24 h
-         * @description Every number is an average per monitor first, then across monitors, so a monitor
-         *     that is checked often does not weigh more. Uptime counts every monitor type and
+         * Uptime, response time and outages of all monitors together
+         * @description Every number except `outages` is an average per monitor first, then across monitors, so
+         *     a monitor that is checked often does not weigh more. Uptime counts every monitor type and
          *     follows the rules of `MonitorStats`. Response time counts `http` monitors only.
          *     History of a paused monitor counts; deleted monitors do not.
+         *
+         *     A monitor counts for the time it has data in: one that was added 3 days ago has its
+         *     uptime over 3 days, also with `range=30d`.
+         *
+         *     | range | `bucketSeconds` | points | read from |
+         *     |---|---|---|---|
+         *     | `24h` | 3600 | 24 | 10 minute rollups |
+         *     | `7d` | 21600 | 29 | hourly rollups |
+         *     | `30d` | 86400 | 31 | hourly rollups |
+         *
+         *     The window and the one before it are read from the same rollups. Both start on an edge of
+         *     those, 10 minutes or an hour, so `current` covers up to that much more than the range. It
+         *     includes the checks of the bucket in progress. Buckets are aligned to UTC.
          */
         get: operations["getOverview"];
         put?: never;
@@ -1037,30 +1050,61 @@ export interface components {
             certExpiresAt: string | null;
             certIssuer: string | null;
         };
+        /** @enum {string} */
+        OverviewRange: "24h" | "7d" | "30d";
         Overview: {
-            /**
-             * @description The last 24 h, over every monitor with data in it. The window starts on a
-             *     10 minute edge, so it covers up to 24 h 10 min.
-             */
+            range: components["schemas"]["OverviewRange"];
+            /** @description Length of one point in `points` */
+            bucketSeconds: number;
+            /** @description The range up to now, over every monitor with data in it */
             current: components["schemas"]["OverviewTotals"];
             /**
-             * @description The last 24 h minus the 24 h before, each number over only the monitors that have
-             *     data for it in both windows, so adding a monitor does not move it.
+             * @description The window of the same length before `current`, over every monitor with data in it.
+             *     Use `change` to compare: the monitors in the two windows can differ.
+             */
+            previous: components["schemas"]["OverviewTotals"];
+            /**
+             * @description `current` minus `previous`, each number over only the monitors that have data for
+             *     it in both windows, so adding a monitor does not move it.
              */
             change: components["schemas"]["OverviewChange"];
             /**
-             * @description One per clock hour (UTC), oldest first, each over every monitor with data in that
-             *     hour. The last is the hour in progress, and the start of the `current` window can
+             * @description One per `bucketSeconds`, aligned to UTC, oldest first, each over every monitor with
+             *     data in it. The last is the one in progress. With `7d` and `30d` the first counts only
+             *     its part inside the window. With `24h` the start of the window, less than an hour, can
              *     fall in no point.
              */
             points: components["schemas"]["OverviewPoint"][];
             /**
-             * @description Percent over 30 days, of every monitor with data. It reads hourly rollups from a
-             *     full hour, so it can differ slightly from `uptime30d` in `MonitorStats`.
+             * @description Percent over 30 days, whatever the range, of every monitor with data. It reads hourly
+             *     rollups from a full hour, so it can differ slightly from `uptime30d` in `MonitorStats`.
              */
             uptime30d: number | null;
-            /** @description The `http` monitor with the highest average response time over the last 24 h; the lowest id wins a tie */
+            /** @description The `http` monitor with the highest average response time over the range; the lowest id wins a tie */
             slowest: components["schemas"]["OverviewSlowest"] | null;
+            outages: components["schemas"]["OverviewOutages"];
+        };
+        /**
+         * @description Incidents that were going on at some time in the range, the same ones that `GET /incidents`
+         *     lists with `from` set to that long ago. One that started before the range counts once.
+         */
+        OverviewOutages: {
+            count: number;
+            /** @description How many monitors they belong to */
+            monitors: number;
+            /**
+             * Format: int64
+             * @description The longest one, counting only its time inside the range. null = no outages
+             */
+            longestSeconds: number | null;
+            /** @description How many have not ended */
+            ongoing: number;
+            /**
+             * @description The same count for the window before. An outage that spans the edge is in both. null
+             *     when no monitor has data from the first `bucketSeconds` of that window: Noct did not
+             *     watch all of it, so the counts cannot be compared.
+             */
+            previousCount: number | null;
         };
         OverviewTotals: {
             /** @description Percent, 2 decimals. null = no data */
@@ -1077,11 +1121,15 @@ export interface components {
         OverviewPoint: {
             /**
              * Format: date-time
-             * @description Start of the hour
+             * @description Start of the bucket
              */
             time: string;
+            /** @description null = no data */
             uptime: number | null;
+            /** @description null = no data */
             avgResponseMs: number | null;
+            /** @description Outages going on at some time in the bucket. One that lasts is in several */
+            outages: number;
         };
         OverviewSlowest: {
             /** Format: int64 */
@@ -1881,7 +1929,9 @@ export interface operations {
     };
     getOverview: {
         parameters: {
-            query?: never;
+            query?: {
+                range?: components["schemas"]["OverviewRange"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1898,6 +1948,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
         };
     };
     listHeartbeats: {

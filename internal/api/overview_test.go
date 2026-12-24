@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -49,9 +50,30 @@ func (d overviewDB) exec(q string, args ...any) {
 	}
 }
 
+// hour fills the 1h bucket that holds at, which 7d and 30d are read from.
+func (d overviewDB) hour(id int64, at time.Time, up, down int, avgMs any) {
+	d.t.Helper()
+	d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, ?, ?, 0, ?, NULL, NULL)", id, floorMs(at, time.Hour), up, down, avgMs)
+}
+
+// outage adds an incident; a zero end means that it is ongoing.
+func (d overviewDB) outage(id int64, start, end time.Time) {
+	d.t.Helper()
+	var ended any
+	if !end.IsZero() {
+		ended = end.UnixMilli()
+	}
+	d.exec("INSERT INTO incidents (monitor_id, started_at, ended_at, alerts_recorded) VALUES (?, ?, ?, 1)", id, start.UnixMilli(), ended)
+}
+
 func (d overviewDB) get() Overview {
 	d.t.Helper()
-	o, err := overview(context.Background(), store.New(d.R), overviewNow)
+	return d.getRange(OverviewRangeN24h)
+}
+
+func (d overviewDB) getRange(rng OverviewRange) Overview {
+	d.t.Helper()
+	o, err := overview(context.Background(), store.New(d.R), rng, overviewNow)
 	if err != nil {
 		d.t.Fatal(err)
 	}
@@ -80,8 +102,8 @@ func TestOverviewEmpty(t *testing.T) {
 	if len(o.Points) != 24 {
 		t.Fatalf("points = %d, want 24", len(o.Points))
 	}
-	wantJSON(t, "first point", o.Points[0], `{"avgResponseMs":null,"time":"2026-03-09T13:00:00Z","uptime":null}`)
-	wantJSON(t, "last point", o.Points[23], `{"avgResponseMs":null,"time":"2026-03-10T12:00:00Z","uptime":null}`)
+	wantJSON(t, "first point", o.Points[0], `{"avgResponseMs":null,"outages":0,"time":"2026-03-09T13:00:00Z","uptime":null}`)
+	wantJSON(t, "last point", o.Points[23], `{"avgResponseMs":null,"outages":0,"time":"2026-03-10T12:00:00Z","uptime":null}`)
 }
 
 // New monitors that are down must show in the headline, with or without a monitor to compare.
@@ -191,7 +213,7 @@ func TestOverviewAveragesPerMonitor(t *testing.T) {
 	wantJSON(t, "slowest", o.Slowest, `{"avgResponseMs":5000,"id":4,"name":"new"}`)
 	wantJSON(t, "uptime30d", o.Uptime30d, "75") // 100 and 50
 	// A point counts every monitor in its hour, the new one too: 100, 50, 100 and 0 percent.
-	wantJSON(t, "point", o.Points[21], `{"avgResponseMs":200,"time":"2026-03-10T10:00:00Z","uptime":62.5}`)
+	wantJSON(t, "point", o.Points[21], `{"avgResponseMs":200,"outages":0,"time":"2026-03-10T10:00:00Z","uptime":62.5}`)
 }
 
 // Uptime can be compared while response time cannot: the monitor was down the day before.
@@ -227,13 +249,167 @@ func TestOverviewEdges(t *testing.T) {
 	wantJSON(t, "change", o.Change, `{"avgResponseMs":380,"uptime":-20}`) // from 20 ms and 100 %
 	wantJSON(t, "current", o.Current, `{"avgResponseMs":400,"uptime":80}`)
 	for i, want := range map[int]string{
-		0:  `{"avgResponseMs":100,"time":"2026-03-09T13:00:00Z","uptime":50}`,
-		1:  `{"avgResponseMs":200,"time":"2026-03-09T14:00:00Z","uptime":100}`,
-		2:  `{"avgResponseMs":null,"time":"2026-03-09T15:00:00Z","uptime":null}`,
-		23: `{"avgResponseMs":300,"time":"2026-03-10T12:00:00Z","uptime":100}`,
+		0:  `{"avgResponseMs":100,"outages":0,"time":"2026-03-09T13:00:00Z","uptime":50}`,
+		1:  `{"avgResponseMs":200,"outages":0,"time":"2026-03-09T14:00:00Z","uptime":100}`,
+		2:  `{"avgResponseMs":null,"outages":0,"time":"2026-03-09T15:00:00Z","uptime":null}`,
+		23: `{"avgResponseMs":300,"outages":0,"time":"2026-03-10T12:00:00Z","uptime":100}`,
 	} {
 		wantJSON(t, "point", o.Points[i], want)
 	}
+}
+
+// The previous window of 7d and 30d is older than what the 10m table keeps for 30d, so both are read
+// from the 1h table. Every edge has a row on each side.
+func TestOverviewLongRanges(t *testing.T) {
+	at := func(month time.Month, day, hour int) time.Time {
+		return time.Date(2026, month, day, hour, 0, 0, 0, time.UTC)
+	}
+	for _, c := range []struct {
+		rng                                   OverviewRange
+		previous, current, second             time.Time // the first bucket of each
+		wantBucket, wantPoints                int
+		wantFirst, wantSecond, wantLast, gaps string
+	}{
+		{OverviewRangeN7d, at(2, 24, 12), at(3, 3, 12), at(3, 3, 18), 21600, 29,
+			`{"avgResponseMs":100,"outages":0,"time":"2026-03-03T12:00:00Z","uptime":50}`,
+			`{"avgResponseMs":200,"outages":0,"time":"2026-03-03T18:00:00Z","uptime":100}`,
+			`{"avgResponseMs":600,"outages":0,"time":"2026-03-10T12:00:00Z","uptime":100}`,
+			`{"avgResponseMs":null,"outages":0,"time":"2026-03-04T00:00:00Z","uptime":null}`},
+		{OverviewRangeN30d, at(1, 9, 12), at(2, 8, 12), at(2, 9, 0), 86400, 31,
+			`{"avgResponseMs":100,"outages":0,"time":"2026-02-08T00:00:00Z","uptime":50}`,
+			`{"avgResponseMs":200,"outages":0,"time":"2026-02-09T00:00:00Z","uptime":100}`,
+			`{"avgResponseMs":600,"outages":0,"time":"2026-03-10T00:00:00Z","uptime":100}`,
+			`{"avgResponseMs":null,"outages":0,"time":"2026-02-10T00:00:00Z","uptime":null}`},
+	} {
+		t.Run(string(c.rng), func(t *testing.T) {
+			d := newOverviewDB(t)
+			id := d.monitor("web", "http")
+			d.beats(id, overviewNow.Add(-time.Hour), 0, 1000, nil) // 10m rows must not be read
+			d.hour(id, c.previous.Add(-time.Hour), 0, 1000, nil)   // before both windows
+			d.hour(id, c.previous, 1, 0, 40)
+			d.hour(id, c.current.Add(-time.Hour), 1, 0, 60)
+			d.hour(id, c.current, 1, 1, 100)
+			d.hour(id, c.second, 1, 0, 200)
+			d.hour(id, overviewNow, 1, 0, 600) // the hour in progress
+			o := d.getRange(c.rng)
+			wantJSON(t, "range", o.Range, `"`+string(c.rng)+`"`)
+			wantJSON(t, "previous", o.Previous, `{"avgResponseMs":50,"uptime":100}`)
+			wantJSON(t, "current", o.Current, `{"avgResponseMs":300,"uptime":75}`)
+			wantJSON(t, "change", o.Change, `{"avgResponseMs":250,"uptime":-25}`)
+			wantJSON(t, "slowest", o.Slowest, `{"avgResponseMs":300,"id":1,"name":"web"}`)
+			if o.BucketSeconds != c.wantBucket || len(o.Points) != c.wantPoints {
+				t.Fatalf("%d points of %d s, want %d of %d", len(o.Points), o.BucketSeconds, c.wantPoints, c.wantBucket)
+			}
+			wantJSON(t, "first point", o.Points[0], c.wantFirst)
+			wantJSON(t, "second point", o.Points[1], c.wantSecond)
+			wantJSON(t, "gap", o.Points[2], c.gaps)
+			wantJSON(t, "last point", o.Points[c.wantPoints-1], c.wantLast)
+		})
+	}
+}
+
+// A monitor that is 3 days old counts over those 3 days, and has nothing to be compared with.
+func TestOverviewYoungMonitor(t *testing.T) {
+	d := newOverviewDB(t)
+	id := d.monitor("young", "http")
+	for h := range 72 {
+		d.hour(id, overviewNow.Add(-time.Duration(h)*time.Hour), 3, 1, 80)
+	}
+	o := d.getRange(OverviewRangeN30d)
+	wantJSON(t, "current", o.Current, `{"avgResponseMs":80,"uptime":75}`)
+	wantJSON(t, "previous", o.Previous, noTotals)
+	wantJSON(t, "change", o.Change, noTotals)
+	wantJSON(t, "outages", o.Outages, `{"count":0,"longestSeconds":null,"monitors":0,"ongoing":0,"previousCount":null}`)
+	wantJSON(t, "day 4 ago", o.Points[26].Uptime, "null")
+	wantJSON(t, "today", o.Points[30].Uptime, "75")
+}
+
+// Hours of a pause have no rows, or rows without up or down: neither changes the uptime.
+func TestOverviewPaused(t *testing.T) {
+	d := newOverviewDB(t)
+	id := d.monitor("web", "http")
+	d.hour(id, overviewNow.AddDate(0, 0, -5), 3, 1, 80)
+	d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, 0, 0, 60, NULL, NULL, NULL)", id, floorMs(overviewNow.AddDate(0, 0, -3), time.Hour))
+	o := d.getRange(OverviewRangeN7d)
+	wantJSON(t, "current", o.Current, `{"avgResponseMs":80,"uptime":75}`)
+	for _, p := range o.Points[9:] {
+		wantJSON(t, "paused "+p.Time.String(), p.Uptime, "null")
+	}
+}
+
+func TestOverviewOutages(t *testing.T) {
+	const h = time.Hour
+	for _, c := range []struct {
+		rng    OverviewRange
+		length time.Duration
+	}{{OverviewRangeN24h, day}, {OverviewRangeN7d, 7 * day}, {OverviewRangeN30d, 30 * day}} {
+		t.Run(string(c.rng), func(t *testing.T) {
+			d := newOverviewDB(t)
+			a, b, gone := d.monitor("a", "http"), d.monitor("b", "http"), d.monitor("gone", "http")
+			from, before := overviewNow.Add(-c.length), overviewNow.Add(-2*c.length)
+			d.outage(a, before.Add(-3*h), before.Add(-1)) // over before both windows
+			d.outage(a, before.Add(-h), before.Add(h))    // previous, over its start
+			d.outage(a, from.Add(-9*h), from.Add(2*h))    // over the edge: once in each, 2 h of it here
+			d.outage(a, overviewNow.Add(-5*h), overviewNow.Add(-4*h))
+			d.outage(gone, from.Add(-9*h), time.Time{})
+			if _, err := d.DeleteMonitor(context.Background(), gone); err != nil {
+				t.Fatal(err)
+			}
+			o := d.getRange(c.rng)
+			wantJSON(t, "outages", o.Outages, `{"count":2,"longestSeconds":7200,"monitors":1,"ongoing":0,"previousCount":null}`)
+
+			// Watched since the start of the previous window, and one is still going on.
+			d.beats(b, before.Add(20*time.Minute), 1, 0, nil)
+			d.hour(b, before.Add(20*time.Minute), 1, 0, nil)
+			d.outage(b, overviewNow.Add(-3*h), time.Time{})
+			o = d.getRange(c.rng)
+			wantJSON(t, "outages", o.Outages, `{"count":3,"longestSeconds":10800,"monitors":2,"ongoing":1,"previousCount":2}`)
+			last := o.Points[len(o.Points)-1]
+			if last.Outages == 0 || o.Points[0].Outages != 1 {
+				t.Errorf("outages in the first and last point = %d, %d", o.Points[0].Outages, last.Outages)
+			}
+			if c.rng == OverviewRangeN24h { // 07:34 to 08:34, and from 09:34 on
+				for i, want := range map[int]int{17: 0, 18: 1, 19: 1, 20: 1, 23: 1} {
+					if o.Points[i].Outages != want {
+						t.Errorf("outages in point %d = %d, want %d", i, o.Points[i].Outages, want)
+					}
+				}
+			}
+
+			// One that has lasted since before both windows is as long as the window.
+			d.exec("UPDATE incidents SET started_at = ? WHERE ended_at IS NULL AND monitor_id = ?", before.Add(-h).UnixMilli(), b)
+			o = d.getRange(c.rng)
+			wantJSON(t, "longest", o.Outages.LongestSeconds, strconv.Itoa(int(c.length.Seconds())))
+			wantJSON(t, "previousCount", o.Outages.PreviousCount, "3")
+			for i, p := range o.Points {
+				if p.Outages == 0 {
+					t.Errorf("no outage in point %d", i)
+				}
+			}
+		})
+	}
+}
+
+// Data from the middle of the previous window is not enough to compare a count with.
+func TestOverviewOutagesPartlyWatched(t *testing.T) {
+	d := newOverviewDB(t)
+	id := d.monitor("web", "http")
+	d.hour(id, overviewNow.AddDate(0, 0, -10), 1, 0, 100)
+	d.hour(id, overviewNow, 1, 0, 100)
+	o := d.getRange(OverviewRangeN7d)
+	wantJSON(t, "change", o.Change, `{"avgResponseMs":0,"uptime":0}`)
+	wantJSON(t, "previousCount", o.Outages.PreviousCount, "null")
+	d.hour(id, overviewNow.AddDate(0, 0, -14).Add(5*time.Hour), 1, 0, 100)
+	wantJSON(t, "previousCount", d.getRange(OverviewRangeN7d).Outages.PreviousCount, "0")
+}
+
+// After the clock was set back an outage can start in the future.
+func TestOverviewOutageAhead(t *testing.T) {
+	d := newOverviewDB(t)
+	d.outage(d.monitor("web", "http"), overviewNow.Add(3*time.Hour), time.Time{})
+	o := d.get()
+	wantJSON(t, "outages", o.Outages, `{"count":1,"longestSeconds":0,"monitors":1,"ongoing":1,"previousCount":null}`)
+	wantJSON(t, "last point", o.Points[23].Outages, "1")
 }
 
 func TestOverviewEndpoint(t *testing.T) {
@@ -258,8 +434,16 @@ func TestOverviewEndpoint(t *testing.T) {
 	}
 	wantJSON(t, "current", o.Current, `{"avgResponseMs":null,"uptime":66.67}`) // as uptime24h
 	wantJSON(t, "change", o.Change, `{"avgResponseMs":null,"uptime":16.67}`)
-	if len(o.Points) != 24 {
-		t.Errorf("points = %d, want 24", len(o.Points))
+	if o.Range != OverviewRangeN24h || len(o.Points) != 24 {
+		t.Errorf("default range = %s with %d points, want 24h with 24", o.Range, len(o.Points))
+	}
+	if code := c.do("GET", "/overview?range=30d", nil, &o).StatusCode; code != 200 || o.Range != OverviewRangeN30d {
+		t.Errorf("30d = %d, %s", code, o.Range)
+	}
+	for _, bad := range []string{"1y", ""} {
+		if code := c.do("GET", "/overview?range="+bad, nil, nil).StatusCode; code != 422 {
+			t.Errorf("range %q = %d, want 422", bad, code)
+		}
 	}
 }
 
