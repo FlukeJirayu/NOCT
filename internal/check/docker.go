@@ -24,8 +24,25 @@ type Docker struct {
 	restarts map[string]int // last RestartCount seen, by container list and name
 }
 
+// DockerAPI is whether Docker answered a check, whatever it said about the containers. It is
+// zero when the check did not ask Docker.
+//
+// No answer is never evidence about a container: such a result is neither up nor down, and what
+// it means is for the runner to decide, which sees all checks.
+type DockerAPI int
+
+const (
+	DockerAnswered DockerAPI = iota + 1
+	DockerSilent             // no answer, see docker.ErrUnreachable
+	DockerPartly             // no answer about one container of the group, after answers about others
+)
+
 // maxListed caps how many failing containers a group's message names.
 const maxListed = 5
+
+// answerTimeout is how long Docker may take to answer whether it is there. A check has the
+// timeout of its monitor instead, always.
+const answerTimeout = 5 * time.Second
 
 // Check passes while every container runs and its healthcheck, if it has one, is healthy.
 // A restart since the previous check fails once, so a crash loop that is quick enough to
@@ -35,33 +52,70 @@ func (d *Docker) Check(ctx context.Context, cfg DockerConfig, timeout time.Durat
 	if d.Client == nil {
 		return Result{Message: "Docker is not configured (set DOCKER_HOST)"}
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	start := time.Now()
-	group := strings.Join(cfg.Containers, ",")
-	var failed []string
-	var last string
-	for _, name := range cfg.Containers {
-		st, err := d.Client.Inspect(ctx, name)
-		ok := false
-		switch {
-		case errors.Is(err, docker.ErrNotFound):
-			last = "container not found"
-		case err != nil:
-			return Result{Message: describe(ctx, err, timeout)}
-		default:
-			// Keyed by group too: a container may also have a monitor of its own, and
-			// each must see the restart.
-			ok, last = judge(st, d.restarted(group+"/"+name, st.RestartCount))
+	states, msg, err := d.inspect(ctx, cfg.Containers, timeout)
+	failed, last := d.judgeAll(cfg.Containers, states)
+	switch {
+	case errors.Is(err, docker.ErrUnreachable) && len(failed) == 0:
+		silence := DockerSilent
+		if len(states) > 0 {
+			silence = DockerPartly
 		}
-		if !ok {
-			failed = append(failed, name+": "+last)
-		}
+		name := cfg.Containers[len(states)]
+		return Result{Message: fmt.Sprintf("Docker does not answer about %s: %s", name, strings.TrimPrefix(msg, "docker unreachable: ")), Docker: silence}
+	case err != nil && !errors.Is(err, docker.ErrUnreachable):
+		return Result{Message: msg, Docker: DockerAnswered}
 	}
 	return Result{
-		OK: len(failed) == 0, ResponseMs: elapsedMs(start),
+		OK: len(failed) == 0, ResponseMs: elapsedMs(start), Docker: DockerAnswered,
 		Message: groupMessage(len(cfg.Containers), failed, last, "running", "down"),
 	}
+}
+
+// inspect reads the state of every container, nil for one that does not exist. It stops at
+// any other error, which msg describes, and then returns the states it did read.
+func (d *Docker) inspect(ctx context.Context, names []string, timeout time.Duration) (states []*docker.State, msg string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	for _, name := range names {
+		st, err := d.Client.Inspect(ctx, name)
+		switch {
+		case err == nil:
+			states = append(states, &st)
+		case errors.Is(err, docker.ErrNotFound):
+			states = append(states, nil)
+		default:
+			return states, describe(ctx, err, timeout), err
+		}
+	}
+	return states, "", nil
+}
+
+// judgeAll names the containers that are not as they should be. states may be shorter than
+// names. last is what the last container says.
+func (d *Docker) judgeAll(names []string, states []*docker.State) (failed []string, last string) {
+	group := strings.Join(names, ",")
+	for i, st := range states {
+		ok := false
+		if st == nil {
+			last = "container not found"
+		} else {
+			// Keyed by group too: a container may also have a monitor of its own, and
+			// each must see the restart.
+			ok, last = judge(*st, d.restarted(group+"/"+names[i], st.RestartCount))
+		}
+		if !ok {
+			failed = append(failed, names[i]+": "+last)
+		}
+	}
+	return failed, last
+}
+
+// Answers asks Docker for the container list and reports whether it answers.
+func (d *Docker) Answers(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, answerTimeout)
+	defer cancel()
+	return d.Client.Answers(ctx)
 }
 
 // groupMessage sums up a check of n containers. One container just shows its own state.

@@ -54,10 +54,10 @@ func TestRetentionAndDeleted(t *testing.T) {
 		}{
 			{"INSERT INTO heartbeats_raw VALUES (?, ?, 'up', 1, NULL, 0, 0)", ago(8 * day)},
 			{"INSERT INTO heartbeats_raw VALUES (?, ?, 'up', 1, NULL, 0, 0)", ago(day)},
-			{"INSERT INTO heartbeats_10m VALUES (?, ?, 1, 0, 0, 1, 1, 1)", ago(31 * day)},
-			{"INSERT INTO heartbeats_10m VALUES (?, ?, 1, 0, 0, 1, 1, 1)", ago(29 * day)},
-			{"INSERT INTO heartbeats_1h VALUES (?, ?, 1, 0, 0, 1, 1, 1)", ago(367 * day)},
-			{"INSERT INTO heartbeats_1h VALUES (?, ?, 1, 0, 0, 1, 1, 1)", ago(300 * day)},
+			{"INSERT INTO heartbeats_10m VALUES (?, ?, 1, 0, 0, 1, 1, 1, 0)", ago(31 * day)},
+			{"INSERT INTO heartbeats_10m VALUES (?, ?, 1, 0, 0, 1, 1, 1, 0)", ago(29 * day)},
+			{"INSERT INTO heartbeats_1h VALUES (?, ?, 1, 0, 0, 1, 1, 1, 0)", ago(367 * day)},
+			{"INSERT INTO heartbeats_1h VALUES (?, ?, 1, 0, 0, 1, 1, 1, 0)", ago(300 * day)},
 			{"INSERT INTO status_changes VALUES (?, ?, 'up', NULL, NULL)", ago(800 * day)},
 			{"INSERT INTO incidents (monitor_id, started_at, alerts_recorded) VALUES (?, ?, 1)", ago(800 * day)}, // ongoing
 			{"INSERT INTO incidents (monitor_id, started_at, ended_at, alerts_recorded) VALUES (?1, ?2 - 1000000, ?2, 1)", ago(367 * day)},

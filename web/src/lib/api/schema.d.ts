@@ -844,9 +844,11 @@ export interface components {
          * @description `pending` = no confirmed result yet (never checked, or failing within retries).
          *     `maintenance` = the last check failed, inside a maintenance window. A monitor that passes
          *     its checks is `up` there too: `maintenance.active` says whether it is in a window.
+         *     `unknown` is the status of a check, never of a monitor: Docker did not answer. The
+         *     monitor keeps its last known status, and the check does not count in the uptime.
          * @enum {string}
          */
-        MonitorStatus: "up" | "down" | "pending" | "maintenance" | "paused";
+        MonitorStatus: "up" | "down" | "pending" | "maintenance" | "paused" | "unknown";
         /** @enum {string} */
         MonitorType: "http" | "tcp" | "ping" | "dns" | "push" | "docker" | "memory" | "metric" | "disk";
         /**
@@ -1376,6 +1378,10 @@ export interface components {
             id: number;
             name: string;
             type: components["schemas"]["MonitorType"];
+            /**
+             * @description The last known status. While Docker does not answer, a docker monitor keeps the status
+             *     from before, and the latest entry of `recent` is `unknown`.
+             */
             status: components["schemas"]["MonitorStatus"];
             tags: string[];
             /** @description Short text shown under the name (URL, host:port, ...) */
@@ -1404,7 +1410,7 @@ export interface components {
         };
         /**
          * @description uptime = up / (up + down) * 100, 2 decimals; pending counts as down,
-         *     checks inside a maintenance window and paused time are excluded. null = no data yet.
+         *     unknown checks, checks inside a maintenance window and paused time are excluded. null = no data yet.
          */
         MonitorStats: {
             uptime24h: number | null;
@@ -1584,7 +1590,7 @@ export interface components {
         };
         /**
          * @description For `raw`: one check. For `10m`/`1h`: aggregate of the bucket
-         *     (`status` = worst in bucket: down > maintenance > up, pending counted as down;
+         *     (`status` = worst in bucket: down > maintenance > unknown > up, pending counted as down;
          *     `responseMs` = average of up checks). Count and min/max fields are aggregates only.
          */
         HeartbeatPoint: {
@@ -1599,6 +1605,7 @@ export interface components {
             upCount?: number;
             downCount?: number;
             maintenanceCount?: number;
+            unknownCount?: number;
         };
         /**
          * @description Language of the texts that Noct writes in alerts, for all channels. A new installation starts with `en`; one from before this setting keeps `th`. Applies to alerts from now on: an alert that is already queued keeps its language.
@@ -1677,7 +1684,7 @@ export interface components {
                 /** @description Secret. Only with auth `basic` */
                 password?: string;
                 /**
-                 * @description Priority of down alerts. All other messages have ntfy's default, 3
+                 * @description Priority of down alerts, also when Docker is unreachable. All other messages have ntfy's default, 3
                  * @default 4
                  */
                 priority: number;

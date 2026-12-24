@@ -31,12 +31,19 @@ var ErrNotFound = errors.New("monitor not found or paused")
 const pushGrace = time.Second
 
 type Runner struct {
+	// DockerAnswers asks Docker whether it is there, nil if Docker is not configured. Set it
+	// before Start.
+	DockerAnswers func(context.Context) bool
+
 	st    *store.Store
 	w     *stats.Writer
 	sched *scheduler.Scheduler
-	probe Probe
-	log   *slog.Logger
-	ctx   context.Context // server lifetime; never a request context
+	// dockerSched runs the docker monitors on workers of their own, so that a Docker that hangs
+	// holds up nothing else, although every check of it may take its whole timeout.
+	dockerSched *scheduler.Scheduler
+	probe       Probe
+	log         *slog.Logger
+	ctx         context.Context // server lifetime; never a request context
 
 	// OnMaintenance, if set before Start, hears which monitors a maintenance window started or
 	// stopped covering, once that is in the database.
@@ -51,17 +58,26 @@ type Runner struct {
 	reload sync.Mutex    // held from reading the windows to setting them
 	poke   chan struct{} // wakes watchWindows
 
-	done chan struct{} // closed when the scheduler and watchWindows have stopped
+	// dockerMu is held until the beat is queued, so the writer sees the alerts in the order they
+	// were decided. Lock it after live.mu and before mu.
+	dockerMu     sync.Mutex
+	docker       dockerWatch
+	dockerReason string         // why the latest check got no answer
+	dockerAsking bool           // askDocker is running
+	dockerDone   sync.WaitGroup // waits for askDocker
+
+	done chan struct{} // closed when the schedulers and watchWindows have stopped
 }
 
 // live is one monitor's settings and engine state. Checks run unlocked; gen changes on every
 // pause, resume, reset or delete so a check that was in flight is thrown away.
 type live struct {
-	mu    sync.Mutex
-	row   store.Monitor
-	cfg   check.Config
-	state monitor.State
-	gen   uint64
+	docker bool // is a docker monitor; never changes
+	mu     sync.Mutex
+	row    store.Monitor
+	cfg    check.Config
+	state  monitor.State
+	gen    uint64
 	// lastPush is the last signal of a push monitor. It starts at load, resume or reset time,
 	// so a server that was down does not mark every push monitor down on start.
 	lastPush time.Time
@@ -75,7 +91,7 @@ type live struct {
 	synced   time.Time
 }
 
-const workers = 50 // concurrent checks
+const workers = 50 // concurrent checks, and as many of docker monitors
 
 // stallAfter is how late a check may be before Stalled. A check may take its timeout, at
 // most 60 s, and the rest is slack.
@@ -85,6 +101,7 @@ const stallAfter = 3 * time.Minute
 func New(ctx context.Context, st *store.Store, w *stats.Writer, probe Probe, log *slog.Logger) *Runner {
 	r := &Runner{ctx: ctx, st: st, w: w, probe: probe, log: log, live: map[int64]*live{}, flipped: map[int64]bool{}, poke: make(chan struct{}, 1), done: make(chan struct{})}
 	r.sched = scheduler.New(r.run, workers, r.fallback, log)
+	r.dockerSched = scheduler.New(r.run, workers, r.fallback, log)
 	return r
 }
 
@@ -98,11 +115,21 @@ func (r *Runner) Start() error {
 	if r.windows, err = r.loadWindows(ctx); err != nil {
 		return err
 	}
+	if err := r.loadDocker(ctx); err != nil {
+		return err
+	}
 	watched := make(chan struct{})
 	defer func() {
 		go func() { r.watchWindows(); close(watched) }()
 	}()
-	go func() { r.sched.Run(ctx); <-watched; close(r.done) }()
+	go func() {
+		var wg sync.WaitGroup
+		wg.Go(func() { r.dockerSched.Run(ctx) })
+		r.sched.Run(ctx)
+		wg.Wait()
+		<-watched
+		close(r.done)
+	}()
 	for _, row := range rows {
 		state, err := stats.LoadState(ctx, store.New(r.st.R), row)
 		if err != nil {
@@ -129,6 +156,7 @@ func (r *Runner) Start() error {
 			if row.Type == "push" {
 				delay = interval(row) // a full window from now, see live.lastPush
 			}
+			r.addDocker(l)
 			r.schedule(row.ID, delay)
 		}
 	}
@@ -136,7 +164,10 @@ func (r *Runner) Start() error {
 }
 
 // Wait returns after ctx ends and in-flight checks finish. Close the writer after it.
-func (r *Runner) Wait() { <-r.done }
+func (r *Runner) Wait() {
+	<-r.done
+	r.dockerDone.Wait() // no check is left that could start it
+}
 
 func newLive(row store.Monitor, state monitor.State) (*live, error) {
 	cfg, err := check.Decode(row.Type, row.Config)
@@ -144,7 +175,7 @@ func newLive(row store.Monitor, state monitor.State) (*live, error) {
 		return nil, err
 	}
 	now := time.Now()
-	l := &live{row: row, cfg: cfg, state: state, lastPush: now, synced: now}
+	l := &live{docker: row.Type == "docker", row: row, cfg: cfg, state: state, lastPush: now, synced: now}
 	return l, json.Unmarshal([]byte(row.Tags), &l.tags)
 }
 
@@ -177,11 +208,21 @@ func (r *Runner) fallback(id int64) time.Duration {
 // schedule sets the next check of a loaded monitor.
 func (r *Runner) schedule(id int64, delay time.Duration) {
 	r.mu.Lock()
-	if l := r.live[id]; l != nil {
+	l := r.live[id]
+	if l != nil {
 		l.due = time.Now().Add(delay)
 	}
 	r.mu.Unlock()
-	r.sched.Set(r.ctx, id, delay)
+	if l != nil {
+		r.scheduler(l).Set(r.ctx, id, delay)
+	}
+}
+
+func (r *Runner) scheduler(l *live) *scheduler.Scheduler {
+	if l.docker {
+		return r.dockerSched
+	}
+	return r.sched
 }
 
 // run is job plus the bookkeeping for Stalled. A check that panics does not count as completed.
@@ -220,6 +261,10 @@ func (r *Runner) job(ctx context.Context, id int64) time.Duration {
 		return time.Minute // deleted; the scheduler already dropped it
 	}
 	l.mu.Lock()
+	if l.state.Status == monitor.Paused || r.get(id) != l { // while this waited for the lock
+		defer l.mu.Unlock()
+		return l.retryAware()
+	}
 	if r.sync(l) { // a window just ended, and that check is on its way: two would be two failures
 		defer l.mu.Unlock()
 		return l.retryAware()
@@ -231,6 +276,11 @@ func (r *Runner) job(ctx context.Context, id int64) time.Duration {
 			return l.retryAware() // a signal arrived in time; nothing to record
 		}
 		return r.record(l, time.Now(), check.Result{Message: "No heartbeat in the time window"}, false)
+	}
+	if l.docker {
+		r.dockerMu.Lock()
+		r.docker.begins(id)
+		r.dockerMu.Unlock()
 	}
 	l.mu.Unlock()
 
@@ -245,17 +295,22 @@ func (r *Runner) job(ctx context.Context, id int64) time.Duration {
 	if ctx.Err() != nil || l.gen != gen {
 		return l.retryAware()
 	}
+	if res.Docker != 0 {
+		return r.recordDocker(l, start, res)
+	}
 	return r.record(l, start, res, false)
 }
 
 // retryAware is the next delay for l's current state. Call with l.mu held.
-func (l *live) retryAware() time.Duration {
+func (l *live) retryAware() time.Duration { return l.delay(l.state.Status) }
+
+func (l *live) delay(status monitor.Status) time.Duration {
 	every := interval(l.row)
 	retry := every
 	if l.row.RetryIntervalS != nil {
 		retry = time.Duration(*l.row.RetryIntervalS) * time.Second
 	}
-	return l.state.Interval(every, retry)
+	return monitor.State{Status: status}.Interval(every, retry)
 }
 
 // record runs the engine on one result and queues the beat; it returns the next delay.
@@ -313,6 +368,7 @@ func (r *Runner) AddedWithin(row store.Monitor, spread time.Duration) error {
 		if delay == 0 && spread > 0 {
 			delay = scheduler.Jitter(spread)
 		}
+		r.addDocker(l)
 		r.schedule(row.ID, delay)
 	}
 	return nil
@@ -325,7 +381,8 @@ func (r *Runner) stop(id int64, l *live) error {
 	r.mu.Lock()
 	l.due = time.Time{}
 	r.mu.Unlock()
-	r.sched.Remove(r.ctx, id)
+	r.forgetDocker(id) // before Remove, or a recheck could schedule it again
+	r.scheduler(l).Remove(r.ctx, id)
 	return r.w.Sync()
 }
 
@@ -386,25 +443,37 @@ func (r *Runner) transition(ctx context.Context, id int64, apply func(*live) (mo
 	err := r.stop(id, l)
 	ctx = context.WithoutCancel(ctx) // the row is already saved; a client hang-up must not skip this
 	now := time.Now()
+	dockerIdle := false
 	if err == nil { // else a beat retried later would overwrite the new status
 		err = r.st.Tx(ctx, func(q *store.Queries) error {
 			if err := q.SetMonitorStatus(ctx, store.SetMonitorStatusParams{Status: string(out.State.Status), ID: id}); err != nil {
 				return err
+			}
+			if l.docker && out.State.Status == monitor.Paused {
+				var err error
+				if dockerIdle, err = endIdleOutage(ctx, q, id); err != nil {
+					return err
+				}
 			}
 			return stats.InsertChange(ctx, q, id, now, *out.Change, nil)
 		})
 	}
 	if err != nil {
 		if l.state.Status != monitor.Paused {
+			r.addDocker(l)
 			r.schedule(id, 0) // keep checking; the transition did not happen
 		}
 		return err
+	}
+	if dockerIdle {
+		r.resetDocker()
 	}
 	l.state = out.State
 	l.inWindow, l.synced = false, now // the next sync starts over
 	l.row.Status = string(out.State.Status)
 	if schedule {
 		l.lastPush = now // a resumed or reset push monitor gets a fresh window
+		r.addDocker(l)
 		r.schedule(id, firstDelay(l.row))
 	}
 	return nil
@@ -424,4 +493,16 @@ func (r *Runner) Remove(id int64) {
 	// Beats still waiting may land after the row is gone: they queue no alert, and the purge
 	// job removes their rows.
 	_ = r.stop(id, l)
+	if !l.docker {
+		return
+	}
+	idle := false
+	if err := r.st.Tx(context.WithoutCancel(r.ctx), func(q *store.Queries) (err error) {
+		idle, err = endIdleOutage(context.WithoutCancel(r.ctx), q, id)
+		return err
+	}); err != nil {
+		r.log.Error("clear docker outage", "err", err)
+	} else if idle {
+		r.resetDocker()
+	}
 }

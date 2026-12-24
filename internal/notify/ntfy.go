@@ -36,9 +36,9 @@ func sendNtfy(ctx context.Context, c *http.Client, cfg NtfyConfig, e Event) erro
 	}
 	priority, tag, title := ntfyDefaultPriority, "bell", e.Monitor.Name
 	switch e.Event {
-	case "monitor.down", "monitor.still_down":
+	case "monitor.down", "monitor.still_down", "docker.unreachable":
 		priority, tag = cfg.Priority, "rotating_light"
-	case "monitor.up":
+	case "monitor.up", "docker.reachable":
 		tag = "white_check_mark"
 	case "cert.expiring":
 		tag = "warning"

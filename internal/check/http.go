@@ -24,6 +24,7 @@ type Result struct {
 	ResponseMs *int // nil when no response arrived
 	Message    string
 	Cert       *Cert
+	Docker     DockerAPI
 }
 
 // Cert is the leaf TLS certificate the target presented.

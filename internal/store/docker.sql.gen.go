@@ -9,6 +9,51 @@ import (
 	"context"
 )
 
+const addDockerOutage = `-- name: AddDockerOutage :many
+INSERT INTO docker_outage (notification_id, since, told_at, open)
+SELECT DISTINCT mn.notification_id, CAST(?1 AS INTEGER), CAST(?2 AS INTEGER), 1
+FROM monitor_notifications mn JOIN monitors m ON m.id = mn.monitor_id
+WHERE m.id IN (SELECT value FROM json_each(CAST(?3 AS TEXT))) AND m.status != 'paused'
+ON CONFLICT (notification_id) DO UPDATE SET since = excluded.since, told_at = excluded.told_at, open = 1
+WHERE (docker_outage.open = 0 OR docker_outage.since != excluded.since)
+  AND (docker_outage.told_at <= excluded.told_at - 600000 OR docker_outage.told_at > excluded.told_at)
+RETURNING notification_id
+`
+
+type AddDockerOutageParams struct {
+	Since      int64
+	Now        int64
+	MonitorIds string
+}
+
+// Records the channels of the given monitors that are active and returns those to tell now: not told
+// about this outage before, nor about another one in the last 10 minutes. The runner repeats the
+// call, so then they are told when the 10 minutes have passed, if Docker is still unreachable.
+// An open row of another outage is a leftover. A told_at in the future means that the clock was
+// set back.
+func (q *Queries) AddDockerOutage(ctx context.Context, arg AddDockerOutageParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, addDockerOutage, arg.Since, arg.Now, arg.MonitorIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var notification_id int64
+		if err := rows.Scan(&notification_id); err != nil {
+			return nil, err
+		}
+		items = append(items, notification_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const addDockerSeen = `-- name: AddDockerSeen :exec
 INSERT OR IGNORE INTO docker_seen (name, seen_at) VALUES (?, ?)
 `
@@ -23,6 +68,18 @@ func (q *Queries) AddDockerSeen(ctx context.Context, arg AddDockerSeenParams) er
 	return err
 }
 
+const countActiveDockerMonitors = `-- name: CountActiveDockerMonitors :one
+SELECT count(*) FROM monitors WHERE type = 'docker' AND status != 'paused' AND id != ?1
+`
+
+// Without the monitor except, which may be 0.
+func (q *Queries) CountActiveDockerMonitors(ctx context.Context, exceptID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveDockerMonitors, exceptID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteDockerSeen = `-- name: DeleteDockerSeen :exec
 DELETE FROM docker_seen WHERE name = ?
 `
@@ -30,6 +87,51 @@ DELETE FROM docker_seen WHERE name = ?
 func (q *Queries) DeleteDockerSeen(ctx context.Context, name string) error {
 	_, err := q.db.ExecContext(ctx, deleteDockerSeen, name)
 	return err
+}
+
+const dockerOutageSince = `-- name: DockerOutageSince :one
+SELECT CAST(coalesce(max(since), 0) AS INTEGER) FROM docker_outage WHERE open = 1
+`
+
+// 0 when there is no outage.
+func (q *Queries) DockerOutageSince(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, dockerOutageSince)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const endDockerOutage = `-- name: EndDockerOutage :many
+UPDATE docker_outage SET open = 0 WHERE open = 1 RETURNING notification_id, since
+`
+
+type EndDockerOutageRow struct {
+	NotificationID int64
+	Since          int64
+}
+
+// Returns the channels that were told about the outage.
+func (q *Queries) EndDockerOutage(ctx context.Context) ([]EndDockerOutageRow, error) {
+	rows, err := q.db.QueryContext(ctx, endDockerOutage)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EndDockerOutageRow
+	for rows.Next() {
+		var i EndDockerOutageRow
+		if err := rows.Scan(&i.NotificationID, &i.Since); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDockerSeen = `-- name: ListDockerSeen :many

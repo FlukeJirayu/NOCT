@@ -390,3 +390,16 @@ func TestText(t *testing.T) {
 		}
 	}
 }
+
+func TestTextDocker(t *testing.T) {
+	d := int64(300)
+	docker := Monitor{Name: "Docker", Type: "docker"}
+	for head, e := range map[string]Event{
+		"[🔴 Down] Docker\nm\nเวลา (":             {Event: "docker.unreachable", Monitor: docker, Message: "m"},
+		"[✅ Up] Docker\nm\nล่มไป 5 นาที\nเวลา (": {Event: "docker.reachable", Monitor: docker, Message: "m", DowntimeSeconds: &d},
+	} {
+		if got := Text(e); !strings.HasPrefix(got, head) {
+			t.Errorf("%s: %q, want prefix %q", e.Event, got, head)
+		}
+	}
+}

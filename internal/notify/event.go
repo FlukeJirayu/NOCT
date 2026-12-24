@@ -16,7 +16,7 @@ var ErrSecretMissing = errors.New("a secret is missing: edit this channel, enter
 // Event is what a job carries: a snapshot taken when the alert fired, so later edits or
 // deletes of the monitor do not change the message. It is also the webhook payload.
 type Event struct {
-	Event           string    `json:"event"`   // monitor.down | monitor.up | monitor.still_down | cert.expiring | domain.expiring | test
+	Event           string    `json:"event"`   // monitor.down | monitor.up | monitor.still_down | cert.expiring | domain.expiring | docker.unreachable | docker.reachable | test
 	Monitor         Monitor   `json:"monitor"` // of domain.expiring: the first one that uses the domain
 	Status          string    `json:"status"`
 	PreviousStatus  *string   `json:"previousStatus"`
@@ -44,6 +44,8 @@ func pageURL(base string, e Event) string {
 		return ""
 	case e.Event == "test":
 		return base + "/notifications"
+	case strings.HasPrefix(e.Event, "docker."):
+		return base + "/containers"
 	default:
 		return fmt.Sprintf("%s/monitors/%d", base, e.Monitor.ID)
 	}

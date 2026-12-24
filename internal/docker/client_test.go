@@ -169,6 +169,8 @@ func TestFailures(t *testing.T) {
 		switch r.URL.Path {
 		case "/containers/refused/json":
 			w.WriteHeader(http.StatusForbidden)
+		case "/containers/broken/json":
+			w.WriteHeader(http.StatusBadGateway)
 		case "/containers/garbage/json":
 			_, _ = fmt.Fprint(w, "not json")
 		case "/containers/slow/json":
@@ -197,6 +199,7 @@ func TestFailures(t *testing.T) {
 		{"gone", context.Background(), 0},
 		{"slow", gaveUp, 0}, // the caller left
 		{"refused", context.Background(), 1},
+		{"broken", context.Background(), 1},
 		{"garbage", context.Background(), 1},
 		{"slow", brief(), 1}, // timeout
 	} {
@@ -207,5 +210,45 @@ func TestFailures(t *testing.T) {
 		if got := c.Failures() - before; got != tc.want {
 			t.Errorf("%s: counted %d failures, want %d", tc.name, got, tc.want)
 		}
+	}
+}
+
+// What counts as silence of the Engine, in one table. The runner turns silence into an outage,
+// so a status that is in the wrong column either hides a container or alerts for all of them.
+func TestNoAnswer(t *testing.T) {
+	for status, want := range map[int]bool{
+		0: true, 502: true, 503: true, 504: true,
+		200: false, 301: false, 400: false, 401: false, 403: false, 404: false, 409: false, 429: false, 500: false, 501: false, 505: false,
+	} {
+		if got := noAnswer(status, false); got != want {
+			t.Errorf("noAnswer(%d) = %v, want %v", status, got, want)
+		}
+	}
+	if !noAnswer(200, true) {
+		t.Error("a reply that breaks off is an answer")
+	}
+
+	// The same through the client: a broken connection, a reply cut short, and a complete one
+	// that makes no sense.
+	for name, tc := range map[string]struct {
+		handler http.HandlerFunc
+		silent  bool
+	}{
+		"closed": {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, true},
+		"cut short": {func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "99")
+			_, _ = fmt.Fprint(w, `{"Name"`)
+		}, true},
+		"no JSON":   {func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, "<html>") }, false},
+		"empty":     {func(http.ResponseWriter, *http.Request) {}, false},
+		"error 500": {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }, false},
+		"error 503": {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) }, true},
+	} {
+		srv := httptest.NewServer(tc.handler)
+		c, _ := New("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
+		if _, err := c.Inspect(context.Background(), "web"); err == nil || errors.Is(err, ErrUnreachable) != tc.silent {
+			t.Errorf("%s: %v, want unreachable %v", name, err, tc.silent)
+		}
+		srv.Close()
 	}
 }

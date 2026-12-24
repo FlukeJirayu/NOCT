@@ -320,7 +320,7 @@
 	const T = L.tiles;
 
 	// Problems first, then by name, so the squares that matter are where the eye starts.
-	const rank = { down: 0, pending: 1, maintenance: 2, up: 3, idle: 4 };
+	const rank = { down: 0, pending: 1, unknown: 2, maintenance: 3, up: 4, idle: 5 };
 	const sorted = (cells: Cell[]) =>
 		cells.toSorted(
 			(a, b) => rank[a.state] - rank[b.state] || a.label.localeCompare(b.label, locale)

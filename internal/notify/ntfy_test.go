@@ -46,6 +46,8 @@ func TestNtfyPayload(t *testing.T) {
 		{"monitor.up", 3, "white_check_mark", "/monitors/1"},
 		{"cert.expiring", 3, "warning", "/monitors/1"},
 		{"domain.expiring", 3, "warning", "/monitors/1"},
+		{"docker.unreachable", 5, "rotating_light", "/containers"},
+		{"docker.reachable", 3, "white_check_mark", "/containers"},
 		{"test", 3, "bell", "/notifications"},
 		{"some.new_event", 3, "bell", "/monitors/1"},
 	} {

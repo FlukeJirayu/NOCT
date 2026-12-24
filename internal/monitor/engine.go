@@ -12,6 +12,8 @@ const (
 	Pending     Status = "pending"
 	Maintenance Status = "maintenance" // the last check failed inside a maintenance window
 	Paused      Status = "paused"
+	// Unknown is the status of a check, never of a monitor: Docker could not be reached.
+	Unknown Status = "unknown"
 )
 
 // State is what the engine needs between checks. After a restart it is rebuilt from

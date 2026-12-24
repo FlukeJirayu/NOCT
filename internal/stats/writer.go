@@ -53,6 +53,12 @@ type Beat struct {
 	// StatusOnly: no check, only the new Status of a monitor whose maintenance window started
 	// or ended. It takes this way so that it lands in order with the beats around it.
 	StatusOnly bool
+	// DockerDownSince, if set, says that the Docker API has been unreachable since then, and
+	// DockerUpSince that it has been back since then. Such a beat is about Docker alone: it has
+	// no MonitorID and is no heartbeat.
+	DockerDownSince, DockerUpSince time.Time
+	DockerListed                   bool    // with DockerDownSince: it still answers the container list
+	DockerMonitors                 []int64 // with DockerDownSince: the monitors whose channels to tell
 }
 
 // ErrPending: the database is failing and beats are still waiting to be written.
@@ -172,7 +178,8 @@ func (w *Writer) trim(beats []Beat, limit int) []Beat {
 	kept, plain := make([]Beat, 0, limit), 0
 	for _, b := range beats {
 		// A cert alert counts as plain: the next check sees the same cert and queues it.
-		if plain < excess && !b.StatusChanged && b.Change == nil && b.Alert == monitor.NoAlert {
+		// So does Docker being unreachable, which the runner repeats.
+		if plain < excess && !b.StatusChanged && b.Change == nil && b.Alert == monitor.NoAlert && b.DockerUpSince.IsZero() {
 			plain++
 			continue
 		}
@@ -191,6 +198,12 @@ func (w *Writer) trim(beats []Beat, limit int) []Beat {
 func write(q *store.Queries, beats []Beat) error {
 	ctx := context.Background()
 	for _, b := range beats {
+		if b.MonitorID == 0 {
+			if err := dockerBeat(ctx, q, b); err != nil {
+				return err
+			}
+			continue
+		}
 		if b.StatusOnly {
 			if err := q.SetMonitorStatus(ctx, store.SetMonitorStatusParams{Status: string(b.Status), ID: b.MonitorID}); err != nil {
 				return err
@@ -222,18 +235,18 @@ func write(q *store.Queries, beats []Beat) error {
 			return err
 		}
 
-		up, down, maint := counts(b.Status)
+		up, down, maint, unknown := counts(b.Status)
 		if b.Maintenance {
-			up, down, maint = 0, 0, 1
+			up, down, maint, unknown = 0, 0, 1, 0
 		}
 		// Additive upserts: a restart mid-bucket adds to the stored row instead of replacing it.
 		if err := q.UpsertRollup10m(ctx, store.UpsertRollup10mParams{
-			MonitorID: b.MonitorID, Bucket: floor(at, bucket10m), Up: up, Down: down, Maintenance: maint, Ms: msF,
+			MonitorID: b.MonitorID, Bucket: floor(at, bucket10m), Up: up, Down: down, Maintenance: maint, Unknown: unknown, Ms: msF,
 		}); err != nil {
 			return err
 		}
 		if err := q.UpsertRollup1h(ctx, store.UpsertRollup1hParams{
-			MonitorID: b.MonitorID, Bucket: floor(at, bucket1h), Up: up, Down: down, Maintenance: maint, Ms: msF,
+			MonitorID: b.MonitorID, Bucket: floor(at, bucket1h), Up: up, Down: down, Maintenance: maint, Unknown: unknown, Ms: msF,
 		}); err != nil {
 			return err
 		}
@@ -334,14 +347,16 @@ func InsertChange(ctx context.Context, q *store.Queries, monitorID int64, at tim
 }
 
 // counts maps a status to rollup columns; pending counts as down.
-func counts(s monitor.Status) (up, down, maintenance int64) {
+func counts(s monitor.Status) (up, down, maintenance, unknown int64) {
 	switch s {
 	case monitor.Up:
-		return 1, 0, 0
+		return 1, 0, 0, 0
 	case monitor.Maintenance:
-		return 0, 0, 1
+		return 0, 0, 1, 0
+	case monitor.Unknown:
+		return 0, 0, 0, 1
 	default:
-		return 0, 1, 0
+		return 0, 1, 0, 0
 	}
 }
 

@@ -27,6 +27,10 @@ SELECT notification_id, sqlc.arg(payload), 0, sqlc.arg(now), sqlc.arg(now)
 FROM monitor_notifications WHERE monitor_id = sqlc.arg(monitor_id)
 RETURNING id;
 
+-- name: EnqueueNotify :exec
+INSERT INTO notify_jobs (notification_id, payload, attempts, next_attempt_at, created_at)
+VALUES (sqlc.arg(notification_id), sqlc.arg(payload), 0, sqlc.arg(now), sqlc.arg(now));
+
 -- name: DueNotifyJobs :many
 -- Only the oldest job of each channel is eligible, so a later message (up) never passes
 -- an earlier one (down) that is waiting for a retry.
