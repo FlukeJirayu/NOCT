@@ -2,6 +2,8 @@
 	import uPlot from 'uplot';
 	import 'uplot/dist/uPlot.min.css';
 	import type { components } from '#lib/api/schema.js';
+	import { lonePoints, pointAt, withGaps } from '#lib/chart-gaps.js';
+	import { chartTooltip, reachOf } from '#lib/chart-tooltip.js';
 	import { formatBytes } from '#lib/memory.js';
 	import { locale, t } from '#lib/strings.js';
 	import { theme } from '#lib/theme.svelte.js';
@@ -35,17 +37,24 @@
 		return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 	}
 
+	const tooltip = chartTooltip({
+		time: (_idx, ms) => full.format(ms),
+		value: formatBytes,
+		noData: t.detail.noValue,
+		lines: () => series
+	});
+
 	// One shared time axis. A time without a point stays empty, and so does a hole in the
 	// data (Noct was off), so the line breaks there instead of crossing it.
-	function table(): uPlot.AlignedData {
+	function table() {
 		const maps = series.map(
 			(s) => new Map(s.points.map((p) => [Date.parse(p.time), p.usedBytes] as const))
 		);
 		const times = [...new Set(maps.flatMap((m) => [...m.keys()]))].sort((a, b) => a - b);
-		const xs = times.flatMap((x, i) =>
-			i > 0 && x - times[i - 1] > 2.5 * step ? [times[i - 1] + step, x] : [x]
-		);
-		return [xs.map((x) => x / 1000), ...maps.map((m) => xs.map((x) => m.get(x) ?? null))];
+		const { xs, src } = withGaps(times, () => step);
+		const axis = { xs: xs.map((x) => x / 1000), src };
+		const lines = maps.map((m) => src.map((i) => (i === null ? null : (m.get(times[i]) ?? null))));
+		return { axis, lines };
 	}
 
 	// Rebuilt when data or size changes, as in response-chart.
@@ -55,12 +64,17 @@
 		const fg = css('--muted-foreground');
 		const line = css('--border');
 		const grid = { stroke: line, width: 1, dash: [4, 4] };
+		const { axis, lines } = table();
 		const plot = new uPlot(
 			{
 				width,
 				height: HEIGHT,
 				legend: { show: true }, // hover readout
-				cursor: { points: { size: 8 } },
+				cursor: {
+					points: { size: 8 },
+					dataIdx: (u, _series, nearest, x) => pointAt(axis, nearest, x, reachOf(u))
+				},
+				plugins: [tooltip],
 				scales: {
 					x: { time: true, min: from / 1000, max: to / 1000 },
 					y: { range: (_u, _min, max) => [0, Math.max(1 << 20, max * 1.15)] }
@@ -88,17 +102,22 @@
 				],
 				series: [
 					{ label: t.detail.time, value: (_u, v) => (v == null ? '–' : full.format(v * 1000)) },
-					...series.map((s) => ({
+					...series.map((s, i) => ({
 						label: s.name,
 						stroke: css(s.color),
+						// Fills of several lines mix their colours and look like a stacked chart.
+						fill:
+							series.length === 1
+								? `color-mix(in srgb, ${css(s.color)} 10%, transparent)`
+								: undefined,
 						width: 2,
 						spanGaps: false,
-						points: { show: s.points.length < 3 }, // one or two readings draw no line
+						points: { show: false, filter: () => lonePoints(lines[i]), fill: css(s.color) },
 						value: (_u: uPlot, v: number | null) => (v == null ? '–' : formatBytes(v))
 					}))
 				]
 			},
-			table(),
+			[axis.xs, ...lines],
 			box
 		);
 		return () => plot.destroy();
@@ -111,8 +130,10 @@
 			{t.memory.noPoints}
 		</p>
 	{:else}
+		<!-- One legend entry a line on phones, so a longer value does not move the page. -->
 		<div
 			bind:this={box}
+			class="max-sm:[&_.u-legend_tr]:block!"
 			role="img"
 			aria-label={t.memory.chartLabel(series.map((s) => s.name).join(', '))}
 		></div>

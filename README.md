@@ -558,6 +558,9 @@ With `DOCKER_HOST` set, Noct adds:
   project or one by one. Search by name or image, and filter by state (running, warning,
   stopped) or by project. From there you can open a container's log, or create a monitor
   for one container or for a whole project.
+- **Overview.** One card per Compose project shows the state of its containers and its RAM
+  as a share of the server's. A stopped container is grey, not red, because a job that
+  finished is not an outage. Up to 6 projects are shown, those with a problem first.
 - **Live log viewer.** The server streams the log over SSE. The viewer has a line
   filter and a level filter (all, warnings and errors, errors only), colours lines by log
   level and keeps up to 5000 lines. It opens on the live tail; **Time** loads the last 15
