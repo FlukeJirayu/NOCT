@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { failuresByReason, filterMonitors, pickedMonitors } from './monitor-list.ts';
+import {
+	bulkProblem,
+	deleteConfirmation,
+	failuresByReason,
+	filterMonitors,
+	pickedMonitors,
+	tickedAfterAction,
+	tickedAfterFilter
+} from './monitor-list.ts';
 
 void test('filterMonitors combines search, status, tag and not alerting', () => {
 	const items: Parameters<typeof filterMonitors>[0] = [
@@ -66,4 +74,35 @@ void test('failuresByReason names the monitors, also those no longer in the list
 			{ reason: 'error', names: ['Blog'] }
 		]
 	);
+});
+
+void test('changing a filter unticks what it hides', () => {
+	assert.deepEqual(tickedAfterFilter([{ id: 2 }, { id: 3 }], [1, 2]), [2]);
+	assert.deepEqual(tickedAfterFilter([], [1, 2]), []);
+});
+
+void test('an action unticks its monitors, except failed ones and those ticked meanwhile', () => {
+	assert.deepEqual(tickedAfterAction([1, 2, 3], [1, 2, 3], []), []);
+	assert.deepEqual(tickedAfterAction([1, 2, 3], [1, 2, 3], [2]), [2]);
+	assert.deepEqual(tickedAfterAction([1, 2, 9], [1, 2], []), [9]);
+	assert.deepEqual(tickedAfterAction([1], [1, 2], [2]), []); // unticked while it ran
+});
+
+void test('a bulk delete is confirmed with the name of one monitor or the count', () => {
+	assert.equal(deleteConfirmation([{ name: 'Shop ' }]), 'Shop ');
+	assert.equal(deleteConfirmation([{ name: 'Shop' }, { name: 'Blog' }]), '2');
+});
+
+void test('bulkProblem tells no answer from a refusal', () => {
+	const refused = (field: string) => ({
+		type: 'about:blank',
+		title: 'Validation failed',
+		status: 422,
+		errors: [{ field, message: 'why' }]
+	});
+	assert.deepEqual(bulkProblem(undefined), { kind: 'no_answer' });
+	assert.deepEqual(bulkProblem(504), { kind: 'no_answer' });
+	assert.deepEqual(bulkProblem(422, refused('notificationIds.0')), { kind: 'channel_gone' });
+	assert.deepEqual(bulkProblem(422, refused('ids')), { kind: 'refused', detail: 'ids: why' });
+	assert.equal(bulkProblem(500), undefined);
 });

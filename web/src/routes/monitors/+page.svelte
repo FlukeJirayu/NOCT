@@ -16,7 +16,13 @@
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { alertsNobody, filterMonitors, pickedMonitors } from '#lib/monitor-list.js';
+	import {
+		alertsNobody,
+		filterMonitors,
+		pickedMonitors,
+		tickedAfterAction,
+		tickedAfterFilter
+	} from '#lib/monitor-list.js';
 	import { deleteMonitor, monitors, setPaused } from '#lib/monitors.svelte.js';
 	import { locale, t } from '#lib/strings.js';
 
@@ -57,10 +63,9 @@
 	const picked = $derived(pickedMonitors(visible, ticked));
 	const allPicked = $derived(picked.length > 0 && picked.length === visible.length);
 	let selectAll = $state<HTMLElement | null>(null);
-	// Changing a filter unticks what it hides, so it does not come back ticked later.
 	$effect(() => {
 		void [query, status, tag, notAlerting];
-		untrack(() => (ticked = picked.map((m) => m.id)));
+		untrack(() => (ticked = tickedAfterFilter(visible, ticked)));
 	});
 	const causes = new Causes();
 	const troubledKey = $derived(
@@ -249,7 +254,8 @@
 		{picked}
 		returnTo={selectAll}
 		onclear={() => (ticked = [])}
-		ondone={(retry: number[]) => (ticked = retry)}
+		ondone={(acted: number[], retry: number[]) =>
+			(ticked = tickedAfterAction(ticked, acted, retry))}
 	/>
 </main>
 

@@ -523,8 +523,11 @@ down    ──(passes)───────────────────�
   to take every monitor that matches the filters, and then pause, resume, delete or attach
   channels to all of them. For example, filter by **Alerts reach nobody**, select all shown and
   attach a channel. Channels that a monitor already has stay attached. Changing a filter
-  deselects the monitors it hides, and an action applies only to monitors that are shown. If
-  some monitors could not be changed, the result names them and says why.
+  deselects the monitors it hides. Pause and resume apply to the selected monitors that are
+  shown. Delete and attach first ask, and apply to exactly the monitors listed in the
+  confirmation, even if the list changes while it is open. To delete, type the monitor's name,
+  or the number of monitors when there are several. If some monitors could not be changed, the
+  result names them and says why.
 
 Raw check results are kept for 7 days. 10-minute rollups are kept for 30 days and
 1-hour rollups for a year. A background job purges expired rows in small batches, so

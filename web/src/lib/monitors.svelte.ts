@@ -1,6 +1,7 @@
 import { invalidateAll } from '$app/navigation';
 import { api, apiBase } from '#lib/api/client.js';
 import type { components } from '#lib/api/schema.js';
+import { bulkProblem, type BulkProblem } from '#lib/monitor-list.js';
 
 type Summary = components['schemas']['MonitorSummary'];
 type Heartbeat = components['schemas']['HeartbeatEvent'];
@@ -129,19 +130,26 @@ export const monitors = new MonitorStore();
 
 const BULK_MAX = 500; // BulkInput.ids maxItems
 
-// One action on many monitors. A request that fails as a whole counts as an error for each of
-// its monitors.
+// One action on many monitors. problem: the request for the ids in unsure did not work as a
+// whole, and later ones were not sent. Any other failed request is an error of each monitor.
 export async function bulk(
 	action: components['schemas']['BulkInput']['action'],
 	ids: number[],
 	notificationIds?: number[]
-): Promise<components['schemas']['BulkResult']> {
-	const all: components['schemas']['BulkResult'] = { done: [], failed: [] };
+): Promise<components['schemas']['BulkResult'] & { problem?: BulkProblem; unsure: number[] }> {
+	const all: Awaited<ReturnType<typeof bulk>> = { done: [], failed: [], unsure: [] };
 	for (let i = 0; i < ids.length; i += BULK_MAX) {
 		const part = ids.slice(i, i + BULK_MAX);
-		const { data } = await api
+		const { data, error, response } = await api
 			.POST('/monitors/bulk', { body: { action, ids: part, notificationIds } })
-			.catch(() => ({ data: undefined }));
+			.catch(() => ({ data: undefined, error: undefined, response: undefined }));
+		if (!data) {
+			all.problem = bulkProblem(response?.status, error);
+			if (all.problem) {
+				all.unsure = ids.slice(i);
+				break;
+			}
+		}
 		all.done.push(...(data?.done ?? []));
 		all.failed.push(...(data?.failed ?? part.map((id) => ({ id, reason: 'error' as const }))));
 	}
