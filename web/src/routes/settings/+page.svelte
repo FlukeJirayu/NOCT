@@ -13,6 +13,7 @@
 	import FormSection from '#lib/components/form-section.svelte';
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
+	import TransferCard from '#lib/components/transfer-card.svelte';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -246,6 +247,8 @@
 			{/if}
 		</div>
 	</FormSection>
+
+	<TransferCard />
 
 	<FormSection title={L.passwordTitle} description={L.passwordHint}>
 		<div>

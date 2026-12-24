@@ -691,6 +691,55 @@ const th = {
 		wrongPassword: 'รหัสผ่านปัจจุบันไม่ถูกต้อง',
 		passwordChanged: 'เปลี่ยนรหัสผ่านแล้ว'
 	},
+	transfer: {
+		title: 'ย้ายหรือสำรองการตั้งค่า',
+		hint: 'ย้าย monitor และช่องทางแจ้งเตือนไป Noct เครื่องอื่นด้วยไฟล์ JSON ไฟล์นี้ไม่มีประวัติการเช็ค บัญชีผู้ใช้ และ API key',
+		exportTitle: 'Export',
+		export: 'Export เป็นไฟล์',
+		includeSecrets: 'รวมรหัสผ่านและ token',
+		withoutSecrets:
+			'ไฟล์จะไม่มีรหัสผ่าน, token, header, body และ URL จะเหลือแค่ชื่อเครื่องกับ port ต้องกรอกส่วนที่ขาดใหม่หลัง import',
+		withSecrets: 'ไฟล์จะมีรหัสผ่านและ token ทั้งหมดแบบอ่านได้ ใครมีไฟล์นี้ก็ใช้ได้',
+		confirmTitle: 'Export รหัสผ่านและ token ด้วย?',
+		confirmBody:
+			'ไฟล์ไม่ได้เข้ารหัส ใครเปิดไฟล์นี้ได้จะเห็นรหัสผ่านและ token ทั้งหมด เก็บไว้ในที่ปลอดภัย และลบทิ้งเมื่อ import เสร็จ',
+		confirmExport: 'Export พร้อมรหัสผ่าน',
+		importTitle: 'Import จากไฟล์',
+		importHint: 'เลือกไฟล์แล้วจะเห็นสรุปก่อน ยังไม่มีอะไรเปลี่ยนจนกว่าจะกด Import ไฟล์ใหญ่ได้ไม่เกิน 1 MiB',
+		import: 'Import',
+		nothing: 'ไม่มีอะไรให้สร้าง',
+		busy: 'กำลังอ่านไฟล์…',
+		summary: 'สรุปก่อน import',
+		done: 'Import เสร็จแล้ว',
+		willCreate: (m: number, c: number) => `จะสร้าง ${m} monitor และ ${c} ช่องทางแจ้งเตือน`,
+		created: (m: number, c: number) => `สร้างแล้ว ${m} monitor และ ${c} ช่องทางแจ้งเตือน`,
+		willSkip: (n: number) => `จะข้าม ${n} รายการที่มีชื่อนี้อยู่แล้ว`,
+		skipped: (n: number) => `ข้าม ${n} รายการที่มีชื่อนี้อยู่แล้ว`,
+		willFail: (n: number) => `${n} รายการ import ไม่ได้`,
+		failed: (n: number) => `${n} รายการ import ไม่สำเร็จ`,
+		needsSecrets: (n: number) => `${n} รายการต้องกรอกหรือแก้ต่อหลัง import`,
+		newPushUrl: 'push URL ใหม่ ต้องแก้ในโปรแกรมที่ส่งสัญญาณ',
+		paused: 'หยุดไว้จนกว่าจะกดทำงานต่อ',
+		unlinked: 'ผูกช่องทางแจ้งเตือนไม่ได้',
+		kinds: { monitor: 'monitor', notification: 'ช่องทางแจ้งเตือน' },
+		reasons: {
+			duplicate_in_file: 'ชื่อนี้ซ้ำกันในไฟล์',
+			duplicate_here: 'มีชื่อนี้มากกว่าหนึ่งรายการใน Noct เครื่องนี้',
+			type_differs: 'มีชื่อนี้อยู่แล้ว แต่เป็นคนละประเภท',
+			address_differs: 'ที่อยู่ต่างจากของเดิม จึงใช้รหัสผ่านเดิมต่อไม่ได้',
+			push_token_in_use: 'push token นี้มี monitor อื่นใช้อยู่',
+			invalid: 'ค่าไม่ถูกต้อง:',
+			error: 'server ทำไม่สำเร็จ ดูสาเหตุใน log ของ server'
+		},
+		invalidFile: 'ไฟล์นี้มีค่าที่ไม่ถูกต้อง ยังไม่มีอะไรเปลี่ยน:',
+		moreErrors: (n: number) => `และอีก ${n} จุด`,
+		fileProblems: {
+			tooLarge: 'ไฟล์ใหญ่เกินไป รับได้ไม่เกิน 1 MiB',
+			notJson: 'ไฟล์นี้ไม่ใช่ JSON ให้เลือกไฟล์ที่ export จาก Noct',
+			notExport: 'ไฟล์นี้ไม่ใช่ไฟล์ที่ export จาก Noct',
+			format: 'ไฟล์นี้มาจาก Noct รุ่นที่ใหม่กว่า ให้อัปเกรด Noct เครื่องนี้ก่อน'
+		}
+	},
 	copyManual: 'เลือกข้อความแล้ว กด Ctrl+C (Mac: ⌘+C) เพื่อคัดลอก',
 	errors: {
 		invalidCredentials: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
@@ -1434,6 +1483,61 @@ const en: typeof th = {
 		changePassword: 'Change password',
 		wrongPassword: 'The current password is wrong',
 		passwordChanged: 'Password changed'
+	},
+	transfer: {
+		title: 'Move or back up settings',
+		hint: 'Move the monitors and notification channels to another Noct in a JSON file. The file has no check history, user account or API keys.',
+		exportTitle: 'Export',
+		export: 'Export to a file',
+		includeSecrets: 'Include passwords and tokens',
+		withoutSecrets:
+			'The file has no passwords, tokens, headers or bodies, and only the host and port of a URL. You enter the missing parts again after the import.',
+		withSecrets:
+			'The file has every password and token in readable form. Anyone who has it can use them.',
+		confirmTitle: 'Export passwords and tokens too?',
+		confirmBody:
+			'The file is not encrypted. Anyone who can open it sees every password and token. Keep it in a safe place, and delete it after the import.',
+		confirmExport: 'Export with passwords',
+		importTitle: 'Import from a file',
+		importHint:
+			'You see a summary first. Nothing changes until you press Import. The file can have at most 1 MiB.',
+		import: 'Import',
+		nothing: 'Nothing to create',
+		busy: 'Reading the file…',
+		summary: 'Before the import',
+		done: 'Import finished',
+		willCreate: (m: number, c: number) =>
+			`Will create ${m} ${m === 1 ? 'monitor' : 'monitors'} and ${c} notification ${c === 1 ? 'channel' : 'channels'}`,
+		created: (m: number, c: number) =>
+			`Created ${m} ${m === 1 ? 'monitor' : 'monitors'} and ${c} notification ${c === 1 ? 'channel' : 'channels'}`,
+		willSkip: (n: number) =>
+			`Will skip ${n} ${n === 1 ? 'item' : 'items'} whose name exists already`,
+		skipped: (n: number) => `Skipped ${n} ${n === 1 ? 'item' : 'items'} whose name exists already`,
+		willFail: (n: number) => `${n} ${n === 1 ? 'item' : 'items'} cannot be imported`,
+		failed: (n: number) => `${n} ${n === 1 ? 'item was' : 'items were'} not imported`,
+		needsSecrets: (n: number) =>
+			`${n} ${n === 1 ? 'item needs' : 'items need'} your input after the import`,
+		newPushUrl: 'new push URL: change it in the program that sends the signal',
+		paused: 'paused until you resume it',
+		unlinked: 'Channels that cannot be linked',
+		kinds: { monitor: 'monitor', notification: 'notification channel' },
+		reasons: {
+			duplicate_in_file: 'This name is in the file more than once.',
+			duplicate_here: 'More than one item here has this name.',
+			type_differs: 'An item with this name exists, but has another type.',
+			address_differs: 'The address differs from the existing item, so its secrets cannot be kept.',
+			push_token_in_use: 'Another monitor uses this push token.',
+			invalid: 'Invalid value:',
+			error: 'The server could not do it. The server log has the cause.'
+		},
+		invalidFile: 'The file has invalid values. Nothing was changed.',
+		moreErrors: (n: number) => `and ${n} more`,
+		fileProblems: {
+			tooLarge: 'The file is too large. The limit is 1 MiB.',
+			notJson: 'This file is not JSON. Choose a file that Noct exported.',
+			notExport: 'This file was not exported by Noct.',
+			format: 'This file is from a newer Noct. Upgrade this Noct first.'
+		}
 	},
 	copyManual: 'Select the text and press Ctrl+C (Mac: ⌘+C) to copy',
 	errors: {
