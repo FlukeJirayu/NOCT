@@ -8,6 +8,7 @@ import {
 	hideUserInfo,
 	labelProblem,
 	metricPresets,
+	pathProblem,
 	toInput,
 	withType
 } from './monitor-form.ts';
@@ -27,6 +28,36 @@ void test('a metric monitor keeps its config through the form', () => {
 		typeof fromMonitor
 	>[0];
 	assert.deepEqual(toInput(fromMonitor(monitor)).metric, metric);
+});
+
+void test('a disk monitor keeps its config through the form', () => {
+	const disk = { path: '/host', threshold: 85 };
+	const input = toInput({ ...emptyForm(), name: 'root', type: 'disk' });
+	assert.deepEqual(input.disk, { path: '/', threshold: 90 });
+	const monitor = { ...input, disk, status: 'up' } as unknown as Parameters<typeof fromMonitor>[0];
+	const got = toInput(fromMonitor(monitor));
+	assert.deepEqual(got.disk, disk);
+	assert.deepEqual(
+		['http', 'tcp', 'ping', 'dns', 'push', 'docker', 'memory', 'metric'].filter((k) => k in got),
+		[]
+	);
+	assert.equal(toInput({ ...emptyForm(), type: 'disk', path: ' /data ' }).disk?.path, '/data');
+});
+
+void test('pathProblem says why a path is refused', () => {
+	for (const ok of ['/', ' /data ', '/mnt/my disk', '/' + '😀'.repeat(4095)])
+		assert.equal(pathProblem(ok), null);
+	assert.equal(pathProblem(''), 'start');
+	assert.equal(pathProblem('data'), 'start');
+	assert.equal(pathProblem('/a\tb'), 'control');
+	assert.equal(pathProblem('/a\0b'), 'control');
+	assert.equal(pathProblem('/' + 'a'.repeat(4096)), 'long');
+});
+
+void test('formField maps disk errors to their inputs', () => {
+	assert.equal(formField('disk.path'), 'path');
+	assert.equal(formField('disk.threshold'), 'threshold');
+	assert.equal(formField('disk'), 'form');
 });
 
 void test('label lines are trimmed and never dropped', () => {
@@ -54,10 +85,11 @@ void test('an empty metric threshold is not sent as 0', () => {
 	);
 });
 
-void test('the threshold starts empty for a metric and at 90 for memory', () => {
+void test('the threshold starts empty for a metric and at 90 for memory and disk', () => {
 	const metricForm = withType({ ...emptyForm(), name: 'gpu' }, 'metric');
 	assert.deepEqual(metricForm, { ...emptyForm(), name: 'gpu', type: 'metric', threshold: null });
 	assert.equal(withType({ ...metricForm, threshold: 5 }, 'memory').threshold, 90);
+	assert.equal(withType(metricForm, 'disk').threshold, 90);
 	assert.equal(applyPreset(metricForm, 'nvidia-temperature').threshold, 85);
 });
 

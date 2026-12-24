@@ -2,15 +2,17 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"io/fs"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 
 	"github.com/pressly/goose/v3"
 )
 
-// The rebuilds of monitors in 00002, 00007 and 00009 must keep rows, links, cert alerts and the id counter.
+// The rebuilds of monitors in 00002, 00007, 00009 and 00011 must keep rows, links, cert alerts and the id counter.
 func TestDockerTypeMigrationKeepsData(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "m.db")
@@ -263,8 +265,30 @@ func TestAutoContainersMigration(t *testing.T) {
 	}
 }
 
-// 00009 rebuilds monitors again: every column, link and history row must survive.
-func TestMetricTypeMigrationKeepsData(t *testing.T) {
+var (
+	sqlNoise  = regexp.MustCompile(`--[^\n]*|[\s"]+`)
+	typeCheck = regexp.MustCompile(`CHECK\(typeIN\([^)]*\)\)`)
+)
+
+// monitorsSchema is the SQL of the monitors table, its indexes and triggers, without
+// comments, spaces and the list of allowed types.
+func monitorsSchema(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	var s string
+	if err := db.QueryRowContext(t.Context(), "SELECT group_concat(sql, char(10)) FROM (SELECT sql FROM sqlite_master WHERE tbl_name = 'monitors' ORDER BY name)").Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return typeCheck.ReplaceAllString(sqlNoise.ReplaceAllString(s, ""), "")
+}
+
+// 00009 and 00011 rebuild monitors again: every column, link and history row must survive.
+func TestTypeMigrationsKeepData(t *testing.T) {
+	t.Run("metric", func(t *testing.T) { testTypeMigration(t, 8, "metric") })
+	t.Run("disk", func(t *testing.T) { testTypeMigration(t, 9, "disk") })
+}
+
+// testTypeMigration upgrades a filled database from version from; typ is the type that adds.
+func testTypeMigration(t *testing.T, from int64, typ string) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "m.db")
 	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
@@ -273,7 +297,7 @@ func TestMetricTypeMigrationKeepsData(t *testing.T) {
 	}
 	sub, _ := fs.Sub(migrations, "migrations")
 	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
-	if _, err := p.UpTo(ctx, 8); err != nil {
+	if _, err := p.UpTo(ctx, from); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
@@ -298,6 +322,7 @@ func TestMetricTypeMigrationKeepsData(t *testing.T) {
 	if err := db.QueryRowContext(ctx, all).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
+	schema := monitorsSchema(t, db)
 	_ = db.Close()
 
 	st, err := Open(ctx, path)
@@ -307,6 +332,9 @@ func TestMetricTypeMigrationKeepsData(t *testing.T) {
 	defer func() { _ = st.Close() }()
 	if err := st.W.QueryRowContext(ctx, all).Scan(&after); err != nil || after != before {
 		t.Errorf("monitor after the migration = %s (%v), want %s", after, err, before)
+	}
+	if got := monitorsSchema(t, st.W); got != schema {
+		t.Errorf("schema after the migration =\n%s\nwant\n%s", got, schema)
 	}
 	const linked = `SELECT (SELECT count(*) FROM monitor_notifications) || ' ' || (SELECT count(*) FROM cert_alerts_sent) || ' ' || (SELECT count(*) FROM heartbeats_raw) || ' ' || (SELECT count(*) FROM status_changes)`
 	for q, want := range map[string]string{
@@ -322,8 +350,8 @@ func TestMetricTypeMigrationKeepsData(t *testing.T) {
 	}
 	insert := `INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
 		VALUES ('m', ?, 60, 10, 0, 0, 0, 'pending', '[]', '{}', 1, 1)`
-	if _, err := st.W.ExecContext(ctx, insert, "metric"); err != nil {
-		t.Errorf("metric type rejected after migration: %v", err)
+	if _, err := st.W.ExecContext(ctx, insert, typ); err != nil {
+		t.Errorf("%s type rejected after migration: %v", typ, err)
 	}
 	if _, err := st.W.ExecContext(ctx, insert, "nope"); err == nil {
 		t.Error("unknown type accepted after migration")

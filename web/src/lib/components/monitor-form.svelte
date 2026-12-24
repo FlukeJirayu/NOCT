@@ -15,6 +15,7 @@
 		formField,
 		labelProblem,
 		metricPresets,
+		pathProblem,
 		toInput,
 		withType,
 		type FormState,
@@ -40,7 +41,17 @@
 	let { title, initial, channels, lockType = false, pushUrl, onsave, oncancel }: Props = $props();
 	let copied = $state<boolean | 'manual'>(false);
 	let pushField = $state<HTMLInputElement | null>(null);
-	const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker', 'memory', 'metric'] as const;
+	const types = [
+		'http',
+		'tcp',
+		'ping',
+		'dns',
+		'push',
+		'docker',
+		'memory',
+		'disk',
+		'metric'
+	] as const;
 	const exporters = [...new Set(metricPresets.map((p) => p.exporter))];
 	const recordTypes = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as const;
 
@@ -71,11 +82,16 @@
 	let busy = $state(false);
 	const L = t.monitor.fields;
 
-	// What to show for a 422 error. A metric field says what it expects; the rest show the
-	// server's text.
+	// What to show for a 422 error. A metric or disk field says what it expects; the rest show
+	// the server's text.
 	function errorText(key: keyof typeof errors, message: string) {
 		const own: Partial<Record<typeof key, string>> = t.monitor.metricErrors;
 		if (f.type === 'metric' && own[key]) return own[key];
+		if (f.type === 'disk') {
+			const bad = key === 'path' && pathProblem(f.path);
+			if (bad) return t.monitor.diskErrors.path[bad];
+			if (key === 'threshold') return t.monitor.diskErrors.threshold;
+		}
 		return key === 'form' ? message : `${t.monitor.invalid}: ${message}`;
 	}
 
@@ -275,6 +291,26 @@
 									? L.thresholdHostHint
 									: L.thresholdLimitHint}
 						</p>
+					</div>
+				{:else if f.type === 'disk'}
+					<div class="grid gap-2">
+						<Label for="path">{L.path}</Label>
+						<Input
+							id="path"
+							bind:value={f.path}
+							required
+							autocapitalize="off"
+							spellcheck="false"
+							class="font-mono"
+							aria-invalid={!!errors.path}
+							aria-describedby="path-hint{errors.path ? ' path-error' : ''}"
+						/>
+						<p id="path-hint" class="text-xs text-muted-foreground">{L.pathHint}</p>
+						{@render err('path')}
+					</div>
+					<div class="grid gap-2">
+						{@render num('threshold', L.diskThreshold, undefined, 'threshold-hint')}
+						<p id="threshold-hint" class="text-xs text-muted-foreground">{L.diskThresholdHint}</p>
 					</div>
 				{:else if f.type === 'metric'}
 					{#if !lockType}

@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// Result of one probe. Message says why it failed; memory and metric also give the reading when OK.
+// Result of one probe. Message says why it failed; memory, metric and disk also give the reading when OK.
 type Result struct {
 	OK         bool
 	ResponseMs *int // nil when no response arrived

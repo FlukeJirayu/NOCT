@@ -121,6 +121,7 @@ const th = {
 		push: 'Push',
 		docker: 'Docker',
 		memory: 'RAM',
+		disk: 'Disk',
 		metric: 'Metric'
 	},
 	span: {
@@ -195,6 +196,7 @@ const th = {
 			push: 'Push (cron job ส่งสัญญาณเข้ามา)',
 			docker: 'Docker container',
 			memory: 'RAM (หน่วยความจำ)',
+			disk: 'Disk (พื้นที่ดิสก์)',
 			metric: 'Metric (ค่าจาก exporter เช่น GPU)'
 		},
 		push: {
@@ -237,6 +239,11 @@ const th = {
 			thresholdLimitHint:
 				'คิดจาก limit ของ container ถ้าไม่ได้ตั้ง limit จะคิดจาก RAM ทั้งเครื่อง กรณีนั้นใช้หน่วย MB จะเหมาะกว่า',
 			thresholdMbHint: '1 GB = 1024 MB',
+			path: 'Path ที่จะวัด',
+			pathHint:
+				'วัด filesystem ที่ path นี้อยู่ ตามที่ Noct มองเห็น ถ้า Noct อยู่ใน container ใส่ /data (หรือ /) ก็วัดดิสก์ของเครื่องที่เก็บข้อมูลของ Docker ได้เลย ต้อง mount เพิ่มเฉพาะเมื่อจะดูดิสก์ลูกอื่น',
+			diskThreshold: 'ล่มเมื่อใช้เกิน (%)',
+			diskThresholdHint: 'คิดแบบเดียวกับคอลัมน์ Capacity หรือ Use% ของ df',
 			preset: 'เริ่มจากค่าสำเร็จรูป (ไม่บังคับ)',
 			presetNone: 'กรอกเอง',
 			presetHint: 'ช่วยกรอกช่องด้านล่างให้เท่านั้น แก้ได้ทุกช่อง',
@@ -287,6 +294,14 @@ const th = {
 			labels:
 				'ชื่อ label ใช้ได้เฉพาะตัวอักษรอังกฤษ ตัวเลข และ _ ห้ามขึ้นต้นด้วยตัวเลข ใส่ได้ไม่เกิน 20 label ค่าละไม่เกิน 500 ตัวอักษรและห้ามมี tab',
 			threshold: 'กรอกตัวเลข'
+		},
+		diskErrors: {
+			path: {
+				start: 'กรอก path เต็มที่ขึ้นต้นด้วย / เช่น /data',
+				control: 'path มีอักขระที่มองไม่เห็น เช่น tab ลบออกแล้วลองใหม่',
+				long: 'path ยาวเกินไป ใส่ได้ไม่เกิน 4096 ตัวอักษร'
+			},
+			threshold: 'กรอกจำนวนเต็ม 1 ถึง 99'
 		},
 		labelErrors: {
 			format: (line: string) => `“${line}” ต้องเขียนแบบ name=value`,
@@ -691,6 +706,7 @@ const en: typeof th = {
 		push: 'Push',
 		docker: 'Docker',
 		memory: 'RAM',
+		disk: 'Disk',
 		metric: 'Metric'
 	},
 	span: {
@@ -768,6 +784,7 @@ const en: typeof th = {
 			push: 'Push (a cron job sends the signal)',
 			docker: 'Docker container',
 			memory: 'RAM (memory)',
+			disk: 'Disk space',
 			metric: 'Metric (from an exporter, e.g. GPU)'
 		},
 		push: {
@@ -810,6 +827,11 @@ const en: typeof th = {
 			thresholdLimitHint:
 				'Of the container’s limit. Without a limit it is of the whole server’s RAM; MB works better then.',
 			thresholdMbHint: '1 GB = 1024 MB',
+			path: 'Path to measure',
+			pathHint:
+				'Measures the filesystem that holds this path, as Noct sees it. In a container, /data (or /) already measures the host disk that holds Docker’s data. Mount something only to watch another disk.',
+			diskThreshold: 'Down when usage is above (%)',
+			diskThresholdHint: 'Counted like the Capacity or Use% column of df',
 			preset: 'Start from a preset (optional)',
 			presetNone: 'Fill in by hand',
 			presetHint: 'It only fills in the fields below. You can change all of them.',
@@ -863,6 +885,14 @@ const en: typeof th = {
 			labels:
 				'In label names, use letters, digits and _ only, not starting with a digit. Use at most 20 labels, with values of up to 500 characters and no tabs',
 			threshold: 'Enter a number'
+		},
+		diskErrors: {
+			path: {
+				start: 'Enter a full path that starts with /, for example /data',
+				control: 'The path contains an invisible character, such as a tab. Remove it',
+				long: 'The path is too long. Use at most 4096 characters'
+			},
+			threshold: 'Enter a whole number from 1 to 99'
 		},
 		labelErrors: {
 			format: (line: string) => `Write “${line}” as name=value`,

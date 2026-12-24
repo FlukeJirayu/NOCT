@@ -24,6 +24,7 @@ type Config struct {
 	Docker *DockerConfig
 	Memory *MemoryConfig
 	Metric *MetricConfig
+	Disk   *DiskConfig
 }
 
 // Decode reads a stored monitors.config for typ.
@@ -52,6 +53,9 @@ func Decode(typ, raw string) (Config, error) {
 	case "metric":
 		c.Metric = &MetricConfig{}
 		dst = c.Metric
+	case "disk":
+		c.Disk = &DiskConfig{}
+		dst = c.Disk
 	case "push":
 		return c, nil
 	default:
@@ -80,6 +84,8 @@ func (c Config) Target() string {
 		return c.Memory.target()
 	case c.Metric != nil:
 		return c.Metric.target()
+	case c.Disk != nil:
+		return c.Disk.target()
 	default:
 		return "push"
 	}
@@ -90,11 +96,12 @@ type Checker struct {
 	HTTP   *HTTP
 	Docker *Docker
 	Memory func() memory.Snapshot // the latest readings
+	Disk   *Disk
 }
 
 // NewChecker builds the probes; dc is nil when Docker is not configured.
 func NewChecker(dc *docker.Client, mem func() memory.Snapshot) *Checker {
-	return &Checker{HTTP: NewHTTP(), Docker: &Docker{Client: dc}, Memory: mem}
+	return &Checker{HTTP: NewHTTP(), Docker: &Docker{Client: dc}, Memory: mem, Disk: &Disk{read: readDisk}}
 }
 
 // Probe checks once. Push is never probed; the runner handles its time window.
@@ -114,6 +121,8 @@ func (k *Checker) Probe(ctx context.Context, c Config, timeout time.Duration) Re
 		return Memory(ctx, *c.Memory, k.Memory, timeout)
 	case c.Metric != nil:
 		return k.HTTP.Metric(ctx, *c.Metric, timeout)
+	case c.Disk != nil:
+		return k.Disk.Check(ctx, *c.Disk, timeout)
 	default:
 		return Result{Message: "no probe for type " + c.Type}
 	}
