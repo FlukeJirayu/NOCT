@@ -131,12 +131,9 @@
 	);
 	const downNames = $derived(troubled.filter((m) => m.status === 'down').map((m) => m.name));
 	const downText = $derived(
-		downNames.length === 0
-			? T.nothing
-			: downNames.length === 1
-				? downNames[0]
-				: T.more(downNames[0], downNames.length - 1)
+		downNames.length === 0 ? T.nothing : downNames.length === 1 ? downNames[0] : downNames[0]
 	);
+	const downTail = $derived(downNames.length > 1 ? T.more(downNames.length - 1) : undefined);
 
 	// Shown while there are no monitors, so nothing can be attached yet. done is undefined
 	// when the channels could not be loaded.
@@ -392,6 +389,7 @@
 				label={t.status.down}
 				value={monitors.loaded ? downCount : '–'}
 				sub={monitors.loaded ? downText : undefined}
+				tail={monitors.loaded ? downTail : undefined}
 				href="{resolve('/monitors')}?status=down"
 				icon={CircleX}
 				tone="down"
