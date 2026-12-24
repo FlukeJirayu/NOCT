@@ -11,19 +11,37 @@
 	type Props = { status: components['schemas']['MonitorStatus']; text?: string };
 	let { status, text }: Props = $props();
 
-	// Colour always comes with an icon and text.
+	// Colour always comes with an icon and text. The chip background is the status colour
+	// mixed into the card colour, opaque, so the text contrast does not depend on what is
+	// behind the chip.
 	const look = {
-		up: { icon: CircleCheck, cls: 'text-status-up' },
-		down: { icon: CircleX, cls: 'text-status-down' },
-		pending: { icon: Clock, cls: 'text-status-pending' },
-		maintenance: { icon: Wrench, cls: 'text-status-maintenance' },
-		paused: { icon: CirclePause, cls: 'text-status-paused' }
+		up: { icon: CircleCheck, cls: 'text-status-up', color: 'var(--status-up)' },
+		down: { icon: CircleX, cls: 'text-status-down', color: 'var(--status-down)' },
+		pending: { icon: Clock, cls: 'text-status-pending', color: 'var(--status-pending)' },
+		maintenance: {
+			icon: Wrench,
+			cls: 'text-status-maintenance',
+			color: 'var(--status-maintenance)'
+		},
+		paused: { icon: CirclePause, cls: 'text-status-paused', color: 'var(--status-paused)' }
 	};
 	const Icon = $derived(look[status].icon);
 </script>
 
 <span
-	class="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap {look[status].cls}"
+	class="status-chip inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-sm font-medium whitespace-nowrap {look[
+		status
+	].cls}"
+	style="--chip: {look[status].color}"
 >
 	<Icon class="size-4" aria-hidden="true" />{text ?? t.status[status]}
 </span>
+
+<style>
+	.status-chip {
+		background: color-mix(in srgb, var(--chip) 10%, var(--card));
+	}
+	:global(.dark) .status-chip {
+		background: color-mix(in srgb, var(--chip) 14%, var(--card));
+	}
+</style>
