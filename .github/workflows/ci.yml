@@ -42,6 +42,15 @@ jobs:
             exit 1
           fi
 
+      - name: Third-party notices are up to date
+        run: |
+          make notices
+          if [ -n "$(git status --porcelain)" ]; then
+            git diff
+            echo "::error::Run 'make notices' and commit the result"
+            exit 1
+          fi
+
       - run: make lint
 
       - run: make test

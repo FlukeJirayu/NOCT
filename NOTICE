@@ -9,3 +9,6 @@ The web UI bundles these fonts, each licensed under the SIL Open Font License 1.
   see licenses/inter-OFL.txt
 - Noto Sans Thai: Copyright 2022 The Noto Project Authors
   (https://github.com/notofonts/thai), see licenses/noto-sans-thai-OFL.txt
+
+The released binary also contains third-party Go modules and web packages. Their names,
+versions, licenses and copyright notices are in licenses/THIRD-PARTY-NOTICES.txt.
