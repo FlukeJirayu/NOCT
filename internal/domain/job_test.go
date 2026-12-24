@@ -35,6 +35,9 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	if err := st.SetAlertLanguage(t.Context(), notify.Thai); err != nil {
+		t.Fatal(err)
+	}
 	e := &env{T: t, st: st, log: &bytes.Buffer{}, now: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), res: map[string]Result{}}
 	e.job = NewJob(st, &Client{}, slog.New(slog.NewTextHandler(e.log, nil)))
 	e.job.lookup = func(_ context.Context, name string) Result { e.lookups = append(e.lookups, name); return e.res[name] }
@@ -150,6 +153,20 @@ func TestOneLookupAndAlertPerDomain(t *testing.T) {
 	var incidents int
 	if err := e.st.R.QueryRowContext(t.Context(), "SELECT count(*) FROM incidents").Scan(&incidents); err != nil || incidents != 0 {
 		t.Errorf("%d incidents, %v", incidents, err)
+	}
+}
+
+// The language is read when the alert fires.
+func TestAlertInEnglish(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("site", "https://example.com/", e.channel())
+	if err := e.st.SetAlertLanguage(t.Context(), notify.English); err != nil {
+		t.Fatal(err)
+	}
+	e.res["example.com"] = Result{State: OK, ExpiresAt: e.now.Add(10*day + time.Hour)}
+	e.pass(time.Minute)
+	if got := e.alerts(); len(got) != 1 || got[0].Language != "en" || got[0].Message != "The domain example.com expires in 10 days (11 Jan 2027)\nUsed by: site" {
+		t.Errorf("alerts = %+v", got)
 	}
 }
 

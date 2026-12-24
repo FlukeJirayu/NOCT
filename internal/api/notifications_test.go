@@ -123,10 +123,12 @@ func TestNotificationLifecycle(t *testing.T) {
 }
 
 // TestAlertReachesChannel runs the whole pipe: check fails, the writer queues the alert with
-// the status change, the worker sends it; then recovery sends up with the downtime.
+// the status change, the worker sends it; then recovery sends up with the downtime. A change of
+// the language in between applies without a restart.
 func TestAlertReachesChannel(t *testing.T) {
 	resetDiscord(204, "")
 	c := loggedIn(t)
+	c.do("PUT", "/settings", map[string]any{"alertLanguage": "th"}, nil)
 	tg := newTarget(t)
 	tg.code.Store(503)
 	c.do("POST", "/notifications", map[string]any{"name": "ทีม", "type": "discord", "isDefault": true, "discord": map[string]any{"webhookUrl": hook}}, nil)
@@ -150,13 +152,14 @@ func TestAlertReachesChannel(t *testing.T) {
 
 	// Recovery waits for the next check (20s, the minimum interval): pause/resume or an edit
 	// would reset lastConfirmed, and null -> up sends nothing.
+	c.do("PUT", "/settings", map[string]any{"alertLanguage": "en"}, nil)
 	tg.code.Store(200)
 	select {
 	case body = <-discord.bodies:
 	case <-time.After(30 * time.Second):
 		t.Fatal("no up alert")
 	}
-	if !strings.Contains(body, "[✅ Up] เว็บหลัก") || !strings.Contains(body, "ล่มไป ") {
+	if !strings.Contains(body, "[✅ Up] เว็บหลัก") || !strings.Contains(body, "Was down for ") || !strings.Contains(body, "Time (") {
 		t.Errorf("up alert = %s", body)
 	}
 }

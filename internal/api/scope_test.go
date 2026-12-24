@@ -97,6 +97,7 @@ func TestReadOnlyKeyOperations(t *testing.T) {
 		"ListStatusChanges": 200, "ListRecentChanges": 200, "GetOverview": 200, "ListHeartbeats": 200,
 		"ListIncidents":     200, // names and check messages, which other reads show too
 		"ListNotifications": 200, "StreamEvents": 200, "GetMemory": 200, "GetMemoryHistory": 200,
+		"GetSettings":         200,
 		"ExportConfiguration": 200, // TestExportHidesSecrets: 403 with secrets=true
 		"PushHeartbeat":       200, // has a side effect, but takes the push token and ignores the key
 		"ListApiKeys":         401, // browser session only, for every key

@@ -250,10 +250,14 @@ func (j *Job) alert(ctx context.Context, d store.Domain, monitors []store.Monito
 	for i, m := range monitors {
 		ids[i], names[i] = m.ID, m.Name
 	}
+	language, err := store.New(j.st.R).AlertLanguage(ctx)
+	if err != nil {
+		return err
+	}
 	payload, err := json.Marshal(notify.Event{
 		Event: "domain.expiring", Domain: Display(d.Name), DomainState: state, Status: first.Status, Time: now.UTC().Truncate(time.Millisecond),
-		Monitor: notify.Monitor{ID: first.ID, Name: first.Name, Type: first.Type, Target: cfg.Target()},
-		Message: notify.Message("domain.expiring", notify.Facts{Subject: Display(d.Name), ExpiresAt: time.UnixMilli(*d.ExpiresAt), Now: now, Gone: d.State == NotFound, Monitors: names}),
+		Monitor:  notify.Monitor{ID: first.ID, Name: first.Name, Type: first.Type, Target: cfg.Target()},
+		Language: language, Message: notify.Message(language, "domain.expiring", notify.Facts{Subject: Display(d.Name), ExpiresAt: time.UnixMilli(*d.ExpiresAt), Now: now, Gone: d.State == NotFound, Monitors: names}),
 	})
 	if err != nil {
 		return err

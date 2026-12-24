@@ -15,9 +15,9 @@ It shows the results on a live dashboard and sends alerts to Discord, Telegram, 
 or a signed webhook.
 
 > **Language:** the web UI is in Thai and English. It follows the browser's language until
-> you pick one with the TH/EN button. **Alert messages are in Thai in this version**, and no
-> setting changes that. Monitor names, most error details and the field names of the
-> webhook's JSON are not translated. This README and the API are in English.
+> you pick one with the TH/EN button. **Alert messages have their own setting**: English in a
+> new installation, Thai in one from before the setting existed. See
+> [Language of alerts](#language-of-alerts). This README and the API are in English.
 
 - **Small footprint:** a 31 MB distroless image that runs as a non-root user, with about
   25 MB RSS at 100 monitors checked every 60 s.
@@ -109,8 +109,8 @@ On a server that the internet can reach, do not stay on plain `http`: see
    Email or Webhook, and fill in its fields ([ntfy](#ntfy) is explained below). Leave **Attach to new monitors automatically** ticked,
    then select **Save**.
 2. Select **Send test** next to the channel. The page shows `Test message sent`, and the
-   message arrives. It is in Thai and starts with `[🔔 ทดสอบ]`, which means "test". A webhook
-   gets JSON with `"event": "test"` instead. If sending fails, the page shows the reason.
+   message arrives. It starts with `[🔔 Test]`, or with `[🔔 ทดสอบ]` when alerts are in Thai. A
+   webhook gets JSON with `"event": "test"` instead. If sending fails, the page shows the reason.
 3. Open **Monitors** and select **Add monitor**. Enter a name, keep the type **HTTP(S)** and
    enter the URL to watch. Check that your channel is ticked under **Send alerts to**, then
    select **Save**.
@@ -126,6 +126,36 @@ message links to the **Notifications** page instead, so you can check that the a
 right. If you are not logged in, the link opens the login page first. Without `PUBLIC_URL`,
 Noct does not know its own address, so alerts have no link and the JSON has no `url`. In ntfy,
 the link is not in the text: it opens when you tap the notification.
+
+### Language of alerts
+
+**Notifications** has the setting **Language of alerts**, English or Thai, with an example. It
+applies to all channels, and the language of the web UI does not change it. In the API it is
+`alertLanguage` (`en` or `th`) in `GET` and `PUT /api/v1/settings`.
+
+- **Default.** A new installation sends English. An upgrade from a version without the setting
+  keeps Thai, so nothing changes until you change it.
+- **What it covers:** everything Noct words itself, in every type of alert and in test messages:
+  the headings, the length of an outage, dates, and the texts about certificates and domains. Not
+  translated are monitor names and the result of a check, such as `HTTP 503` or a reason why a
+  container is down, which is always in English.
+- **When it applies:** from the next alert, without a restart. An alert that is already queued,
+  for example for a retry, keeps the language it was made in.
+
+An alert in English:
+
+```
+[✅ Up] shop
+Was down for 3 min
+https://shop.example.com
+Time (Etc/UTC): 4 Jan 2027 10:04:05
+```
+
+In the JSON of a webhook, the field names and the values of `event`, `status`, `previousStatus`
+and `domainState` are the same in both languages, and `time` is always in UTC. Only `message` is
+text for people. In `cert.expiring` and `domain.expiring` it is in the language that the field
+`language` names. In the `monitor.*` events it is the result of the check, which is often empty in
+`monitor.up`, and in a test it is always empty. Do not parse `message`.
 
 ### ntfy
 
@@ -401,7 +431,7 @@ with the same settings, or for adding them to a Noct that already has others.
 |---|---|
 | Monitors of every type with all their settings, tags and paused state | Check history, status changes and uptime |
 | Notification channels, and which monitor uses which | The admin account, sessions and API keys |
-| | Settings from environment variables, such as `PUBLIC_URL` |
+| | The [language of alerts](#language-of-alerts), and settings from environment variables, such as `PUBLIC_URL` |
 | | Which container made Noct create a `docker` monitor by itself. The import makes it a normal monitor, as if you had added it |
 
 **Secrets.** Without the option, these are left out, and `secrets` of each item lists them:

@@ -7,7 +7,25 @@ import (
 	"time"
 )
 
-// This file is the only place with alert texts: a new event needs one entry in events.
+// This file is the only place with alert texts: a new event needs one entry in events of each
+// language.
+
+// Languages of alerts, as stored and as in Event.Language.
+const (
+	Thai    = "th"
+	English = "en"
+)
+
+var catalogue = map[string]*texts{Thai: &thai, English: &english}
+
+// in returns the texts of language. Anything unknown is Thai: alerts queued before there was a
+// choice have no language, and their messages are Thai.
+func in(language string) *texts {
+	if l, ok := catalogue[language]; ok {
+		return l
+	}
+	return &thai
+}
 
 // texts is everything Noct writes in an alert.
 type texts struct {
@@ -48,7 +66,22 @@ func (f Facts) names() (shown string, more int) {
 }
 
 // Message is Event.Message of an event that Noct words itself.
-func Message(event string, f Facts) string { return thai.events[event].message(f) }
+func Message(language, event string, f Facts) string {
+	return in(language).event(event).message(f)
+}
+
+// event returns the texts of an event. One without texts shows its name: a test finds it, but an
+// alert must never be lost or empty because of it.
+func (l *texts) event(name string) eventText {
+	t := l.events[name]
+	if t.head == "" {
+		t.head = "[" + name + "]"
+	}
+	if t.message == nil {
+		t.message = func(Facts) string { return name }
+	}
+	return t
+}
 
 var thai = texts{
 	events: map[string]eventText{
@@ -102,4 +135,65 @@ var thai = texts{
 	},
 	time:  "เวลา (%s): %s",
 	clock: time.DateTime,
+}
+
+var english = texts{
+	events: map[string]eventText{
+		"monitor.down":       {head: "[🔴 Down]"},
+		"monitor.up":         {head: "[✅ Up]"},
+		"monitor.still_down": {head: "[🔴 Still down]"},
+		"test":               {head: "[🔔 Test]", message: func(Facts) string { return "This channel can receive alerts" }},
+		"cert.expiring": {head: "[⚠️ Cert]", message: func(f Facts) string {
+			date := f.date(englishDate)
+			switch {
+			case f.expired():
+				return fmt.Sprintf("The certificate of %s has expired (%s)", f.Subject, date)
+			case f.days() == 0:
+				return fmt.Sprintf("The certificate of %s expires within 24 hours (%s)", f.Subject, date)
+			}
+			return fmt.Sprintf("The certificate of %s expires in %s (%s)", f.Subject, englishDays(f.days()), date)
+		}},
+		"domain.expiring": {head: "[⚠️ Domain]", message: func(f Facts) string {
+			date := f.date(englishDate)
+			msg := fmt.Sprintf("The domain %s expires in %s (%s)", f.Subject, englishDays(f.days()), date)
+			switch {
+			case f.Gone:
+				msg = fmt.Sprintf("The registry no longer has the domain %s (last known expiry date %s). Check with your registrar now", f.Subject, date)
+			case f.expired():
+				msg = fmt.Sprintf("The domain %s has expired (%s). Renew it now", f.Subject, date)
+			case f.days() == 0:
+				msg = fmt.Sprintf("The domain %s expires within 24 hours (%s)", f.Subject, date)
+			}
+			names, more := f.names()
+			msg += "\nUsed by: " + names
+			if more > 0 {
+				msg += fmt.Sprintf(" and %d more", more)
+			}
+			return msg
+		}},
+	},
+	wasDown: "Was down for %s",
+	duration: func(s int64) string {
+		switch {
+		case s < 60:
+			return fmt.Sprintf("%d s", s)
+		case s < 3600:
+			return fmt.Sprintf("%d min", s/60)
+		case s < 86400:
+			return fmt.Sprintf("%d h %d min", s/3600, s%3600/60)
+		default:
+			return fmt.Sprintf("%s %d h", englishDays(s/86400), s%86400/3600)
+		}
+	},
+	time:  "Time (%s): %s",
+	clock: englishDate + " " + time.TimeOnly,
+}
+
+const englishDate = "2 Jan 2006" // the month as a word: 01/02 is two dates
+
+func englishDays(n int64) string {
+	if n == 1 {
+		return "1 day"
+	}
+	return fmt.Sprintf("%d days", n)
 }

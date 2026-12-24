@@ -21,6 +21,7 @@ type Event struct {
 	Status          string    `json:"status"`
 	PreviousStatus  *string   `json:"previousStatus"`
 	Message         string    `json:"message"`
+	Language        string    `json:"language"` // th | en: of the alert, set when it fired
 	Time            time.Time `json:"time"`
 	DowntimeSeconds *int64    `json:"downtimeSeconds"`
 	Domain          string    `json:"domain,omitempty"`      // domain.expiring only
@@ -61,10 +62,17 @@ func withLink(text, link string, limit int) string {
 	return text + link
 }
 
+// Sample is an example alert, to show what a language looks like.
+func Sample(language string) string {
+	down := int64(3 * 60)
+	return Text(Event{Event: "monitor.up", Language: language, Monitor: Monitor{Name: "example.com", Target: "https://example.com"},
+		DowntimeSeconds: &down, Time: time.Now()})
+}
+
 // Text renders the chat message in the server's time zone.
 func Text(e Event) string {
-	l := thai
-	about := l.events[e.Event]
+	l := in(e.Language)
+	about := l.event(e.Event)
 	switch e.Event {
 	case "cert.expiring": // one line
 		return about.head + " " + e.Monitor.Name + ": " + e.Message

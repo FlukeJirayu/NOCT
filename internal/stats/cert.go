@@ -66,7 +66,11 @@ func certBeat(ctx context.Context, q *store.Queries, b Beat) error {
 	if u, err := url.Parse(host); err == nil && u.Hostname() != "" {
 		host = u.Hostname()
 	}
-	e := notifyEvent(b, "cert.expiring", notify.Message("cert.expiring", notify.Facts{Subject: host, ExpiresAt: c.ExpiresAt, Now: b.Time}))
+	language, err := q.AlertLanguage(ctx)
+	if err != nil {
+		return err
+	}
+	e := notifyEvent(b, language, "cert.expiring", notify.Message(language, "cert.expiring", notify.Facts{Subject: host, ExpiresAt: c.ExpiresAt, Now: b.Time}))
 	payload, err := json.Marshal(e)
 	if err != nil {
 		return err
