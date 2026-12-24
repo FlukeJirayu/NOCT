@@ -42,7 +42,10 @@
 		<svelte:element
 			this={href ? 'a' : 'p'}
 			{href}
-			class="mt-1 block text-3xl tabular-nums {href ? 'hover:underline' : ''}"
+			aria-label={href ? `${title}: ${value}${unit ? ` ${unit}` : ''}` : undefined}
+			class="mt-1 block text-[1.625rem] leading-[2.125rem] font-semibold tabular-nums {href
+				? 'hover:underline'
+				: ''}"
 		>
 			{value}
 			{#if unit}<span class="text-[0.9375rem] text-muted-foreground">{unit}</span>{/if}
