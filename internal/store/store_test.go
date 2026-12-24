@@ -151,7 +151,7 @@ func TestOverviewTotals(t *testing.T) {
 	s, _ := openTest(t)
 	ctx := context.Background()
 	const min10, hour = int64(600_000), int64(3_600_000)
-	if rows, err := s.OverviewTotals10m(ctx, OverviewTotals10mParams{}); err != nil || len(rows) != 0 {
+	if rows, err := s.OverviewTotals10m(ctx, OverviewTotals10mParams{Step: hour}); err != nil || len(rows) != 0 {
 		t.Fatalf("empty database = %+v, %v", rows, err)
 	}
 	for _, name := range []string{"a", "gone"} {
@@ -180,21 +180,26 @@ func TestOverviewTotals(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rows, err := s.OverviewTotals10m(ctx, OverviewTotals10mParams{Split: hour + 2*min10, Since: hour})
+	rows, err := s.OverviewTotals10m(ctx, OverviewTotals10mParams{Step: hour, Split: hour + 2*min10, Since: hour})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []OverviewTotals10mRow{
-		{ID: 1, Name: "a", Type: "http", Hour: hour, Up: 4, Down: 1, MsSum: 700, MsN: 4},
-		{ID: 1, Name: "a", Type: "http", Hour: hour, IsCurrent: 1, Up: 4},
-		{ID: 1, Name: "a", Type: "http", Hour: 2 * hour, IsCurrent: 1, Down: 2},
+		{ID: 1, Name: "a", Type: "http", Point: hour, FirstBucket: hour, Up: 4, Down: 1, MsSum: 700, MsN: 4},
+		{ID: 1, Name: "a", Type: "http", Point: hour, IsCurrent: 1, FirstBucket: hour + 2*min10, Up: 4},
+		{ID: 1, Name: "a", Type: "http", Point: 2 * hour, IsCurrent: 1, FirstBucket: 2 * hour, Down: 2},
 	}
 	if !slices.Equal(rows, want) {
 		t.Errorf("10m = %+v, want %+v", rows, want)
 	}
-	month, err := s.OverviewTotals1h(ctx, hour)
-	if err != nil || !slices.Equal(month, []OverviewTotals1hRow{{Up: 8, Down: 3}}) {
-		t.Errorf("1h = %+v, %v", month, err)
+	// The 1h table holds the same rows, in one step of 3 hours here.
+	hourly, err := s.OverviewTotals1h(ctx, OverviewTotals1hParams{Step: 3 * hour, Split: hour, Since: hour})
+	if err != nil || !slices.Equal(hourly, []OverviewTotals1hRow{{ID: 1, Name: "a", Type: "http", IsCurrent: 1, FirstBucket: hour, Up: 8, Down: 3, MsSum: 700, MsN: 4}}) {
+		t.Errorf("1h = %+v, %v", hourly, err)
+	}
+	month, err := s.OverviewUptime1h(ctx, hour)
+	if err != nil || !slices.Equal(month, []OverviewUptime1hRow{{Up: 8, Down: 3}}) {
+		t.Errorf("30 d = %+v, %v", month, err)
 	}
 }
 

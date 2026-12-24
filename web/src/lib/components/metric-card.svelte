@@ -14,7 +14,8 @@
 		unit?: string;
 		name?: string; // what the number belongs to; part of the link
 		sub?: string;
-		delta?: { n: number; text: string; label: string } | null;
+		// basis is what it is compared with, and label the same in full.
+		delta?: { n: number; text: string; basis: string; label: string } | null;
 		href?: string;
 		message?: string; // shown in place of the number, e.g. after a failure
 		loading?: boolean;
@@ -72,7 +73,7 @@
 					{:else}<Minus class="size-3.5" aria-hidden="true" />{/if}
 					{delta.text}<span class="sr-only">, {delta.label}</span>
 				</span>
-				<span class="mt-0.5 block" aria-hidden="true">{t.overview.delta.basis}</span>
+				<span class="mt-0.5 block" aria-hidden="true">{delta.basis}</span>
 			</div>
 		{/if}
 	</div>
