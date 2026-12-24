@@ -9,6 +9,17 @@ import (
 	"context"
 )
 
+const countNotifyJobs = `-- name: CountNotifyJobs :one
+SELECT COUNT(*) FROM notify_jobs
+`
+
+func (q *Queries) CountNotifyJobs(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countNotifyJobs)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createNotification = `-- name: CreateNotification :one
 INSERT INTO notifications (name, type, is_default, config, created_at)
 VALUES (?, ?, ?, ?, ?)

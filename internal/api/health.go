@@ -52,8 +52,14 @@ func (s *Server) probeWrite(ctx context.Context) {
 	s.lastWrite.Store(&at)
 }
 
+// databaseWritable is true until WatchHealth has found otherwise.
+func (s *Server) databaseWritable() bool {
+	at := s.lastWrite.Load()
+	return at == nil || time.Since(*at) <= writeMaxAge
+}
+
 func (s *Server) GetHealth(ctx context.Context, _ GetHealthRequestObject) (GetHealthResponseObject, error) {
-	if at := s.lastWrite.Load(); at != nil && time.Since(*at) > writeMaxAge {
+	if !s.databaseWritable() {
 		return unhealthy("database"), nil
 	}
 	if s.Runner.Stalled() {
