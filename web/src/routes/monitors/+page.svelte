@@ -262,7 +262,7 @@
 		</div>
 	{:else}
 		<div class="flex flex-wrap items-center gap-2">
-			<div class="relative w-full sm:w-64 lg:w-48">
+			<div class="relative w-full sm:w-64 lg:w-56">
 				<Search
 					class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
 					aria-hidden="true"

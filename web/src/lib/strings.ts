@@ -38,6 +38,23 @@ const th = {
 		lastKnown: (what: string) => `ข้อมูลล่าสุดที่มี: ${what}`,
 		updated: (at: string) => `อัปเดตล่าสุด ${at}`
 	},
+	// The search box, opened from the header of every page.
+	search: {
+		open: 'ค้นหา',
+		short: 'ค้นหา…',
+		placeholder: 'ค้นหา monitor, container หรือหน้า',
+		list: 'ผลการค้นหา',
+		pages: 'หน้าและคำสั่ง',
+		down: 'Monitor ที่ล่ม',
+		results: (n: number) => `พบ ${n} รายการ`,
+		none: (q: string) => `ไม่พบอะไรที่ตรงกับ “${q}”`,
+		containersFailed: 'โหลดรายการ container ไม่สำเร็จ เปิดค้นหาอีกครั้งเพื่อลองใหม่',
+		inMonitors: (q: string) => `ค้นหา “${q}” ในหน้า Monitor`,
+		allMonitors: (n: number) => `ดูทั้ง ${n} ตัวในหน้า Monitor`,
+		moreMonitors: (shown: number, n: number) => `แสดง ${shown} จาก ${n} ตัว · ไปที่หน้า Monitor`,
+		moreContainers: (shown: number, n: number) =>
+			`แสดง ${shown} จาก ${n} container · ไปที่หน้า Container`
+	},
 	loggedInAs: (name: string) => `เข้าสู่ระบบในชื่อ ${name}`,
 	setup: {
 		title: 'สร้างบัญชีผู้ดูแล',
@@ -209,7 +226,7 @@ const th = {
 		summary: (n: number, parts: string) => `ผล ${n} ครั้งล่าสุด: ${parts}`
 	},
 	dashboard: {
-		search: 'ค้นหาชื่อหรือ URL',
+		search: 'ค้นหาชื่อ URL tag ประเภท',
 		all: 'ทั้งหมด',
 		statusFilter: 'กรองตามสถานะ',
 		typeFilter: 'กรองตามประเภท',
@@ -824,6 +841,22 @@ const en: typeof th = {
 		lastKnown: (what: string) => `last known: ${what}`,
 		updated: (at: string) => `last update ${at}`
 	},
+	search: {
+		open: 'Search',
+		short: 'Search…',
+		placeholder: 'Monitors, containers, pages',
+		list: 'Search results',
+		pages: 'Pages and actions',
+		down: 'Monitors that are down',
+		results: (n: number) => `${n} ${n === 1 ? 'result' : 'results'}`,
+		none: (q: string) => `No results for “${q}”`,
+		containersFailed: 'Containers could not be loaded. Open the search again to retry.',
+		inMonitors: (q: string) => `Search the monitor list for “${q}”`,
+		allMonitors: (n: number) => `Show all ${n} in Monitors`,
+		moreMonitors: (shown: number, n: number) => `${shown} of ${n} shown. Open Monitors`,
+		moreContainers: (shown: number, n: number) =>
+			`${shown} of ${n} containers shown. Open Containers`
+	},
 	loggedInAs: (name: string) => `Logged in as ${name}`,
 	setup: {
 		title: 'Create the admin account',
@@ -1000,7 +1033,7 @@ const en: typeof th = {
 		summary: (n: number, parts: string) => `Last ${n} results: ${parts}`
 	},
 	dashboard: {
-		search: 'Search name or URL',
+		search: 'Name, URL, tag or type',
 		all: 'All',
 		statusFilter: 'Filter by status',
 		typeFilter: 'Filter by type',
