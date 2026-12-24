@@ -6,7 +6,8 @@ import {
 	formField,
 	fromMonitor,
 	metricPresets,
-	toInput
+	toInput,
+	withType
 } from './monitor-form.ts';
 
 const metric = {
@@ -41,6 +42,13 @@ void test('an empty metric threshold is not sent as 0', () => {
 		toInput({ ...emptyForm(), type: 'metric', threshold: null }).metric?.threshold,
 		null
 	);
+});
+
+void test('the threshold starts empty for a metric and at 90 for memory', () => {
+	const metricForm = withType({ ...emptyForm(), name: 'gpu' }, 'metric');
+	assert.deepEqual(metricForm, { ...emptyForm(), name: 'gpu', type: 'metric', threshold: null });
+	assert.equal(withType({ ...metricForm, threshold: 5 }, 'memory').threshold, 90);
+	assert.equal(applyPreset(metricForm, 'nvidia-temperature').threshold, 85);
 });
 
 void test('formField maps metric errors to their inputs', () => {

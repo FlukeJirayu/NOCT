@@ -82,6 +82,13 @@ export const emptyForm = (): FormState => ({
 	notificationIds: []
 });
 
+// Memory starts at 90%. No threshold suits every metric, so that one starts empty.
+export const withType = (f: FormState, type: MonitorType): FormState => ({
+	...f,
+	type,
+	threshold: type === 'metric' ? null : 90
+});
+
 const nvidia = 'http://nvidia-gpu-exporter:9835/metrics';
 const dcgm = 'http://dcgm-exporter:9400/metrics';
 const GiB = 1024 ** 3;

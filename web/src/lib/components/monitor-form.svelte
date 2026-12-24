@@ -14,6 +14,7 @@
 		formField,
 		metricPresets,
 		toInput,
+		withType,
 		type FormState,
 		type MonitorInput
 	} from '#lib/monitor-form.js';
@@ -154,6 +155,8 @@
 					<NativeSelect.Root
 						id="type"
 						bind:value={f.type}
+						onchange={(e: Event & { currentTarget: HTMLSelectElement }) =>
+							(f = withType(f, e.currentTarget.value as FormState['type']))}
 						disabled={lockType}
 						aria-describedby={lockType ? 'type-hint' : undefined}
 					>
