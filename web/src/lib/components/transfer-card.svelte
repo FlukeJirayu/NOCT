@@ -202,7 +202,7 @@
 									class="font-mono text-xs"
 								>
 									{field}
-								</code>{/if}{/each}{#if n.paused}{` · ${L.paused}`}{/if}
+								</code>{/if}{/each}
 					</p>
 				</li>
 			{/each}

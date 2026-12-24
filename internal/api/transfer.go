@@ -10,9 +10,13 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/getkin/kin-openapi/openapi3"
 
 	"github.com/FlukeJirayu/NOCT/internal/notify"
 	"github.com/FlukeJirayu/NOCT/internal/store"
@@ -56,8 +60,8 @@ func hideSecrets(full, safe tree, prefix string) []string {
 			hidden = append(hidden, hideSecrets(sub, safeSub, prefix+k+".")...)
 			continue
 		}
-		if !isSecret(full[k], safe[k]) {
-			continue
+		if !isSecret(full[k], safe[k]) || prefix+k == "http.body" && full[k] == "" || prefix == "http.headers." && full[k] == "" {
+			continue // an empty body or header value leaves nothing to enter again
 		}
 		hidden = append(hidden, prefix+k)
 		switch {
@@ -88,11 +92,50 @@ func lookup(t tree, path string) any {
 	return nil
 }
 
+// tokenPaths match the host and path of well-known URLs whose path is the credential: a push URL,
+// and the webhook and bot addresses of chat services. The last segment is the token.
+var tokenPaths = []*regexp.Regexp{
+	regexp.MustCompile(`/api(/v\d+)?/push/[^/]+$`),                 // Noct
+	regexp.MustCompile(`/bot\d+:[^/]+$`),                           // Telegram
+	regexp.MustCompile(`/api(/v\d+)?/webhooks/\d+/[^/]+$`),         // Discord
+	regexp.MustCompile(`^hooks\.slack\.com/services/(.+/)?[^/]+$`), // Slack
+}
+
+// hasTokenPath follows the path segment by segment, as a server or proxy that tidies it up does,
+// so that //, /./, /x/../ or a second percent-encoding does not hide a token.
+func hasTokenPath(u *url.URL) bool {
+	p := u.Path
+	for range 3 {
+		decoded, err := url.PathUnescape(p)
+		if err != nil {
+			break
+		}
+		p = decoded
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	var at []string
+	for seg := range strings.SplitSeq(strings.ToLower(strings.ReplaceAll(p, `\`, "/")), "/") {
+		switch seg {
+		case "", ".":
+			continue
+		case "..":
+			at = at[:max(0, len(at)-1)]
+			continue
+		}
+		at = append(at, seg)
+		tail := host + "/" + strings.Join(at[max(0, len(at)-5):], "/") // no pattern is longer
+		if slices.ContainsFunc(tokenPaths, func(re *regexp.Regexp) bool { return re.MatchString(tail) }) {
+			return true
+		}
+	}
+	return false
+}
+
 // cutURL removes the parts of a monitor's URL that hold credentials and returns their paths. The
 // rest stays, so that a monitor without such parts works right after an import.
 func cutURL(path, raw string) (string, []string) {
 	u, err := url.Parse(raw)
-	if err != nil || strings.Contains(u.Path, basePath+"/push/") { // here the path is a push token
+	if err != nil || hasTokenPath(u) {
 		return maskURL(raw), []string{path}
 	}
 	var cut []string
@@ -280,7 +323,33 @@ type importRun struct {
 	channels map[ChannelRef]int64
 }
 
+var configurationSchema = sync.OnceValues(func() (*openapi3.Schema, error) {
+	spec, err := GetSwagger()
+	if err != nil {
+		return nil, err
+	}
+	return spec.Components.Schemas["Configuration"].Value, nil
+})
+
+// checkConfiguration validates the decoded file. The request was validated by its exact field
+// names, but encoding/json also takes them in another case ("pushtoken", "MONITORS").
+func checkConfiguration(f *Configuration) error {
+	schema, err := configurationSchema()
+	if err != nil {
+		return err
+	}
+	v, err := convert[tree](f)
+	if err != nil {
+		return err
+	}
+	return schema.VisitJSON(v, openapi3.VisitAsRequest(), openapi3.MultiErrors(), openapi3.EnableJSONSchema2020(),
+		openapi3.SetSchemaErrorMessageCustomizer(schemaReason))
+}
+
 func (s *Server) ImportConfiguration(ctx context.Context, req ImportConfigurationRequestObject) (ImportConfigurationResponseObject, error) {
+	if err := checkConfiguration(req.Body); err != nil {
+		return ImportConfiguration422ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse(validationProblem(err))}, nil
+	}
 	ctx = context.WithoutCancel(ctx) // a client that hangs up must not leave the import half done
 	// Also keeps two imports of the same file from creating everything twice.
 	s.editMu.Lock()
@@ -338,15 +407,27 @@ func isNew[K comparable](r *importRun, kind ImportKind, name string, key K, inFi
 	return false
 }
 
-func (r *importRun) needs(kind ImportKind, id int64, name string, fields []string, paused bool) {
+func (r *importRun) needs(kind ImportKind, id int64, name string, fields []string) {
 	if len(fields) == 0 {
 		return
 	}
-	n := ImportNeedsSecrets{Kind: kind, Name: name, Fields: fields, Paused: paused}
+	n := ImportNeedsSecrets{Kind: kind, Name: name, Fields: fields}
 	if id != 0 {
 		n.Id = &id
 	}
 	r.res.NeedsSecrets = append(r.res.NeedsSecrets, n)
+}
+
+// channelSecrets are the secrets without which a channel is created but cannot send, each with a
+// valid example. Without its signing secret a webhook sends, so that one is not here.
+var channelSecrets = map[string]string{
+	"discord.webhookUrl": "https://discord.com/api/webhooks/1/x",
+	"telegram.botToken":  "1:x",
+	"webhook.url":        "http://example.com",
+	"email.password":     "x",
+	"ntfy.topic":         "x",
+	"ntfy.token":         "x",
+	"ntfy.password":      "x",
 }
 
 func (r *importRun) notifications(ctx context.Context, items []ConfigurationNotification) error {
@@ -378,21 +459,33 @@ func (r *importRun) notifications(ctx context.Context, items []ConfigurationNoti
 			return err
 		}
 		missing := missingSecrets(in, val(n.Secrets))
-		if w, ok := in["webhook"].(tree); ok && slices.Contains(missing, "webhook.url") {
-			w["url"] = "" // alerts must not go to the start page of that host
+		// A missing secret is checked as if it were entered, so that every other rule still applies,
+		// and then stored empty.
+		cfg, _ := in[string(n.Type)].(tree)
+		blank := tree{}
+		for field, example := range channelSecrets {
+			typ, key, _ := strings.Cut(field, ".")
+			if cfg != nil && typ == string(n.Type) && slices.Contains(missing, field) {
+				cfg[key], blank[key] = example, ""
+			}
 		}
 		input, err := convert[NotificationInput](in)
 		if err != nil {
 			return err
 		}
-		// The file chooses what is in missing, so only these fields may be empty because of it.
-		empty := slices.DeleteFunc(slices.Clone(missing), func(f string) bool {
-			return !slices.Contains([]string{"discord.webhookUrl", "telegram.botToken", "webhook.url", "ntfy.topic", "ntfy.token", "ntfy.password"}, f)
-		})
-		config, errs := notificationConfig(input, "", empty...)
+		config, errs := notificationConfig(input, "")
 		if errs != nil {
 			r.fail(ImportKindNotification, n.Name, ImportFailureReasonInvalid, errs...)
 			continue
+		}
+		if len(blank) > 0 {
+			stored := decode[tree](config)
+			maps.Copy(stored, blank)
+			b, err := json.Marshal(stored)
+			if err != nil {
+				return err
+			}
+			config = string(b)
 		}
 		var id int64
 		if !r.dryRun {
@@ -403,7 +496,7 @@ func (r *importRun) notifications(ctx context.Context, items []ConfigurationNoti
 		}
 		r.channels[ref] = id
 		r.res.Created.Notifications++
-		r.needs(ImportKindNotification, id, n.Name, missing, false)
+		r.needs(ImportKindNotification, id, n.Name, missing)
 	}
 	return nil
 }
@@ -453,10 +546,6 @@ func (r *importRun) monitors(ctx context.Context, items []ConfigurationMonitor) 
 		} else if token == "" && !slices.Contains(missing, pushTokenField) {
 			missing = append(missing, pushTokenField)
 		}
-		// Without a header, a body or a part of the URL the check would fail or test the wrong
-		// thing. A new push token stops nothing: the monitor waits for its first signal.
-		paused := val(m.Paused) || slices.ContainsFunc(missing, func(f string) bool { return f != pushTokenField })
-
 		input, err := convert[MonitorInput](in)
 		if err != nil {
 			return err
@@ -464,6 +553,19 @@ func (r *importRun) monitors(ctx context.Context, items []ConfigurationMonitor) 
 		input.NotificationIds = nil // ids of the other machine
 		if _, errs := validateMonitor(input, nil, r.s.Docker != nil); errs != nil {
 			r.fail(ImportKindMonitor, m.Name, ImportFailureReasonInvalid, errs...)
+			continue
+		}
+		// Without a header, the body or a part of the URL a check would test the wrong thing and
+		// could turn up. Nothing in the monitor could say so later, so it is not created. A new
+		// push token is fine: the monitor waits for its first signal.
+		var lost []fieldError
+		for _, field := range missing {
+			if field != pushTokenField {
+				lost = append(lost, fieldError{Field: field, Message: "not in the file"})
+			}
+		}
+		if lost != nil {
+			r.fail(ImportKindMonitor, m.Name, ImportFailureReasonNeedsSecrets, lost...)
 			continue
 		}
 		if token != "" {
@@ -482,13 +584,13 @@ func (r *importRun) monitors(ctx context.Context, items []ConfigurationMonitor) 
 
 		var id int64
 		if !r.dryRun {
-			if id, err = r.createMonitor(ctx, input, token, paused); err != nil {
+			if id, err = r.createMonitor(ctx, input, token, val(m.Paused)); err != nil {
 				r.failed(ctx, ImportKindMonitor, m.Name, err)
 				continue
 			}
 		}
 		r.res.Created.Monitors++
-		r.needs(ImportKindMonitor, id, m.Name, missing, paused)
+		r.needs(ImportKindMonitor, id, m.Name, missing)
 		for _, ref := range unlinked {
 			r.res.Unlinked = append(r.res.Unlinked, struct {
 				Channel ChannelRef `json:"channel"`
@@ -517,7 +619,7 @@ func (r *importRun) links(refs []ChannelRef) (ids []int64, unlinked []ChannelRef
 }
 
 func (r *importRun) createMonitor(ctx context.Context, in MonitorInput, token string, paused bool) (int64, error) {
-	res, err := r.s.createMonitor(ctx, CreateMonitorRequestObject{Body: &in}, createOptions{pushToken: token, paused: paused})
+	res, err := r.s.createMonitor(ctx, CreateMonitorRequestObject{Body: &in}, createOptions{pushToken: token, paused: paused, spread: true})
 	if err != nil {
 		return 0, err
 	}

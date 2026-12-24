@@ -456,7 +456,9 @@ export interface paths {
          *     sessions or API keys, and names channels instead of using ids. Without `secrets=true` the
          *     secrets are left out, and `secrets` of each item lists them. The URL of a monitor keeps
          *     its path but not its user, password, query string and fragment; the URL of a channel is
-         *     cut to its scheme, host and port. For an API key with scope `read`, every URL is.
+         *     cut to its scheme, host and port. So is the URL of a monitor with a known token path: a
+         *     push URL of Noct, or an address of a Telegram bot or a Discord or Slack webhook. Any other
+         *     token in a path stays in the file. For an API key with scope `read`, every URL is cut.
          */
         get: operations["exportConfiguration"];
         put?: never;
@@ -484,10 +486,12 @@ export interface paths {
          *     answer is 200 and one item that fails does not stop the others. Unknown fields are
          *     ignored. The body can have at most 1 MiB.
          *
-         *     An item whose secret is not in the file is created without it and listed in
-         *     `needsSecrets`: a monitor starts paused, a channel shows an error until the secret is
-         *     entered. A push monitor without `pushToken` gets a new token, so its push URL changes.
-         *     Imported monitors are checked at once, and alert as any new monitor does.
+         *     A channel whose secret is not in the file is created without it, listed in
+         *     `needsSecrets`, and shows an error until the secret is entered. A push monitor without
+         *     `pushToken` gets a new token, so its push URL changes. A monitor without a header value,
+         *     its body or a part of its URL is not created but listed in `failed` with the reason
+         *     `needs_secrets`, because its check would test something else. Imported monitors are first
+         *     checked within a minute, and alert as any new monitor does.
          */
         post: operations["importConfiguration"];
         delete?: never;
@@ -1404,11 +1408,12 @@ export interface components {
             name: string;
             /**
              * @description `duplicate_in_file`, `duplicate_here`: the name is not unique, so the match would be
-             *     a guess. `invalid`: see `errors`. `error`: the server could not do it; the log says why.
+             *     a guess. `needs_secrets`: `errors` has the fields of the monitor that are not in the
+             *     file. `invalid`: see `errors`. `error`: the server could not do it; the log says why.
              * @enum {string}
              */
-            reason: "duplicate_in_file" | "duplicate_here" | "push_token_in_use" | "invalid" | "error";
-            /** @description Field errors, for `invalid` */
+            reason: "duplicate_in_file" | "duplicate_here" | "push_token_in_use" | "needs_secrets" | "invalid" | "error";
+            /** @description Field errors, for `invalid` and `needs_secrets` */
             errors: {
                 field: string;
                 message: string;
@@ -1424,8 +1429,6 @@ export interface components {
             name: string;
             /** @description `pushToken`: the monitor has a new push URL */
             fields: string[];
-            /** @description The monitor does not run until it is resumed */
-            paused: boolean;
         };
         /**
          * @description `read`: only reading, with push tokens, header values, request bodies and all of a URL
@@ -2326,7 +2329,7 @@ export interface operations {
     exportConfiguration: {
         parameters: {
             query?: {
-                /** @description Include passwords, tokens and full URLs. Refused for an API key with scope `read` */
+                /** @description Include passwords, tokens and full URLs. Refused for an API key with scope `read`, and for a session without the header `X-Requested-With: fetch` */
                 secrets?: boolean;
             };
             header?: never;
@@ -2347,7 +2350,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description `secrets=true` with an API key of scope `read` (`type` is `urn:noct:read-only-key`), or the request did not arrive over https, see the `HttpsRequired` response. */
+            /** @description `secrets=true` with an API key of scope `read` (`type` is `urn:noct:read-only-key`) or with a session but without the header `X-Requested-With: fetch`, or the request did not arrive over https, see the `HttpsRequired` response. */
             403: {
                 headers: {
                     [name: string]: unknown;

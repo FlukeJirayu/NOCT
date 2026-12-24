@@ -792,12 +792,12 @@ const th = {
 		failed: (n: number) => `${n} รายการ import ไม่สำเร็จ`,
 		needsSecrets: (n: number) => `${n} รายการต้องกรอกหรือแก้ต่อหลัง import`,
 		newPushUrl: 'push URL ใหม่ ต้องแก้ในโปรแกรมที่ส่งสัญญาณ',
-		paused: 'หยุดไว้จนกว่าจะกดทำงานต่อ',
 		unlinked: 'ผูกช่องทางแจ้งเตือนไม่ได้',
 		kinds: { monitor: 'monitor', notification: 'ช่องทางแจ้งเตือน' },
 		reasons: {
 			duplicate_in_file: 'ชื่อนี้ซ้ำกันในไฟล์',
 			duplicate_here: 'มีชื่อนี้มากกว่าหนึ่งรายการใน Noct เครื่องนี้',
+			needs_secrets: 'ไม่มีในไฟล์:',
 			push_token_in_use: 'push token นี้มี monitor อื่นใช้อยู่',
 			invalid: 'ค่าไม่ถูกต้อง:',
 			error: 'server ทำไม่สำเร็จ ดูสาเหตุใน log ของ server'
@@ -1662,12 +1662,12 @@ const en: typeof th = {
 		needsSecrets: (n: number) =>
 			`${n} ${n === 1 ? 'item needs' : 'items need'} your input after the import`,
 		newPushUrl: 'new push URL: change it in the program that sends the signal',
-		paused: 'paused until you resume it',
 		unlinked: 'Channels that cannot be linked',
 		kinds: { monitor: 'monitor', notification: 'notification channel' },
 		reasons: {
 			duplicate_in_file: 'This name is in the file more than once.',
 			duplicate_here: 'More than one item here has this name.',
+			needs_secrets: 'Not in the file:',
 			push_token_in_use: 'Another monitor uses this push token.',
 			invalid: 'Invalid value:',
 			error: 'The server could not do it. The server log has the cause.'

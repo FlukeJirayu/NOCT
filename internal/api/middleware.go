@@ -1,14 +1,18 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"mime"
 	"net/http"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -99,9 +103,7 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 	refusals := refusalLog[netip.Addr]{last: map[netip.Addr]time.Time{}}
 	keyRefusals := refusalLog[string]{last: map[string]time.Time{}}
 	opts := &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, MultiError: true}
-	// By default the text of every error has the whole schema in it, which nobody reads: a file
-	// of 1 MiB with only mistakes would take 20 s to refuse.
-	opts.WithCustomSchemaErrorFunc(func(err *openapi3.SchemaError) string { return err.Reason })
+	opts.WithCustomSchemaErrorFunc(schemaReason)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), keyClientIP, s.Sessions.Config.ClientIP(r))
 		ctx = context.WithValue(ctx, keyBaseURL, baseURL(s.Sessions.Config, r))
@@ -162,13 +164,25 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 			}
 		}
 
+		// The csrf rule for writes, for the one GET whose answer has every secret.
+		if route.Operation.OperationID == "ExportConfiguration" && sessionTokenFrom(ctx) != "" && r.Header.Get("X-Requested-With") != "fetch" &&
+			slices.ContainsFunc(r.URL.Query()["secrets"], func(v string) bool { return v != "false" }) {
+			writeProblem(w, http.StatusForbidden, "Forbidden", "missing X-Requested-With: fetch header")
+			return
+		}
+
 		rr.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes) // validation buffers the whole body
-		err = openapi3filter.ValidateRequest(ctx, &openapi3filter.RequestValidationInput{
-			Request:    rr,
-			PathParams: params,
-			Route:      route,
-			Options:    opts,
-		})
+		if route.Operation.OperationID == "ImportConfiguration" {
+			err = limitValues(rr)
+		}
+		if err == nil {
+			err = openapi3filter.ValidateRequest(ctx, &openapi3filter.RequestValidationInput{
+				Request:    rr,
+				PathParams: params,
+				Route:      route,
+				Options:    opts,
+			})
+		}
 		var tooLarge *http.MaxBytesError
 		switch {
 		case errors.As(err, &tooLarge):
@@ -185,6 +199,51 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 		r.Body = rr.Body // validation read the shared body and left a fresh reader on rr
 		next.ServeHTTP(w, r)
 	})
+}
+
+// schemaReason is the text of a schema error. By default it has the whole schema in it, which
+// nobody reads: a file of 1 MiB with only mistakes would take 20 s to refuse.
+func schemaReason(err *openapi3.SchemaError) string { return err.Reason }
+
+const (
+	maxListItems  = 1000    // the largest maxItems in a configuration file
+	maxFileValues = 200_000 // with field names; an exported file of 1 MiB has about 130,000
+)
+
+// limitValues refuses a configuration file with too many values before the schema sees it:
+// validation takes over 1 KB for each wrong one, and 1 MiB has room for 500,000.
+func limitValues(r *http.Request) error {
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	d := json.NewDecoder(bytes.NewReader(b))
+	var lists []int // the number of items so far of each open list, or -1 for an open object
+	for total := 0; ; {
+		tok, err := d.Token()
+		if err != nil {
+			return nil // the end, or a syntax error, which validation reports
+		}
+		if tok == json.Delim(']') || tok == json.Delim('}') {
+			lists = lists[:len(lists)-1]
+			continue
+		}
+		if total++; total > maxFileValues {
+			return errors.New("the file has too many values")
+		}
+		if n := len(lists) - 1; n >= 0 && lists[n] >= 0 {
+			if lists[n]++; lists[n] > maxListItems {
+				return fmt.Errorf("a list has more than %d items", maxListItems)
+			}
+		}
+		switch tok {
+		case json.Delim('['):
+			lists = append(lists, 0)
+		case json.Delim('{'):
+			lists = append(lists, -1)
+		}
+	}
 }
 
 // schemes reports which credentials the operation accepts (its own security list, or

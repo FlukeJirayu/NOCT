@@ -140,6 +140,7 @@ type createOptions struct {
 	auto      []string // auto_containers of the row
 	paused    bool
 	pushToken string // "" makes a new one
+	spread    bool   // one of many: the first check is not at once
 }
 
 // createMonitor is POST /monitors.
@@ -193,7 +194,11 @@ func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObje
 		return nil, err
 	}
 	s.publishMonitor(ctx, row.ID) // before the first check, so its beat cannot be published first
-	if err := s.Runner.Added(row); err != nil {
+	var within time.Duration
+	if opt.spread {
+		within = min(time.Duration(row.IntervalS)*time.Second, time.Minute)
+	}
+	if err := s.Runner.AddedWithin(row, within); err != nil {
 		return nil, err
 	}
 	m, err := s.toMonitor(ctx, row)

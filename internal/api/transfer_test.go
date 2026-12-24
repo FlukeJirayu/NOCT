@@ -267,21 +267,29 @@ func TestExportImportEverything(t *testing.T) {
 			t.Fatalf("a dry run wrote %s", got)
 		}
 		r := b.importFile("", file)
-		if r.Created != (ImportCount{9, 6}) || len(r.Failed)+len(r.Skipped)+len(r.Unlinked) != 0 {
+		if r.Created != (ImportCount{8, 6}) || len(r.Failed) != 1 || len(r.Skipped)+len(r.Unlinked) != 0 {
 			t.Fatalf("import = %+v", r)
+		}
+		// The one with a header, a body and a cut URL: it could only run with something else.
+		var lost []string
+		for _, e := range r.Failed[0].Errors {
+			lost = append(lost, e.Field)
+		}
+		if f := r.Failed[0]; f.Name != "web" || f.Reason != ImportFailureReasonNeedsSecrets ||
+			!slices.Equal(lost, []string{"http.body", "http.headers.X-Key", "http.headers.X.Dotted.Key", "http.url.fragment", "http.url.query", "http.url.userinfo"}) {
+			t.Errorf("failed = %+v", f)
 		}
 		needs := map[string][]string{}
 		for i, n := range r.NeedsSecrets {
-			needs[fmt.Sprintf("%s%d%v", n.Name, i, n.Paused)] = n.Fields
+			needs[fmt.Sprint(n.Name, i)] = n.Fields
 			if n.Id == nil || dry.NeedsSecrets[i].Id != nil {
 				t.Errorf("ids = %v, dry run %v", n.Id, dry.NeedsSecrets[i].Id)
 			}
 			r.NeedsSecrets[i].Id = nil
 		}
 		if want := map[string][]string{
-			"ops0false": {"webhook.secret", "webhook.url"}, "ops1false": {"telegram.botToken"}, "chat2false": {"discord.webhookUrl"}, "mail3false": {"email.password"},
-			"phone4false": {"ntfy.token", "ntfy.topic"}, "tablet5false": {"ntfy.password", "ntfy.topic"},
-			"web6true": {"http.body", "http.headers.X-Key", "http.headers.X.Dotted.Key", "http.url.fragment", "http.url.query", "http.url.userinfo"}, "cron7false": {"pushToken"},
+			"ops0": {"webhook.secret", "webhook.url"}, "ops1": {"telegram.botToken"}, "chat2": {"discord.webhookUrl"}, "mail3": {"email.password"},
+			"phone4": {"ntfy.token", "ntfy.topic"}, "tablet5": {"ntfy.password", "ntfy.topic"}, "cron6": {"pushToken"},
 		}; !reflect.DeepEqual(needs, want) {
 			t.Errorf("needsSecrets = %v, want %v", needs, want)
 		}
@@ -292,10 +300,7 @@ func TestExportImportEverything(t *testing.T) {
 
 		// Everything but the secrets matches.
 		want, got := a.settings(), b.settings()
-		want["monitor web"]["paused"] = true
-		want["monitor web"]["http"].(tree)["url"] = "http://127.0.0.1:1/health/live"
-		want["monitor web"]["http"].(tree)["body"] = nil
-		want["monitor web"]["http"].(tree)["headers"] = tree{"X-Key": "", "X.Dotted.Key": ""}
+		delete(want, "monitor web")
 		want["channel webhook/ops"]["webhook"] = tree{"url": ""}
 		token := got["monitor cron"]["push"].(tree)["token"].(string)
 		if token == want["monitor cron"]["push"].(tree)["token"] || len(token) != 32 {
@@ -313,7 +318,7 @@ func TestExportImportEverything(t *testing.T) {
 		}
 		sameSettings(t, want, got)
 
-		for _, id := range []int64{1, 2, 3, 5, 6} { // all but email: nothing is sent without the secret
+		for _, id := range []int64{1, 2, 3, 4, 5, 6} { // nothing is sent without the secret
 			var p Problem
 			if res := b.do("POST", "/notifications/"+itoa(id)+"/test", nil, &p); res.StatusCode != 502 || p.Detail == nil || !strings.Contains(*p.Detail, "secret is missing") {
 				t.Errorf("test of channel %d without its secret = %d %+v", id, res.StatusCode, p)
@@ -322,7 +327,7 @@ func TestExportImportEverything(t *testing.T) {
 
 		before := b.config()
 		r = b.importFile("", file)
-		if len(r.Skipped) != 15 || r.Created != (ImportCount{}) || len(r.Failed)+len(r.NeedsSecrets) != 0 {
+		if len(r.Skipped) != 14 || r.Created != (ImportCount{}) || len(r.Failed) != 1 || len(r.NeedsSecrets) != 0 {
 			t.Errorf("second import = %+v", r)
 		}
 		if after := b.config(); after != before {
@@ -356,6 +361,8 @@ func TestImportItemFailures(t *testing.T) {
 		{"name": "no chat", "type": "telegram", "telegram": tree{"botToken": "", "chatId": ""}, "secrets": []string{"telegram.botToken", "telegram.chatId"}},
 		{"name": "no host", "type": "email", "email": tree{"smtpHost": "", "smtpPort": 1, "security": "none", "from": "", "to": []string{"b@example.com"}}, "secrets": []string{"email.smtpHost", "email.from"}},
 		{"name": "no server", "type": "ntfy", "ntfy": tree{"serverUrl": "", "topic": "", "auth": "basic"}, "secrets": []string{"ntfy.serverUrl", "ntfy.topic", "ntfy.username", "ntfy.password"}},
+		{"name": "user, no login", "type": "ntfy", "ntfy": tree{"serverUrl": "http://127.0.0.1:1", "topic": "t", "auth": "none", "username": "u"}, "secrets": []string{"ntfy.password"}},
+		{"name": "other type", "type": "ntfy", "ntfy": tree{"serverUrl": "http://127.0.0.1:1", "topic": "", "auth": "none"}, "secrets": []string{"webhook.url", "ntfy"}},
 	}, "monitors": []tree{
 		tcp("defaults", tree{"notificationIds": []int64{1}, "unknown": 1}), tcp("twice", nil), tcp("twice", nil), tcp("twice", nil), tcp("twice here", nil),
 		tcp("bad host", tree{"tcp": tree{"host": "http://x", "port": 1}}),
@@ -377,7 +384,7 @@ func TestImportItemFailures(t *testing.T) {
 		}
 		failed = append(failed, s)
 	}
-	if want := []string{"bad: invalid webhook.url", "no token: invalid telegram.botToken", "no config: invalid webhook", "no chat: invalid telegram.chatId", "no host: invalid email.smtpHost email.from", "no server: invalid ntfy.serverUrl ntfy.username", "twice: duplicate_in_file", "twice here: duplicate_here", "bad host: invalid tcp.host",
+	if want := []string{"bad: invalid webhook.url", "no token: invalid telegram.botToken", "no config: invalid webhook", "no chat: invalid telegram.chatId", "no host: invalid email.smtpHost email.from", "no server: invalid ntfy.serverUrl ntfy.username", "user, no login: invalid ntfy.password", "other type: invalid ntfy.topic", "twice: duplicate_in_file", "twice here: duplicate_here", "bad host: invalid tcp.host",
 		"too slow: invalid timeoutSeconds", "no docker: invalid docker.containers", "taken: push_token_in_use", "second: push_token_in_use"}; !slices.Equal(failed, want) {
 		t.Errorf("failed = %q\nwant %q", failed, want)
 	}
@@ -395,23 +402,31 @@ func TestImportItemFailures(t *testing.T) {
 	if got := s["monitor first"]["push"].(tree)["token"]; got != free {
 		t.Errorf("push token = %v, want the one in the file", got)
 	}
-	// It runs without a restart, and only the one that is not paused.
-	paused := tree{"noct": tree{"format": 1}, "notifications": []tree{}, "monitors": []tree{tcp("runs", tree{"retries": 0}), tcp("still", tree{"paused": true, "retries": 0})}}
-	c.importFile("", paused)
-	deadline := time.Now().Add(5 * time.Second)
+	// They run without a restart, spread over their interval, and only those that are not paused.
+	monitors := []tree{tcp("still", tree{"paused": true, "retries": 0})}
+	for i := range 20 {
+		monitors = append(monitors, tcp(fmt.Sprint("runs", i), tree{"retries": 0, "intervalSeconds": 20, "timeoutSeconds": 1}))
+	}
+	c.importFile("", tree{"noct": tree{"format": 1}, "notifications": []tree{}, "monitors": monitors})
+	deadline := time.Now().Add(15 * time.Second)
 	for {
-		status := map[string]MonitorStatus{}
+		status := map[MonitorStatus]int{}
 		for _, m := range c.list() {
-			status[m.Name] = m.Status
+			if strings.HasPrefix(m.Name, "runs") {
+				status[m.Status]++
+			}
+			if m.Name == "still" && m.Status != Paused {
+				t.Fatalf("still = %s, want paused", m.Status)
+			}
 		}
-		if status["still"] != Paused {
-			t.Fatalf("still = %s, want paused", status["still"])
-		}
-		if status["runs"] == Down {
+		if status[Down] > 0 {
+			if status[Pending] == 0 {
+				t.Error("all were checked at the same time")
+			}
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("runs = %s, want down after a first check", status["runs"])
+			t.Fatalf("statuses = %v, want one down after a first check", status)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -501,9 +516,35 @@ func TestCutURL(t *testing.T) {
 		"https://example.com/noct/api/v1/push/abc": {"https://example.com", []string{"u"}},
 		"https://example.com/api/v1/%70ush/abc":    {"https://example.com", []string{"u"}},
 		"https://example.com/%zz":                  {"", []string{"u"}},
+		// Not a token path.
+		"https://example.com/api/v1/push":            {"https://example.com/api/v1/push", nil},
+		"https://example.com/api/webhooks/list":      {"https://example.com/api/webhooks/list", nil},
+		"https://example.com/robots.txt":             {"https://example.com/robots.txt", nil},
+		"https://example.com/services/a/b":           {"https://example.com/services/a/b", nil},
+		"https://example.com/API/v1/monitors/a/push": {"https://example.com/API/v1/monitors/a/push", nil},
 	} {
 		if got, cut := cutURL("u", raw); got != want.url || !slices.Equal(cut, want.cut) {
 			t.Errorf("cutURL(%s) = %s %v, want %s %v", raw, got, cut, want.url, want.cut)
+		}
+	}
+}
+
+// The token of a push URL must not get out in any form that a server or proxy still accepts, nor
+// may that of the other services in tokenPaths.
+func TestCutTokenPaths(t *testing.T) {
+	for _, raw := range []string{
+		"http://h/api/v1/push/tok", "http://h/api/v1/push/tok/", "http://h/noct/api/v1/push/tok", "http://h/noct/api/v1//push/tok", "http://h//api///v1/push//tok",
+		"http://h/api/v1/./push/tok", "http://h/api/v1/x/../push/tok", "http://h/api/v1/push/./tok", "http://h/api/v1/push/x/../tok",
+		"http://h/api/v1/%2e/push/tok", "http://h/api/v1/x/%2E%2e/push/tok", "http://h/api/v1/%252e/push/tok", "http://h/api/v1%2Fpush%2Ftok", "http://h/api/v1/%70%75sh/tok",
+		"http://h/API/V1/Push/tok", `http://h/api\v1\push\tok`, "http://h/api/v1/push/tok/../../../x", "http://h/../api/v1/push/tok",
+		"http://h/api/push/tok", "http://h/api/push/tok?status=up",
+		"https://api.telegram.org/bot123:tok/getMe", "https://api.telegram.org/bot123%3Atok/getMe", "http://h/proxy//bot123:tok",
+		"https://hooks.slack.com/services/T0/B0/tok", "https://HOOKS.slack.com:443//services/T0/B0/tok",
+		"https://discord.com/api/webhooks/1/tok", "https://discord.com/api/v10/webhooks/1/tok/slack",
+	} {
+		got, cut := cutURL("u", raw)
+		if strings.Contains(got, "tok") || got != maskURL(raw) || !slices.Equal(cut, []string{"u"}) {
+			t.Errorf("cutURL(%s) = %s %v, want only the host", raw, got, cut)
 		}
 	}
 }
@@ -522,11 +563,82 @@ func TestImportURLParts(t *testing.T) {
 		item("all parts entered", "http://u:p@127.0.0.1:1/health?k=1#x", "http.url.query", "http.url.userinfo", "http.url.fragment"),
 	}})
 	var got []string
-	for _, n := range r.NeedsSecrets {
-		got = append(got, fmt.Sprint(n.Name, " ", n.Fields, n.Paused))
+	for _, f := range r.Failed {
+		got = append(got, fmt.Sprint(f.Name, " ", f.Reason, " ", f.Errors))
 	}
-	if want := []string{"host only [http.url] true", "one part entered [http.url.userinfo] true"}; r.Created.Monitors != 4 || !slices.Equal(got, want) {
+	if want := []string{"host only needs_secrets [{http.url not in the file}]", "one part entered needs_secrets [{http.url.userinfo not in the file}]"}; r.Created.Monitors != 2 || !slices.Equal(got, want) {
 		t.Errorf("import = %+v, want %v", r, want)
+	}
+}
+
+// An empty body or header has nothing to enter again.
+func TestExportEmptyValues(t *testing.T) {
+	a, b := loggedIn(t), loggedIn(t)
+	a.do("POST", "/monitors", tree{"name": "web", "type": "http", "http": tree{"url": "http://127.0.0.1:1/x", "method": "POST", "body": "", "headers": tree{"X-Empty": ""}}}, nil)
+	f := a.export("")
+	if len(f.Monitors) != 1 || len(*f.Monitors[0].Secrets) != 0 {
+		t.Fatalf("export = %+v", f)
+	}
+	if r := b.importFile("", f); r.Created.Monitors != 1 || len(r.Failed) != 0 {
+		t.Errorf("import = %+v", r)
+	}
+	sameSettings(t, a.settings(), b.settings())
+}
+
+// Go reads a field name in any case, so the schema must also hold for what was read.
+func TestImportFieldNameCase(t *testing.T) {
+	c := loggedIn(t)
+	push := `{"name":"a","type":"push","push":{}}`
+	for name, body := range map[string]string{
+		"weak push token": `{"noct":{"format":1},"notifications":[],"monitors":[{"name":"a","type":"push","push":{},"pushtoken":"a"}]}`,
+		"1500 monitors":   `{"noct":{"format":1},"notifications":[],"monitors":[],"MONITORS":[` + strings.Repeat(push+",", 1499) + push + `]}`,
+		"format 2":        `{"noct":{"format":1,"FORMAT":2},"notifications":[],"monitors":[]}`,
+		"short interval":  `{"noct":{"format":1},"notifications":[],"monitors":[{"name":"a","type":"push","push":{},"intervalseconds":1}]}`,
+		"21 tags":         `{"noct":{"format":1},"notifications":[],"monitors":[{"name":"a","type":"push","push":{},"Tags":["a"` + strings.Repeat(`,"a"`, 20) + `]}]}`,
+	} {
+		var p Problem
+		if res := c.do("POST", "/import", json.RawMessage(body), &p); res.StatusCode != 422 {
+			t.Errorf("%s = %d %+v, want 422", name, res.StatusCode, p)
+		}
+	}
+	if got := c.config(); got != "" {
+		t.Errorf("a refused file wrote %s", got)
+	}
+	ok := `{"noct":{"format":1},"notifications":[],"monitors":[{"name":"a","type":"push","push":{},"pushtoken":"` + strings.Repeat("a", 32) + `"}]}`
+	if r := c.importFile("", json.RawMessage(ok)); r.Created.Monitors != 1 {
+		t.Errorf("import = %+v", r)
+	}
+}
+
+// Another site can make a browser open a URL with the cookie, but not send the header.
+func TestExportSecretsNeedsHeader(t *testing.T) {
+	c := loggedIn(t)
+	key := newKey(t, c, map[string]any{"name": "full"}).Token
+	get := func(q, header string) int {
+		req, _ := http.NewRequest("GET", c.srv.URL+"/api/v1/export"+q, nil)
+		if header != "" {
+			req.Header.Set("X-Requested-With", header)
+		}
+		res, err := c.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	for _, tc := range []struct {
+		query, header string
+		want          int
+	}{
+		{"?secrets=true", "", 403}, {"?secrets=true", "XMLHttpRequest", 403}, {"?secrets=1", "", 403}, {"?secrets=T", "", 403}, {"?secrets=false&secrets=true", "", 403},
+		{"?secrets=true", "fetch", 200}, {"?secrets=false", "", 200}, {"", "", 200},
+	} {
+		if got := get(tc.query, tc.header); got != tc.want {
+			t.Errorf("export%s with header %q = %d, want %d", tc.query, tc.header, got, tc.want)
+		}
+	}
+	if got, _ := withKey(t, c, "GET", "/api/v1/export?secrets=true", key); got != 200 {
+		t.Errorf("with an API key = %d, want 200", got)
 	}
 }
 
@@ -558,6 +670,10 @@ func TestImportHostileFiles(t *testing.T) {
 		"over the limit":   {file(`{"name":"` + strings.Repeat("a", maxBodyBytes) + `"}`), 413},
 		"10,000 monitors":  {file(repeat(`{"name":"a","type":"push","push":{}}`, 10_000)), 422},
 		"10,000 mistakes":  {file(repeat(`{"name":1,"type":2,"http":3,"tags":4}`, 10_000)), 422},
+		"500,000 numbers":  {file(repeat(`1`, 500_000)), 422},
+		"500,000 tags":     {file(`{"name":"a","type":"push","push":{},"tags":[` + repeat(`1`, 500_000) + `]}`), 422},
+		"190,000 mistakes": {file(repeat(`{"name":"a","type":"push","push":{},"tags":[`+repeat(`1`, 180)+`]}`, 1000)), 422},
+		"200,000 mistakes": {file(repeat(`{"name":"a","type":"push","push":{},"tags":[`+repeat(`1`, 200)+`]}`, 1000)), 422},
 		"100,000 numbers":  {file(repeat(`1`, 100_000)), 422},
 		"too many secrets": {file(`{"name":"a","type":"push","push":{},"secrets":[` + repeat(`"a"`, 100_000) + `]}`), 422},
 	} {

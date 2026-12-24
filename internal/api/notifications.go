@@ -10,7 +10,6 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -77,15 +76,10 @@ func toNotification(n store.Notification) Notification {
 }
 
 // notificationConfig validates in and returns the config to store. stored is the current
-// config on PUT ("" on POST); a secret sent as "" keeps its stored value. Fields in missing are
-// not checked: an import may lack their value.
-func notificationConfig(in NotificationInput, stored string, missing ...string) (string, []fieldError) {
+// config on PUT ("" on POST); a secret sent as "" keeps its stored value.
+func notificationConfig(in NotificationInput, stored string) (string, []fieldError) {
 	var errs []fieldError
-	add := func(f, m string) {
-		if !slices.Contains(missing, f) {
-			errs = append(errs, fieldError{Field: f, Message: m})
-		}
-	}
+	add := func(f, m string) { errs = append(errs, fieldError{Field: f, Message: m}) }
 	set := map[NotificationType]bool{Line: in.Line != nil, Discord: in.Discord != nil, Telegram: in.Telegram != nil, Email: in.Email != nil, Webhook: in.Webhook != nil, Ntfy: in.Ntfy != nil}
 	for t, ok := range set {
 		if ok && t != in.Type {
@@ -162,9 +156,7 @@ func notificationConfig(in NotificationInput, stored string, missing ...string) 
 		cfg = c
 	case Ntfy:
 		c, bad := ntfyConfig(in, stored)
-		for _, e := range bad {
-			add(e.Field, e.Message)
-		}
+		errs = append(errs, bad...)
 		cfg = c
 	}
 	if errs != nil {
