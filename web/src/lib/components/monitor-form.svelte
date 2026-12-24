@@ -12,6 +12,7 @@
 	import {
 		applyPreset,
 		formField,
+		labelProblem,
 		metricPresets,
 		toInput,
 		withType,
@@ -71,6 +72,11 @@
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
+		const bad = f.type === 'metric' && labelProblem(f.labels);
+		if (bad) {
+			errors = { labels: t.monitor.labelErrors[bad.kind](bad.at) };
+			return;
+		}
 		busy = true;
 		try {
 			const p = await onsave(toInput(f), replace ? replaceable.map((m) => m.id) : []);

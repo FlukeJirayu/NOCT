@@ -189,6 +189,21 @@ export function fromMonitor(m: Monitor): FormState {
 	};
 }
 
+// The first label line that cannot be sent as typed: no name=value, or a name used before.
+// Labels are sent as an object, where a repeated name would silently replace the first.
+export function labelProblem(labels: string): { kind: 'format' | 'duplicate'; at: string } | null {
+	const seen = new Set<string>();
+	for (const line of labels.split('\n').map((x) => x.trim())) {
+		if (!line) continue;
+		const i = line.indexOf('=');
+		if (i < 1) return { kind: 'format', at: line };
+		const name = line.slice(0, i).trim();
+		if (seen.has(name)) return { kind: 'duplicate', at: name };
+		seen.add(name);
+	}
+	return null;
+}
+
 export function toInput(f: FormState): MonitorInput {
 	const base = {
 		name: f.name.trim(),

@@ -5,6 +5,7 @@ import {
 	emptyForm,
 	formField,
 	fromMonitor,
+	labelProblem,
 	metricPresets,
 	toInput,
 	withType
@@ -35,6 +36,14 @@ void test('label lines are trimmed and never dropped', () => {
 		['uuid', ''],
 		['__proto__', 'x']
 	]);
+});
+
+void test('labelProblem finds a repeated name and a line that is not name=value', () => {
+	for (const ok of ['', ' \n', 'gpu=0\n\n uuid = a=b ', 'empty=', 'a=1\n__proto__=1'])
+		assert.equal(labelProblem(ok), null);
+	assert.deepEqual(labelProblem('gpu=0\nuuid=x\n gpu =1'), { kind: 'duplicate', at: 'gpu' });
+	assert.deepEqual(labelProblem('gpu=0\n uuid '), { kind: 'format', at: 'uuid' });
+	assert.deepEqual(labelProblem(' = 0'), { kind: 'format', at: '= 0' });
 });
 
 void test('an empty metric threshold is not sent as 0', () => {

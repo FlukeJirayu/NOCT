@@ -278,7 +278,11 @@ const th = {
 		deleteTitle: (name: string) => `ลบ ${name}`,
 		deleteBody: 'ลบถาวร รวมประวัติการเช็คทั้งหมด ย้อนกลับไม่ได้ พิมพ์ชื่อ monitor เพื่อยืนยัน',
 		deleteConfirm: 'ลบถาวร',
-		invalid: 'ค่าไม่ถูกต้อง'
+		invalid: 'ค่าไม่ถูกต้อง',
+		labelErrors: {
+			format: (line: string) => `“${line}” ต้องเขียนแบบ name=value`,
+			duplicate: (name: string) => `มี label “${name}” มากกว่า 1 บรรทัด ใช้ชื่อละ 1 บรรทัด`
+		}
 	},
 	detail: {
 		back: 'กลับไปหน้ารวม',
@@ -834,7 +838,11 @@ const en: typeof th = {
 		deleteBody:
 			'This permanently deletes the monitor and its whole check history. It cannot be undone. Type the monitor name to confirm.',
 		deleteConfirm: 'Delete permanently',
-		invalid: 'Invalid value'
+		invalid: 'Invalid value',
+		labelErrors: {
+			format: (line: string) => `Write “${line}” as name=value`,
+			duplicate: (name: string) => `“${name}” is on more than one line. Use each name once`
+		}
 	},
 	detail: {
 		back: 'Back to all monitors',
