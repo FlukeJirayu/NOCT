@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -183,7 +184,7 @@ func TestGiveUpRecordsError(t *testing.T) {
 	defer func() { _ = st.Close() }()
 	mid, nid := setup(t, st)
 	enqueue(t, st, mid, "monitor.down")
-	p := &provider{fail: func(int) error { return errors.New("no route to host") }}
+	p := &provider{fail: func(int) error { return &net.OpError{Op: "dial", Err: errors.New("no route to host")} }}
 	w, stop := startWorker(st, p)
 	defer stop()
 	waitFor(t, "give up", func() bool { n, _ := jobs(t, st); return n == 0 })
@@ -197,7 +198,7 @@ func TestGiveUpRecordsError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n.LastError == nil || *n.LastError != "no route to host" || n.LastErrorAt == nil {
+	if n.LastError == nil || *n.LastError != "dial: no route to host" || n.LastErrorAt == nil {
 		t.Errorf("lastError = %v at %v", n.LastError, n.LastErrorAt)
 	}
 
@@ -275,7 +276,7 @@ func TestGiveUpWhenWritesFail(t *testing.T) {
 	mid, nid := setup(t, st)
 	enqueue(t, st, mid, "monitor.down")
 	readOnly(t, st, true)
-	p := &provider{fail: func(int) error { return errors.New("no route to host") }}
+	p := &provider{fail: func(int) error { return &net.OpError{Op: "dial", Err: errors.New("no route to host")} }}
 	stop := start(st, p)
 	defer stop()
 	want := 1 + len(Backoff)
@@ -291,7 +292,7 @@ func TestGiveUpWhenWritesFail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n.LastError == nil || *n.LastError != "no route to host" {
+	if n.LastError == nil || *n.LastError != "dial: no route to host" {
 		t.Errorf("lastError = %v", n.LastError)
 	}
 	if n := len(p.sent()); n != want {

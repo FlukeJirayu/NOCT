@@ -1218,7 +1218,7 @@ export interface components {
             maintenanceCount?: number;
         };
         /** @enum {string} */
-        NotificationType: "line" | "discord" | "telegram" | "email" | "webhook";
+        NotificationType: "line" | "discord" | "telegram" | "email" | "webhook" | "ntfy";
         /**
          * @description Exactly one config object matching `type` must be set.
          *     On PUT, a secret field sent as "" keeps its stored value.
@@ -1264,7 +1264,34 @@ export interface components {
                 /** @description Secret. Signs the body (HMAC-SHA256 in X-Signature header) */
                 secret?: string;
             };
+            /**
+             * @description Publishes to an ntfy server. On PUT with a new `serverUrl`, send the topic and the
+             *     token or password again: kept secrets are never sent to another server.
+             */
+            ntfy?: {
+                /** @description http or https URL without a path, for example `https://ntfy.example.com` */
+                serverUrl: string;
+                /** @description Secret. 1-64 characters: letters, digits, `_` and `-` */
+                topic: string;
+                auth: components["schemas"]["NtfyAuth"];
+                /** @description Secret. Only with auth `token` */
+                token?: string;
+                /** @description Only with auth `basic` */
+                username?: string;
+                /** @description Secret. Only with auth `basic` */
+                password?: string;
+                /**
+                 * @description Priority of down alerts. All other messages have ntfy's default, 3
+                 * @default 4
+                 */
+                priority: number;
+            };
         };
+        /**
+         * @description `token`: sent as a Bearer token. `basic`: username and password
+         * @enum {string}
+         */
+        NtfyAuth: "none" | "token" | "basic";
         /** @description Response shape. Same as the input minus secret fields. */
         Notification: {
             /** Format: int64 */
@@ -1296,6 +1323,12 @@ export interface components {
             };
             webhook?: {
                 url: string;
+            };
+            ntfy?: {
+                serverUrl: string;
+                auth: components["schemas"]["NtfyAuth"];
+                username: string | null;
+                priority: number;
             };
         };
         /**
