@@ -86,13 +86,7 @@ func validateMonitor(in MonitorInput, notifs []store.ListNotificationRefsRow, do
 			add("timeoutSeconds", "must be less than retryIntervalSeconds")
 		}
 	}
-	if in.NotificationIds != nil {
-		for i, id := range *in.NotificationIds {
-			if !slices.ContainsFunc(notifs, func(n store.ListNotificationRefsRow) bool { return n.ID == id }) {
-				add(fmt.Sprintf("notificationIds.%d", i), "notification does not exist")
-			}
-		}
-	}
+	errs = append(errs, unknownNotifications(val(in.NotificationIds), notifs)...)
 	if len(errs) > 0 {
 		return monitorFields{}, errs
 	}
@@ -115,6 +109,15 @@ func validateMonitor(in MonitorInput, notifs []store.ListNotificationRefsRow, do
 		f.retryInterval = &v
 	}
 	return f, nil
+}
+
+func unknownNotifications(ids []int64, notifs []store.ListNotificationRefsRow) (errs []fieldError) {
+	for i, id := range ids {
+		if !slices.ContainsFunc(notifs, func(n store.ListNotificationRefsRow) bool { return n.ID == id }) {
+			errs = append(errs, fieldError{fmt.Sprintf("notificationIds.%d", i), "notification does not exist"})
+		}
+	}
+	return errs
 }
 
 func setNotifications(ctx context.Context, q *store.Queries, monitorID int64, ids []int64) error {
@@ -304,14 +307,19 @@ func (s *Server) ResumeMonitor(ctx context.Context, req ResumeMonitorRequestObje
 }
 
 func (s *Server) transition(ctx context.Context, id int64, apply func(context.Context, int64) error) (Monitor, error) {
-	if _, err := store.New(s.Store.R).GetMonitor(ctx, id); err != nil {
-		return Monitor{}, err
-	}
-	if err := apply(ctx, id); err != nil {
+	if err := s.applyExisting(ctx, id, apply); err != nil {
 		return Monitor{}, err
 	}
 	s.publishMonitor(ctx, id)
 	return s.reload(ctx, id)
+}
+
+// applyExisting is apply, or sql.ErrNoRows when there is no such monitor.
+func (s *Server) applyExisting(ctx context.Context, id int64, apply func(context.Context, int64) error) error {
+	if _, err := store.New(s.Store.R).GetMonitor(ctx, id); err != nil {
+		return err
+	}
+	return apply(ctx, id)
 }
 
 func (s *Server) reload(ctx context.Context, id int64) (Monitor, error) {

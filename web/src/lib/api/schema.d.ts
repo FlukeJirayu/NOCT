@@ -127,6 +127,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/monitors/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause, resume, delete or attach notifications to many monitors
+         * @description Does the same to each monitor as the request for one monitor. One monitor that
+         *     fails does not stop the others: the answer is 200 and names those that failed.
+         *     `attach` keeps the notifications a monitor already has and writes all links in one
+         *     transaction. A 422 means that nothing was changed.
+         */
+        post: operations["bulkMonitors"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/monitors/{monitorId}": {
         parameters: {
             query?: never;
@@ -608,6 +631,28 @@ export interface components {
             docker?: components["schemas"]["DockerConfig"];
             memory?: components["schemas"]["MemoryConfig"];
             metric?: components["schemas"]["MetricConfig"];
+        };
+        BulkInput: {
+            /** @description Monitor ids */
+            ids: number[];
+            /** @enum {string} */
+            action: "pause" | "resume" | "delete" | "attach";
+            /** @description The notifications to attach. Required for `attach`, refused for any other action */
+            notificationIds?: number[];
+        };
+        BulkResult: {
+            /** @description Includes monitors that were already in the requested state */
+            done: number[];
+            failed: components["schemas"]["BulkFailure"][];
+        };
+        BulkFailure: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description `error`: the server could not do it; the log says why
+             * @enum {string}
+             */
+            reason: "not_found" | "error";
         };
         HttpConfig: {
             /**
@@ -1412,6 +1457,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Monitor"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    bulkMonitors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkInput"];
+            };
+        };
+        responses: {
+            /** @description What was done, and what was not */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkResult"];
                 };
             };
             401: components["responses"]["Unauthorized"];

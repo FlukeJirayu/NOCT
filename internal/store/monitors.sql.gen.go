@@ -38,6 +38,21 @@ func (q *Queries) AddMonitorNotification(ctx context.Context, arg AddMonitorNoti
 	return err
 }
 
+const attachMonitorNotification = `-- name: AttachMonitorNotification :exec
+INSERT INTO monitor_notifications (monitor_id, notification_id) VALUES (?, ?) ON CONFLICT DO NOTHING
+`
+
+type AttachMonitorNotificationParams struct {
+	MonitorID      int64
+	NotificationID int64
+}
+
+// Keeps a link that exists.
+func (q *Queries) AttachMonitorNotification(ctx context.Context, arg AttachMonitorNotificationParams) error {
+	_, err := q.db.ExecContext(ctx, attachMonitorNotification, arg.MonitorID, arg.NotificationID)
+	return err
+}
+
 const clearCertAlerts = `-- name: ClearCertAlerts :exec
 DELETE FROM cert_alerts_sent WHERE monitor_id = ?
 `
