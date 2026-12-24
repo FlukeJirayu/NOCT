@@ -519,8 +519,26 @@ down    ──(passes)───────────────────�
 - **Monitors that would alert nobody are marked.** The monitor list shows `No channel` on a
   monitor with no notification channel, and `Channel failing` when the last delivery failed
   on every channel it has. The **Alerts reach nobody** filter lists only these monitors, and
-  works together with the search, status and tag filters. Paused monitors are not marked.
+  works together with the search, status, type and tag filters. Paused monitors are not marked.
   `Channel failing` goes away after the next alert or test message that is delivered.
+- **The monitor list can be sorted.** It starts with problems first. On a wide screen, click a
+  column header to sort by name, last response or 24-hour uptime: the first click sorts
+  ascending, the second descending, and the third goes back to problems first. **Status** is
+  already the sorted column at the start, so its first click puts problems last and its second
+  goes back. On a small screen, use **Sort by**. Monitors without a value come last, and paused
+  ones after them, in both directions. A new response time does not move a row by itself, and
+  the order stays as it is while the pointer or the keyboard focus is in the list.
+- **The address keeps the filters and the order**, for example
+  `?q=shop&tag=prod&sort=uptime&dir=asc`, so Back, a reload and a shared link show the same list.
+- **One action for several monitors.** Tick monitors in the list, or tick **Select all shown**
+  to take every monitor that matches the filters, and then pause, resume, delete or attach
+  channels to all of them. For example, filter by **Alerts reach nobody**, select all shown and
+  attach a channel. Channels that a monitor already has stay attached. Changing a filter
+  deselects the monitors it hides. Pause and resume apply to the selected monitors that are
+  shown. Delete and attach first ask, and apply to exactly the monitors listed in the
+  confirmation, even if the list changes while it is open. To delete, type the monitor's name,
+  or the number of monitors when there are several. If some monitors could not be changed, the
+  result names them and says why.
 
 Raw check results are kept for 7 days. 10-minute rollups are kept for 30 days and
 1-hour rollups for a year. A background job purges expired rows in small batches, so
@@ -542,10 +560,15 @@ With `DOCKER_HOST` set, Noct adds:
   project or one by one. Search by name or image, and filter by state (running, warning,
   stopped) or by project. From there you can open a container's log, or create a monitor
   for one container or for a whole project.
+- **Overview.** One card per Compose project shows the state of its containers and its RAM
+  as a share of the server's. A stopped container is grey, not red, because a job that
+  finished is not an outage. Up to 6 projects are shown, those with a problem first.
 - **Live log viewer.** The server streams the log over SSE. The viewer has a line
   filter and a level filter (all, warnings and errors, errors only), colours lines by log
-  level and keeps up to 5000 lines. ANSI colour codes are
-  stripped, and lines longer than 16 KiB are cut. The page of a docker monitor shows the
+  level and keeps up to 5000 lines. It opens on the live tail; **Time** loads the last 15
+  minutes, 1 hour, 6 hours or 24 hours instead and then goes on live. A range loads at most
+  the newest 1000 lines of each container, and a note says when that limit was reached.
+  ANSI colour codes are stripped, and lines longer than 16 KiB are cut. The page of a docker monitor shows the
   logs of all its containers in one view, merged by time, with each container's name in
   its own colour, and a dropdown to read one container alone. A container's own log page
   has a dropdown to switch to another container.
@@ -600,7 +623,8 @@ default alert channels.
   but is never deleted early.
 - **Your monitors stay.** Noct never deletes a monitor that you created, or takes out a
   container that you chose. Saving any edit to a monitor makes it and all its containers
-  yours, so Noct no longer cleans it up. Pausing it does not.
+  yours, so Noct no longer cleans it up. Pausing it, or attaching channels to it from the
+  monitor list, does not.
 - **Each name is handled once.** If you delete an auto-created monitor, it is not
   recreated, and a container that already has a monitor does not get a second one. After
   Noct deletes a monitor itself, a container that returns under that name counts as new.
@@ -788,18 +812,34 @@ from MiB to bytes), so check the metric name and the threshold after an upgrade.
 **API keys.** Create a key in Settings and send it as `Authorization: Bearer noct_…`.
 - The server stores only the key's SHA-256 hash and shows the key once.
 - A revoked key stops working on its next request.
-- A key works for every operation that needs a login, except these, which need the browser
-  session: change the password (`PUT /auth/password`), list, create and delete API keys
-  (`/api-keys`), list containers (`GET /containers`) and read container logs
-  (`GET /containers/logs`).
+- Choose the access of a key when you create it; it cannot be changed later. In the API it is
+  `scope` in `POST /api-keys`: `write` (full access, the default) or `read`. Keys from before
+  scopes existed have full access.
+- A read-only key can call `/metrics` and the `GET` operations of the API. Any request that
+  would change something gets `403` with `"type": "urn:noct:read-only-key"`.
+- These are hidden from a read-only key:
+  - the token and the URL of a `push` monitor, because anyone who has one can report for it
+  - the header values and the body of an `http` monitor, shown as `***`
+  - everything in the URL of an `http` or `metric` monitor and of a webhook channel except the
+    scheme, host and port
+- Everything else is shown, for example keywords, expected DNS values, metric labels, check
+  messages, the SMTP username and the Telegram chat ID. Do not give a read-only key to someone
+  who must not see your monitor settings.
+- When a read-only key tries to change something, the log gets a `WARN` line with the ID of the
+  key, at most one a minute for each key.
+- A key with full access works for every operation that needs a login, except these, which need
+  the browser session: change the password (`PUT /auth/password`), list, create and delete API
+  keys (`/api-keys`), list containers (`GET /containers`) and read container logs
+  (`GET /containers/logs`). A read-only key cannot use them either.
 
 **Prometheus.** `/metrics` exposes the state of each monitor and of Noct itself; see
-[the list of series](#metrics). It accepts only API keys:
+[the list of series](#metrics). It accepts only API keys. Use a read-only one, so that a leaked
+Prometheus configuration cannot change your monitors:
 
 ```yaml
 scrape_configs:
   - job_name: noct
-    authorization: { credentials: noct_... }
+    authorization: { credentials: noct_... } # a read-only key
     static_configs: [{ targets: ["SERVER:8080"] }]
 ```
 
@@ -807,6 +847,24 @@ Under a sub-path, add `metrics_path: /noct/metrics`.
 
 **Live events.** `GET /api/v1/events` is a Server-Sent Events stream of heartbeats and
 monitor changes. The overview and the monitor list use this same stream.
+
+**Several monitors at once.** `POST /api/v1/monitors/bulk` takes up to 500 monitor `ids` and
+an `action`: `pause`, `resume`, `delete` or `attach`. `attach` also needs `notificationIds` and
+adds those channels to the ones each monitor has:
+
+```bash
+curl -X POST https://status.example.com/api/v1/monitors/bulk \
+  -H 'Authorization: Bearer noct_...' -H 'Content-Type: application/json' \
+  -d '{"action": "attach", "ids": [1, 2, 3], "notificationIds": [1]}'
+```
+
+```json
+{ "done": [1, 2], "failed": [{ "id": 3, "reason": "not_found" }] }
+```
+
+One monitor that fails does not stop the others, so check `failed` also when the answer is
+`200`. `reason` is `not_found` or `error`; for `error` the log has the cause. Invalid input,
+such as an unknown channel, is a `422` and changes nothing.
 
 **Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
 newest first. Filter with `since` and `status`, for example `?status=down` for outages.
@@ -927,7 +985,8 @@ Send these alerts by a route that does not go through Noct.
   streams opened with that credential, not only future requests.
 - **Secrets on disk.** Notification secrets (bot tokens, SMTP passwords, webhook keys)
   are stored in plaintext in `monitor.db`, so protect that file, which is created with
-  mode `0600`. The API never returns secrets after they are saved.
+  mode `0600`. The API never returns these after they are saved, and hides other secrets, such
+  as push tokens, from a read-only API key.
 - **Private targets are allowed.** Monitors may point at private and loopback addresses,
   since checking the LAN is the point of self-hosting. Anyone with the admin login can
   make the server probe its own network.

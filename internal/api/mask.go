@@ -1,0 +1,44 @@
+package api
+
+import "net/url"
+
+// What a read-only API key sees instead of a value that could let it act: anyone with a push
+// token can report for that monitor, and headers, bodies and URLs can carry credentials.
+// TestReadOnlyKeyOperations and TestReadOnlyKeyEvents fail when an answer still has one.
+
+const masked = "***"
+
+// maskURL keeps only the scheme, host and port: the path can be a secret too, as in a push URL
+// or a chat webhook. An address it cannot parse is dropped.
+func maskURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
+}
+
+func maskMonitor(m *Monitor) {
+	if h := m.Http; h != nil {
+		h.Url = maskURL(h.Url)
+		if h.Body != nil {
+			h.Body = new(masked)
+		}
+		for name := range val(h.Headers) {
+			(*h.Headers)[name] = masked
+		}
+	}
+	if m.Metric != nil {
+		m.Metric.Url = maskURL(m.Metric.Url)
+	}
+	if m.Push != nil {
+		m.Push = &PushConfig{}
+	}
+}
+
+func maskSummary(m MonitorSummary) MonitorSummary {
+	if m.Type == Http { // only this type has a URL as its target
+		m.Target = maskURL(m.Target)
+	}
+	return m
+}

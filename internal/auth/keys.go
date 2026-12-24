@@ -48,18 +48,18 @@ func NewKey() (token, prefix string, tokenHash []byte, err error) {
 }
 
 // AuthenticateKey looks the key up on every call (no cache), so deleting it takes effect
-// on the next request. It returns the key id.
-func (s *Sessions) AuthenticateKey(ctx context.Context, token string) (int64, error) {
+// on the next request. The caller must honor the key's scope.
+func (s *Sessions) AuthenticateKey(ctx context.Context, token string) (store.ApiKey, error) {
 	if !strings.HasPrefix(token, KeyPrefix) {
-		return 0, ErrNoKey
+		return store.ApiKey{}, ErrNoKey
 	}
 	now := s.now()
 	k, err := store.New(s.Store.R).GetApiKeyByHash(ctx, store.GetApiKeyByHashParams{TokenHash: hash(token), ExpiresAt: new(now.UnixMilli())})
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNoKey
+		return store.ApiKey{}, ErrNoKey
 	}
 	if err != nil {
-		return 0, err
+		return store.ApiKey{}, err
 	}
 	if k.LastUsedAt == nil || now.Sub(time.UnixMilli(*k.LastUsedAt)) >= touchEvery {
 		// Best effort: a failed bookkeeping write must not fail the caller's request.
@@ -67,7 +67,7 @@ func (s *Sessions) AuthenticateKey(ctx context.Context, token string) (int64, er
 		defer cancel()
 		_ = s.Store.TouchApiKey(touch, store.TouchApiKeyParams{LastUsedAt: new(now.UnixMilli()), ID: k.ID})
 	}
-	return k.ID, nil
+	return k, nil
 }
 
 // TokenID names a session token for matching open streams to it, without the token itself.

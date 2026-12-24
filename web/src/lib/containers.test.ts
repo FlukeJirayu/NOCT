@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { containerKind, filterContainers } from './containers.ts';
+import { containerKind, filterContainers, projectCards } from './containers.ts';
 
 void test('containerKind keeps red out: stopped is paused, struggling is pending', () => {
 	assert.equal(containerKind({ state: 'running' }), 'up');
@@ -28,4 +28,119 @@ void test('filterContainers combines search, state and project', () => {
 	assert.deepEqual(names({ q: '', kind: null, project: 'shop' }), ['shop-web-1', 'shop-db-1']);
 	assert.deepEqual(names({ q: '', kind: null, project: '' }), ['cron']);
 	assert.deepEqual(names({ q: 'web', kind: 'up', project: 'shop' }), ['shop-web-1']);
+});
+
+const box = (project: string, name: string, state = 'running', health = '') => ({
+	project,
+	name,
+	state,
+	health
+});
+const ram = (project: string, name: string, usedBytes: number) => ({ project, name, usedBytes });
+
+void test('projectCards puts problems first, then name, and no project last', () => {
+	const cards = (big: number) =>
+		projectCards(
+			[
+				box('', 'loose', 'restarting'),
+				box('beta', 'b'),
+				box('alpha', 'a'),
+				box('sick', 'sick', 'running', 'unhealthy')
+			],
+			[ram('beta', 'b', big), ram('alpha', 'a', 10)],
+			[]
+		).map((c) => c.project);
+	assert.deepEqual(cards(9), ['sick', 'alpha', 'beta', '']);
+	assert.deepEqual(cards(11), cards(9)); // RAM does not move cards
+});
+
+void test('projectCards works with one project, only loose containers, or no list from Docker', () => {
+	assert.deepEqual(
+		projectCards([box('shop', 'web')], [ram('shop', 'web', 5)], []).map((c) => [
+			c.project,
+			c.usedBytes
+		]),
+		[['shop', 5]]
+	);
+	assert.deepEqual(
+		projectCards([box('', 'web')], [], []).map((c) => c.project),
+		['']
+	);
+	assert.deepEqual(projectCards([], [ram('shop', 'web', 5)], []), []);
+});
+
+void test('projectCards counts all 40 containers and puts the troubled ones first', () => {
+	const many = Array.from({ length: 40 }, (_, i) =>
+		i === 38
+			? box('big', `c${i}`, 'running', 'unhealthy')
+			: box('big', `c${i}`, i === 39 ? 'restarting' : i === 0 ? 'exited' : 'running')
+	);
+	const [card] = projectCards(
+		many,
+		[],
+		[
+			{ project: 'big', name: 'c30', reason: 'nearLimit' },
+			{ project: 'big', name: 'c31', reason: 'growing' },
+			{ project: 'other', name: 'c1', reason: 'nearLimit' },
+			{ project: 'big', name: 'c0', reason: 'nearLimit' } // stopped since the reading
+		]
+	);
+	assert.deepEqual(card.counts, {
+		running: 35,
+		stopped: 1,
+		restarting: 1,
+		unhealthy: 1,
+		nearLimit: 1,
+		growing: 1
+	});
+	assert.deepEqual(
+		card.items.slice(0, 5).map((c) => c.name),
+		['c30', 'c31', 'c38', 'c39', 'c1']
+	);
+	assert.equal(card.items.at(-1)?.name, 'c0');
+});
+
+void test('projectCards treats a container near its RAM limit as a problem', () => {
+	const cards = projectCards(
+		[box('a', 'web'), box('b', 'web')],
+		[],
+		[{ project: 'b', name: 'web', reason: 'nearLimit' }]
+	);
+	assert.deepEqual(
+		cards.map((c) => [c.project, c.problem]),
+		[
+			['b', true],
+			['a', false]
+		]
+	);
+});
+
+void test('projectCards keeps equal container names in two projects apart', () => {
+	const cards = projectCards(
+		[box('one', 'web'), box('two', 'web')],
+		[ram('one', 'web', 7), ram('two', 'web', 3)],
+		[]
+	);
+	assert.deepEqual(
+		cards.map((c) => [c.project, c.items.length, c.usedBytes]),
+		[
+			['one', 1, 7],
+			['two', 1, 3]
+		]
+	);
+});
+
+void test('projectCards: all stopped is no problem and expects no RAM', () => {
+	const [card] = projectCards([box('job', 'a', 'exited'), box('job', 'b', 'created')], [], []);
+	assert.equal(card.problem, false);
+	assert.deepEqual(card.counts, { stopped: 1, idle: 1 });
+	assert.equal(card.expected, 0);
+});
+
+void test('projectCards tells how many containers have a RAM reading', () => {
+	const items = [box('shop', 'web'), box('shop', 'db', 'paused'), box('shop', 'job', 'exited')];
+	const [none] = projectCards(items, [], []);
+	assert.deepEqual([none.read, none.expected], [0, 2]);
+	const [some] = projectCards(items, [ram('shop', 'web', 6), ram('shop', 'job', 9)], []);
+	assert.deepEqual([some.read, some.expected, some.usedBytes], [1, 2, 6]);
 });

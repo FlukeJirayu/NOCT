@@ -31,17 +31,17 @@
 	const L = t.detail;
 	const HOUR = 3_600_000;
 	// Resolution: raw up to 6h, 10m up to 7d, 1h beyond.
-	const ranges: Record<Range, { ms: number; res: 'raw' | '10m' | '1h' }> = {
-		'1h': { ms: HOUR, res: 'raw' },
-		'24h': { ms: 24 * HOUR, res: '10m' },
-		'7d': { ms: 7 * 24 * HOUR, res: '10m' },
-		'30d': { ms: 30 * 24 * HOUR, res: '1h' },
-		'1y': { ms: 365 * 24 * HOUR, res: '1h' }
+	const ranges: Record<Range, { ms: number; res: 'raw' | '10m' | '1h'; bucket: number }> = {
+		'1h': { ms: HOUR, res: 'raw', bucket: 0 },
+		'24h': { ms: 24 * HOUR, res: '10m', bucket: HOUR / 6 },
+		'7d': { ms: 7 * 24 * HOUR, res: '10m', bucket: HOUR / 6 },
+		'30d': { ms: 30 * 24 * HOUR, res: '1h', bucket: HOUR },
+		'1y': { ms: 365 * 24 * HOUR, res: '1h', bucket: HOUR }
 	};
 
 	let range = $state<Range>('24h');
 	let points = $state<Point[]>([]);
-	let span = $state({ from: 0, to: 0 });
+	let span = $state({ from: 0, to: 0, step: 0, bucket: 0 });
 	let failed = $state(false);
 	let changes = $state<Change[]>([]);
 	let nextBefore = $state<string | null>(null);
@@ -65,7 +65,11 @@
 		if (r !== range) return; // a newer choice won
 		failed = !d;
 		points = d?.items ?? [];
-		span = { from, to };
+		// A monitor checked less often than the resolution has a point per check.
+		const { intervalSeconds, retryIntervalSeconds } = data.monitor;
+		const { bucket } = ranges[r];
+		const step = Math.max(bucket, intervalSeconds * 1000, (retryIntervalSeconds ?? 0) * 1000);
+		span = { from, to, step, bucket };
 	}
 
 	$effect(() => {
@@ -351,7 +355,7 @@
 				<RangePicker ranges={Object.keys(ranges) as Range[]} bind:value={range} />
 			</div>
 			{#if failed}<p role="alert" class="text-sm text-destructive">{L.loadFailed}</p>{/if}
-			<ResponseChart {points} from={span.from} to={span.to} />
+			<ResponseChart {points} {...span} />
 		</section>
 	{/if}
 

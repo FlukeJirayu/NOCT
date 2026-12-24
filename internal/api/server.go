@@ -86,7 +86,7 @@ func NewHandler(s *Server) (http.Handler, error) {
 	// authenticates it from the spec.
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+basePath+"/events", func(w http.ResponseWriter, r *http.Request) {
-		s.Hub.Serve(w, r, ownerFrom(r.Context()))
+		s.Hub.Serve(w, r, ownerFrom(r.Context()), readOnlyFrom(r.Context()))
 	})
 	mux.HandleFunc("GET "+basePath+"/containers/logs", s.serveContainerLogs)
 	mux.Handle("/", h)
@@ -102,6 +102,7 @@ const (
 	keySessionToken
 	keyBaseURL
 	keyCredential
+	keyReadOnly
 )
 
 func requestIDFrom(ctx context.Context) string { v, _ := ctx.Value(keyRequestID).(string); return v }
@@ -136,6 +137,9 @@ func userIDFrom(ctx context.Context) int64 { v, _ := ctx.Value(keyUserID).(int64
 
 // ownerFrom names the credential of the request: "session:<token id>" or "key:<id>".
 func ownerFrom(ctx context.Context) string { v, _ := ctx.Value(keyCredential).(string); return v }
+
+// readOnlyFrom reports whether the credential is a read-only API key, which must not see secrets.
+func readOnlyFrom(ctx context.Context) bool { v, _ := ctx.Value(keyReadOnly).(bool); return v }
 
 func sessionOwner(token string) string { return "session:" + auth.TokenID(token) }
 func apiKeyOwner(id int64) string      { return "key:" + strconv.FormatInt(id, 10) }

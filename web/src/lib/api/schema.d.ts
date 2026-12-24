@@ -116,11 +116,37 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List monitors with current status (dashboard payload) */
+        /**
+         * List monitors with current status (dashboard payload)
+         * @description For an API key with scope `read`, a URL in `target` is only its scheme, host and port.
+         */
         get: operations["listMonitors"];
         put?: never;
         /** @description Omitting `notificationIds` attaches every notification with `isDefault = true`. */
         post: operations["createMonitor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/monitors/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause, resume, delete or attach notifications to many monitors
+         * @description Does the same to each monitor as the request for one monitor. One monitor that
+         *     fails does not stop the others: the answer is 200 and names those that failed.
+         *     `attach` keeps the notifications a monitor already has and writes all links in one
+         *     transaction. A 422 means that nothing was changed.
+         */
+        post: operations["bulkMonitors"];
         delete?: never;
         options?: never;
         head?: never;
@@ -136,6 +162,11 @@ export interface paths {
             };
             cookie?: never;
         };
+        /**
+         * @description For an API key with scope `read`, `push.token` and `push.url` are absent, header
+         *     values and the body of an `http` monitor are `***`, and `http.url` and `metric.url`
+         *     are only the scheme, host and port. Every other field is shown.
+         */
         get: operations["getMonitor"];
         /**
          * Replace monitor config (full object, simpler than PATCH for codegen)
@@ -296,6 +327,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description For an API key with scope `read`, `webhook.url` is only its scheme, host and port. */
         get: operations["listNotifications"];
         put?: never;
         post: operations["createNotification"];
@@ -390,7 +422,8 @@ export interface paths {
          *     `heartbeat`, `monitor.updated`, `monitor.deleted`, and `data:` = JSON matching
          *     the schema below (the variant is chosen by `event:`; `data` has no type field).
          *     Server sends `: ping` every 25s and does not replay missed events, so the
-         *     client should refetch `/monitors` after reconnect.
+         *     client should refetch `/monitors` after reconnect. For an API key with scope `read`,
+         *     `target` is shortened as in `GET /monitors`.
          */
         get: operations["streamEvents"];
         put?: never;
@@ -457,6 +490,13 @@ export interface paths {
          *     as they come. Each message is `event: line` with `data:` = a ContainerLogLine.
          *     Lines of different containers are not in time order in the first part: sort by
          *     `time`. ANSI colour codes are removed and lines over 16 KiB are cut.
+         *
+         *     With `since`, only lines from that long ago until now are sent before the new
+         *     ones, and still at most `tail` per container. If the range holds more, the newest
+         *     `tail` lines are kept and the older ones left out, so the log has no gap before the
+         *     new lines. The server then sends `event: cut` with `data: {"container": "web"}`. It
+         *     also sends it when the range holds exactly `tail` lines, as Docker does not tell
+         *     the two apart. It relies on the Docker host's clock matching Noct's.
          *
          *     When one container's log ends (it stopped, or was missing from the start) the
          *     server sends `event: ended` with `data: {"container": "web"}`. After the last one
@@ -611,6 +651,28 @@ export interface components {
             metric?: components["schemas"]["MetricConfig"];
             disk?: components["schemas"]["DiskConfig"];
         };
+        BulkInput: {
+            /** @description Monitor ids */
+            ids: number[];
+            /** @enum {string} */
+            action: "pause" | "resume" | "delete" | "attach";
+            /** @description The notifications to attach. Required for `attach`, refused for any other action */
+            notificationIds?: number[];
+        };
+        BulkResult: {
+            /** @description Includes monitors that were already in the requested state */
+            done: number[];
+            failed: components["schemas"]["BulkFailure"][];
+        };
+        BulkFailure: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description `error`: the server could not do it; the log says why
+             * @enum {string}
+             */
+            reason: "not_found" | "error";
+        };
         HttpConfig: {
             /**
              * Format: uri
@@ -628,7 +690,7 @@ export interface components {
              */
             body: string | null;
             /**
-             * @description Returned in responses as-is; do not put important tokens here
+             * @description Returned as-is, except to an API key with scope `read`, which gets `***` for each value; do not put important tokens here
              * @default {}
              */
             headers: {
@@ -1103,10 +1165,17 @@ export interface components {
                 url: string;
             };
         };
+        /**
+         * @description `read`: only reading, with push tokens, header values, request bodies and all of a URL
+         *     but its scheme, host and port hidden. `write`: everything an API key can do.
+         * @enum {string}
+         */
+        ApiKeyScope: "read" | "write";
         ApiKey: {
             /** Format: int64 */
             id: number;
             name: string;
+            scope: components["schemas"]["ApiKeyScope"];
             /**
              * @description First 12 chars of the token, to recognise it in the list
              * @example noct_3fa9c1d
@@ -1444,6 +1513,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Monitor"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    bulkMonitors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkInput"];
+            };
+        };
+        responses: {
+            /** @description What was done, and what was not */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkResult"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -1884,6 +1979,8 @@ export interface operations {
                     name: string;
                     /** Format: date-time */
                     expiresAt?: string | null;
+                    /** @description Leaving it out means `write`, so scripts from before scopes existed keep working. It cannot be changed later. */
+                    scope?: components["schemas"]["ApiKeyScope"];
                 };
             };
         };
@@ -2020,6 +2117,8 @@ export interface operations {
                 /** @description Container name; repeat it for more containers */
                 name: string[];
                 tail?: number;
+                /** @description How far back to start. Without it, only `tail` limits the first part. */
+                since?: "15m" | "1h" | "6h" | "24h";
             };
             header?: never;
             path?: never;

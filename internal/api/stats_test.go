@@ -169,3 +169,50 @@ func TestCertFromCheck(t *testing.T) {
 		return s.CertExpiresAt != nil && s.CertExpiresAt.Equal(want.Truncate(time.Millisecond))
 	})
 }
+
+// 100 % means no failures and 0 % means never up, however many checks there are.
+func TestPctKeepsFailuresVisible(t *testing.T) {
+	for _, c := range []struct {
+		up, down int64
+		want     float32
+	}{
+		{100_000, 0, 100}, {99_999, 1, 99.99}, {1439, 1, 99.93},
+		{0, 100_000, 0}, {1, 99_999, 0.01}, {1, 1, 50},
+	} {
+		if got := *pct(c.up, c.down); got != c.want {
+			t.Errorf("pct(%d, %d) = %v, want %v", c.up, c.down, got, c.want)
+		}
+	}
+	if pct(0, 0) != nil {
+		t.Error("pct without checks must be nil")
+	}
+}
+
+// The list and the monitor's own page show the same uptime.
+func TestUptimeListMatchesPage(t *testing.T) {
+	c := loggedIn(t)
+	for _, r := range []struct {
+		up, down int
+		want     float32
+	}{{1439, 1, 99.93}, {99_999, 1, 99.99}, {1, 99_999, 0.01}, {10, 0, 100}, {0, 10, 0}} {
+		var m Monitor
+		c.do("POST", "/monitors", map[string]any{"name": "p", "type": "push", "intervalSeconds": 86400, "push": map[string]any{}}, &m)
+		if _, err := c.store().W.ExecContext(context.Background(), "INSERT INTO heartbeats_10m VALUES (?, ?, ?, ?, 0, NULL, NULL, NULL)",
+			m.Id, floorMs(time.Now().Add(-2*time.Hour), 10*time.Minute), r.up, r.down); err != nil {
+			t.Fatal(err)
+		}
+		var page MonitorStats
+		c.do("GET", "/monitors/"+itoa(m.Id)+"/stats", nil, &page)
+		var list struct{ Items []MonitorSummary }
+		c.do("GET", "/monitors", nil, &list)
+		var inList *float32
+		for _, s := range list.Items {
+			if s.Id == m.Id {
+				inList = s.Uptime24h
+			}
+		}
+		if inList == nil || page.Uptime24h == nil || *inList != r.want || *page.Uptime24h != r.want {
+			t.Errorf("%d up, %d down: list %v, page %v, want %v", r.up, r.down, inList, page.Uptime24h, r.want)
+		}
+	}
+}

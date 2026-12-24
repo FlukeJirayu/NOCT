@@ -1,3 +1,11 @@
+<script lang="ts" module>
+	import type { PageProps } from './$types';
+
+	// Docker's last answer, kept while the user is on another page: the overview is then as
+	// tall as before when they come back, so the browser can return to the same place.
+	let lastDocker: Awaited<PageProps['data']['containers']> | undefined;
+</script>
+
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
 	import { untrack } from 'svelte';
@@ -5,6 +13,7 @@
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Circle from '@lucide/svelte/icons/circle';
 	import Activity from '@lucide/svelte/icons/activity';
+	import CalendarCheck from '@lucide/svelte/icons/calendar-check';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CirclePause from '@lucide/svelte/icons/circle-pause';
 	import CircleX from '@lucide/svelte/icons/circle-x';
@@ -17,22 +26,55 @@
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import MetricCard from '#lib/components/metric-card.svelte';
+	import ProjectCards from '#lib/components/project-cards.svelte';
+	import RamBar from '#lib/components/ram-bar.svelte';
 	import Sparkline from '#lib/components/sparkline.svelte';
 	import StatTile from '#lib/components/stat-tile.svelte';
 	import StatusGrid from '#lib/components/status-grid.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { containerKind } from '#lib/containers.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
+	import { keepSlots, ramSegments, TOP } from '#lib/ram-bar.js';
+	import { shortTime } from '#lib/short-time.js';
 	import type { Cell } from '#lib/status-grid.js';
-	import { outageTrend, ramTrend } from '#lib/trend.js';
+	import { statusLook } from '#lib/status-look.js';
+	import {
+		outageTrend,
+		ramTrend,
+		responseScale,
+		sparkRange,
+		uptimeScale,
+		verdict
+	} from '#lib/trend.js';
 	import { locale, t } from '#lib/strings.js';
-	import type { PageProps } from './$types';
 
 	type Change = components['schemas']['RecentChange'];
+	type Overview = components['schemas']['Overview'];
 
 	let { data }: PageProps = $props();
+	let answer = $state.raw(lastDocker);
+	let dockerStale = $state(false); // the last refresh failed, so an older list is shown
+	$effect(() => {
+		let current = true;
+		void data.containers.then((d) => {
+			if (!current) return;
+			dockerStale = !d.items && !d.off && !!answer?.items;
+			if (!dockerStale) answer = lastDocker = d;
+		});
+		return () => (current = false);
+	});
+	// Undefined until the first answer, unless the RAM reading already says there is no Docker.
+	const docker = $derived(
+		answer ?? (data.memory?.docker === 'off' ? { items: null, off: true } : undefined)
+	);
+	async function retryDocker() {
+		await invalidate('app:memory');
+		await data.containers;
+	}
+	const dockerContainers = $derived(docker?.items ?? null);
 	const L = t.overview;
 	const MINUTE = 60_000;
 	const HOUR = 60 * MINUTE;
@@ -76,17 +118,59 @@
 		end = now;
 	}
 
-	// Again whenever a monitor changes status, and each minute so old outages drop out.
+	// One clock for every time in the list of events.
+	let now = $state(Date.now());
+	$effect(() => {
+		const timer = setInterval(() => (now = Date.now()), 10_000);
+		return () => clearInterval(timer);
+	});
+	const fullTime = new Intl.DateTimeFormat(locale, { dateStyle: 'full', timeStyle: 'medium' });
+	// Events have no id. The number at the end keeps the key unique should two be identical.
+	const eventId = (c: Change) => `${c.monitorId} ${c.time} ${c.previousStatus} ${c.status}`;
+	const events = $derived(
+		(recent ?? []).map((c, i, all) => ({
+			...c,
+			key: `${eventId(c)} ${all.slice(0, i).filter((o) => eventId(o) === eventId(c)).length}`,
+			ago: shortTime(c.time, now)
+		}))
+	);
+
+	let overview = $state<Overview | null>(null); // kept when a later request fails
+	let overviewFailed = $state(false);
+	let overviewRequest = 0;
+
+	async function loadOverview() {
+		const mine = ++overviewRequest;
+		const { data: latest } = await api.GET('/overview').catch(() => ({ data: undefined }));
+		if (mine !== overviewRequest) return;
+		overviewFailed = !latest;
+		if (latest) overview = latest;
+	}
+
+	function refresh() {
+		void loadChanges();
+		void loadOverview();
+	}
+
+	// Again a second after monitors change status, so that many at once make one request, and
+	// each minute so old outages drop out.
 	const statuses = $derived(monitors.items.map((m) => `${m.id}:${m.status}`).join());
+	let first = true;
 	$effect(() => {
 		void statuses;
-		void loadChanges();
+		if (first) {
+			first = false;
+			refresh();
+			return;
+		}
+		const timer = setTimeout(refresh, 1000);
+		return () => clearTimeout(timer);
 	});
 	$effect(() => {
 		const timer = setInterval(() => {
 			if (document.hidden) return;
 			void invalidate('app:memory');
-			void loadChanges();
+			refresh();
 		}, MINUTE);
 		return () => clearInterval(timer);
 	});
@@ -126,6 +210,45 @@
 	const problems = $derived(troubled.length + heavy.length + (noChannel ? 1 : 0));
 	const warnCount = $derived(problems - downCount);
 
+	const M = L.metrics;
+	const overviewLoading = $derived(!overview && !overviewFailed);
+	const overviewStale = $derived(overview !== null && overviewFailed);
+	const overviewMessage = $derived(!overview && overviewFailed ? t.detail.loadFailed : undefined);
+	const response = $derived(overview?.points.map((p) => p.avgResponseMs) ?? []);
+	const responseRange = $derived(sparkRange(response));
+	const uptime = $derived(overview?.points.map((p) => p.uptime) ?? []);
+	const uptimeRange = $derived(sparkRange(uptime));
+	const responseDelta = $derived.by(() => {
+		const n = overview?.change.avgResponseMs ?? null;
+		if (n === null) return null;
+		const v = verdict(n, 'lower');
+		const ms = t.monitor.ms(Math.abs(n));
+		return {
+			n,
+			text: v === 'same' ? L.delta.none : v === 'better' ? L.delta.faster(ms) : L.delta.slower(ms),
+			label: L.delta.sameMonitors
+		};
+	});
+	const uptimeDelta = $derived.by(() => {
+		const n = overview?.change.uptime ?? null;
+		if (n === null) return null;
+		const v = verdict(n, 'higher');
+		return {
+			n,
+			text: v === 'same' ? L.delta.none : L.delta.points(n),
+			label: v === 'same' ? L.delta.sameMonitors : `${L.delta[v]}, ${L.delta.sameMonitors}`
+		};
+	});
+	// Why there is a dash in place of a number.
+	const noUptime = $derived(noMonitors ? t.home.empty : M.noResults);
+	const noResponse = $derived(
+		noMonitors
+			? t.home.empty
+			: monitors.loaded && !monitors.items.some((m) => m.type === 'http')
+				? M.noHttp
+				: M.noResponse
+	);
+
 	const T = L.tiles;
 
 	// Problems first, then by name, so the squares that matter are where the eye starts.
@@ -146,7 +269,7 @@
 	);
 	// A stopped container is grey, not red: a job that finished is not an outage. Red comes
 	// from a monitor that watches the container.
-	function containerCell(c: NonNullable<typeof data.containers>[number]) {
+	function containerCell(c: NonNullable<typeof dockerContainers>[number]) {
 		const kind = containerKind(c);
 		// Running but near its memory limit or growing: the same warning the list above gives.
 		const warn = kind === 'up' && heavy.some((h) => h.name === c.name);
@@ -156,9 +279,9 @@
 		};
 	}
 	const containerCells = $derived(
-		data.containers &&
+		dockerContainers &&
 			sorted(
-				data.containers.map((c) => ({
+				dockerContainers.map((c) => ({
 					key: c.name,
 					href: resolve('/containers/[name]', { name: c.name }),
 					...containerCell(c)
@@ -226,6 +349,36 @@
 
 	const pct = (n: number, of: number) => (of > 0 ? (n / of) * 100 : 0);
 	const hostPct = $derived(host ? Math.round(pct(host.usedBytes, host.totalBytes)) : 0);
+	// Not reactive: only the next reading needs to know which colours were in use.
+	let ramSlots: string[] = [];
+	const ramBar = $derived.by(() => {
+		ramSlots = keepSlots(ramSlots, containers);
+		return ramSegments(containers, host, ramSlots);
+	});
+	const ramNote = $derived(
+		!host ? L.ram.onlyContainers : ramBar.approximate ? L.ram.approximate : undefined
+	);
+	const ramParts = $derived(
+		ramBar.parts.map((s) => {
+			const label =
+				s.kind === 'container'
+					? s.name
+					: s.kind === 'others'
+						? L.ram.others(containers.length - TOP)
+						: s.kind === 'outside'
+							? t.memory.other
+							: L.ram.free;
+			const size = formatBytes(s.bytes);
+			const percent = host && L.ram.percent(pct(s.bytes, host.totalBytes));
+			return {
+				...s,
+				label,
+				size,
+				percent,
+				title: [label, size, percent].filter(Boolean).join(' · ')
+			};
+		})
+	);
 	const monitorUrl = (id: number) => resolve('/monitors/[id]', { id: String(id) });
 </script>
 
@@ -424,9 +577,8 @@
 	{/if}
 
 	{#if !noMonitors}
-		<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+		<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
 			<StatTile
-				class="max-sm:col-span-2"
 				label={T.health}
 				value={health === null ? '–' : `${health}%`}
 				sub={!monitors.loaded ? undefined : active ? T.healthOf(up, active) : T.allPaused}
@@ -469,6 +621,19 @@
 				tone="down"
 				strong={downCount > 0}
 			/>
+			<StatTile
+				label={M.uptime30d}
+				value={overview?.uptime30d == null ? '–' : `${overview.uptime30d}%`}
+				sub={overview
+					? overview.uptime30d === null
+						? t.monitor.noData
+						: M.tileScope
+					: overviewFailed
+						? M.tileFailed
+						: undefined}
+				href={resolve('/monitors')}
+				icon={CalendarCheck}
+			/>
 		</div>
 	{/if}
 
@@ -478,7 +643,7 @@
 				<h2 id="health" class="font-semibold">
 					{L.health.title}
 					<span class="text-[0.8125rem] font-normal text-muted-foreground">
-						{L.health.count(monitors.items.length, data.containers?.length ?? null)}
+						{L.health.count(monitors.items.length, dockerContainers?.length ?? null)}
 					</span>
 				</h2>
 				<div>
@@ -489,17 +654,21 @@
 					</h3>
 					<StatusGrid cells={monitorCells} />
 				</div>
-				{#if containerCells?.length}
+				{#if containerCells?.length || (!docker && containers.length)}
 					<div>
 						<h3
 							class="mb-1.5 text-xs leading-5 text-subtle-foreground in-[:lang(en)]:font-mono in-[:lang(en)]:tracking-wider in-[:lang(en)]:uppercase"
 						>
 							{L.health.containers}
 						</h3>
-						<StatusGrid cells={containerCells} />
+						{#if containerCells}
+							<StatusGrid cells={containerCells} />
+						{:else}
+							<div class="flex flex-wrap gap-1.5">
+								{#each containers as c (c.name)}<Skeleton class="size-11 sm:size-7" />{/each}
+							</div>
+						{/if}
 					</div>
-				{:else if !data.containers}
-					<p class="text-[0.8125rem] text-muted-foreground">{L.health.noDocker}</p>
 				{/if}
 				<ul class="flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] text-muted-foreground">
 					{#each legend as l (l.word)}
@@ -520,15 +689,92 @@
 						<dd class="font-semibold tabular-nums">{c.n}</dd>
 					</div>
 				{/each}
-				{#if data.containers}
+				{#if dockerContainers || !docker}
 					<div class="flex justify-between gap-2">
 						<dt class="text-muted-foreground">{L.health.containers}</dt>
-						<dd class="font-semibold tabular-nums">{data.containers.length}</dd>
+						<dd class="font-semibold tabular-nums">{dockerContainers?.length ?? '–'}</dd>
 					</div>
 				{/if}
 			</dl>
 		</section>
 	{/if}
+
+	<ProjectCards
+		list={docker}
+		stale={dockerStale}
+		memory={containers}
+		{heavy}
+		totalBytes={host?.totalBytes}
+		onretry={retryDocker}
+	/>
+
+	{#snippet line(
+		values: (number | null)[],
+		what: string,
+		scale: { min: number; max: number },
+		min: string,
+		max: string
+	)}
+		<Sparkline {values} {scale} label={M.hourly(what, min, max)} />
+		<p class="mt-1 text-xs text-muted-foreground tabular-nums" aria-hidden="true">
+			{M.range(min, max)}
+		</p>
+	{/snippet}
+	<div>
+		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+			<MetricCard
+				title={M.response}
+				value={overview?.current.avgResponseMs ?? '–'}
+				unit={overview?.current.avgResponseMs == null ? undefined : 'ms'}
+				sub={overview?.current.avgResponseMs == null ? noResponse : M.httpOnly}
+				delta={responseDelta}
+				loading={overviewLoading}
+				message={overviewMessage}
+			>
+				{#if responseRange}{@render line(
+						response,
+						M.response,
+						responseScale(responseRange),
+						t.monitor.ms(responseRange.min),
+						t.monitor.ms(responseRange.max)
+					)}{/if}
+			</MetricCard>
+
+			<MetricCard
+				title={M.uptime}
+				value={overview?.current.uptime ?? '–'}
+				unit={overview?.current.uptime == null ? undefined : '%'}
+				sub={overview?.current.uptime == null ? noUptime : M.allTypes}
+				delta={uptimeDelta}
+				loading={overviewLoading}
+				message={overviewMessage}
+			>
+				{#if uptimeRange}{@render line(
+						uptime,
+						M.uptimeLine,
+						uptimeScale(uptimeRange),
+						`${uptimeRange.min}%`,
+						`${uptimeRange.max}%`
+					)}{/if}
+			</MetricCard>
+
+			<MetricCard
+				class="sm:max-lg:col-span-2"
+				title={M.slowest}
+				value={overview?.slowest?.avgResponseMs ?? '–'}
+				unit={overview?.slowest ? 'ms' : undefined}
+				name={overview?.slowest?.name}
+				sub={overview?.slowest ? M.httpOnly : noResponse}
+				href={overview?.slowest ? monitorUrl(overview.slowest.id) : undefined}
+				loading={overviewLoading}
+				message={overviewMessage}
+			/>
+		</div>
+		<!-- Always in the page, so that a screen reader announces the text when it appears. -->
+		<p role="status" class="text-sm text-muted-foreground {overviewStale ? 'mt-2' : ''}">
+			{overviewStale ? M.stale : ''}
+		</p>
+	</div>
 
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 		<MetricCard
@@ -587,33 +833,42 @@
 		</MetricCard>
 	</div>
 
-	<div class="grid grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]">
+	<div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 		<section class="panel p-4 sm:p-4.5">
 			<h2 class="mb-2 font-semibold">{L.events}</h2>
-			{#if recent?.length}
+			{#if events.length}
 				<ul class="text-sm">
-					{#each recent as c, i (i)}
+					{#each events as c (c.key)}
+						{const look = $derived(statusLook[c.status])}
 						<li class="border-t first:border-t-0">
 							<a
 								href={monitorUrl(c.monitorId)}
-								class="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2.5 hover:bg-muted"
+								class="flex items-start gap-2.5 py-2.5 hover:bg-muted"
 							>
-								<time
-									datetime={c.time}
-									title={dayClock.format(new Date(c.time))}
-									class="w-11 shrink-0 text-[0.8125rem] text-muted-foreground tabular-nums"
-								>
-									{clock.format(new Date(c.time))}
-								</time>
-								<span class="w-[5.5rem] shrink-0 self-center">
-									<StatusBadge status={c.status} />
-								</span>
-								<span class="min-w-0 flex-[1_1_12rem] break-words">
-									<span class="font-medium">{c.monitorName}</span>
-									{#if c.message}<span class="text-muted-foreground">
-											{causeText(c.message)}
-										</span>{/if}
-								</span>
+								<look.icon class="mt-0.5 size-4 shrink-0 {look.cls}" aria-hidden="true" />
+								<div class="min-w-0 flex-1">
+									<span class="block truncate font-medium" title={c.monitorName}>
+										{c.monitorName}
+									</span>
+									<!-- Two lines on a phone, where a title cannot be opened. -->
+									<div class="max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate">
+										<span class="mr-1 font-medium {look.cls}">{t.status[c.status]}</span>
+										{#if c.message}
+											<span class="text-muted-foreground" title={causeText(c.message)}>
+												{causeText(c.message)}
+											</span>
+										{/if}
+									</div>
+								</div>
+								{#if c.ago}
+									<time
+										datetime={c.time}
+										title={fullTime.format(new Date(c.time))}
+										class="shrink-0 text-[0.8125rem] leading-5 whitespace-nowrap text-muted-foreground tabular-nums"
+									>
+										{t.ago[c.ago.unit](c.ago.n)}
+									</time>
+								{/if}
 							</a>
 						</li>
 					{/each}
@@ -632,29 +887,38 @@
 
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-2 flex items-center justify-between gap-3">
-				<h2 class="font-semibold">{L.top}</h2>
+				<h2 class="font-semibold">{L.ram.title}</h2>
 				<a href={resolve('/memory')} class="text-[0.8125rem] text-link hover:underline">
 					{L.seeAll}
 				</a>
 			</div>
-			{#if containers.length}
+			{#if containers.length && ramParts.length}
+				<RamBar parts={ramParts} />
+				{#if ramNote}<p class="mb-2 text-xs text-muted-foreground">{ramNote}</p>{/if}
 				<ul class="text-sm">
-					{#each containers.slice(0, 6) as c (c.name)}
-						<li class="border-t first:border-t-0">
+					{#each ramParts as p (p.color)}
+						<li>
 							<a
-								href={resolve('/containers/[name]', { name: c.name })}
-								class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-2.5 hover:bg-muted"
+								href={p.kind === 'container'
+									? resolve('/containers/[name]', { name: p.name })
+									: resolve('/memory')}
+								class="flex items-center gap-2 py-1.5 hover:bg-muted"
 							>
-								<span class="truncate font-mono text-[0.8125rem]">{c.name}</span>
-								<span class="tabular-nums">{formatBytes(c.usedBytes)}</span>
-								<span class="col-span-2 h-1.5 rounded-xs bg-accent" aria-hidden="true">
-									<span
-										class="block h-full rounded-xs {nearLimit(c)
-											? 'bg-status-pending'
-											: 'bg-primary'}"
-										style="width: {pct(c.usedBytes, c.limitBytes ?? containers[0].usedBytes)}%"
-									></span>
+								<span class="size-2 shrink-0 rounded-full {p.color}" aria-hidden="true"></span>
+								<span
+									class="min-w-0 flex-1 truncate {p.kind === 'container'
+										? 'font-mono text-[0.8125rem]'
+										: 'text-muted-foreground'}"
+									title={p.label}
+								>
+									{p.label}
 								</span>
+								<span class="tabular-nums">{p.size}</span>
+								{#if p.percent}
+									<span class="w-10 text-right text-muted-foreground tabular-nums">
+										{p.percent}
+									</span>
+								{/if}
 							</a>
 						</li>
 					{/each}
@@ -665,7 +929,9 @@
 						? t.memory.loadFailed
 						: memory.docker === 'off'
 							? t.memory.dockerOff
-							: t.memory.nothing}
+							: memory.docker === 'error'
+								? t.memory.dockerError
+								: t.memory.nothing}
 				</p>
 				{#if !memory}
 					<Button variant="outline" size="sm" class="mt-3" onclick={() => invalidate('app:memory')}>
