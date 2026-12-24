@@ -16,7 +16,7 @@ export function searchFields(m: Pick<Summary, 'target' | 'type' | 'tags'>): stri
 
 // The monitors page's filters. notAlerting keeps the monitors whose alerts reach nobody.
 export function filterMonitors<
-	T extends Pick<Summary, 'name' | 'target' | 'type' | 'status' | 'tags' | 'alerts'>
+	T extends Pick<Summary, 'name' | 'target' | 'type' | 'status' | 'tags' | 'alerts' | 'pinned'>
 >(
 	items: T[],
 	f: {
@@ -25,6 +25,7 @@ export function filterMonitors<
 		type: Summary['type'] | null;
 		tag: string | null;
 		notAlerting: boolean;
+		pinned: boolean;
 	}
 ): T[] {
 	const words = searchWords(f.q);
@@ -34,6 +35,7 @@ export function filterMonitors<
 			(!f.type || m.type === f.type) &&
 			(!f.tag || m.tags.includes(f.tag)) &&
 			(!f.notAlerting || alertsNobody(m)) &&
+			(!f.pinned || m.pinned) &&
 			matchRank(words, m.name, searchFields(m)) !== null
 	);
 }
@@ -55,7 +57,7 @@ const types = Object.keys({
 const sortKeys = ['name', 'status', 'response', 'uptime'] as const;
 export type SortKey = (typeof sortKeys)[number];
 type Order = { key: SortKey; dir: 'asc' | 'desc' };
-// null: the default order, problems first, which is status ascending
+// null: the default order, which is status ascending: down, pending, pinned, then the rest
 export type Sort = Order | null;
 const byStatus: Order = { key: 'status', dir: 'asc' };
 
@@ -68,12 +70,14 @@ export function nextSort(sort: Sort, key: SortKey): Sort {
 
 // Paused monitors are last, and before them those with no value in the sorted column, in both
 // directions. Equal ones are by name, A to Z in both directions.
+// Only the default order looks at pins, and after the problems: a pin never hides an outage.
 // Response and uptime are untracked: a new number alone does not reorder the list, or it would
 // move on almost every check.
 export function sortMonitors<
-	T extends Pick<Summary, 'name' | 'status' | 'lastResponseMs' | 'uptime24h'>
+	T extends Pick<Summary, 'name' | 'status' | 'lastResponseMs' | 'uptime24h' | 'pinned'>
 >(items: T[], sort: Sort, locale: string): T[] {
 	const { key, dir } = sort ?? byStatus;
+	const usePins = key === byStatus.key && dir === byStatus.dir;
 	const sign = dir === 'asc' ? 1 : -1;
 	const names = new Intl.Collator(locale, { numeric: true }); // faster than localeCompare
 	return items
@@ -84,15 +88,32 @@ export function sortMonitors<
 				response: untrack(() => m.lastResponseMs),
 				uptime: untrack(() => m.uptime24h)
 			}[key];
-			return { m, name: m.name, value, last: m.status === 'paused' ? 2 : value === null ? 1 : 0 };
+			const last = m.status === 'paused' ? 2 : value === null ? 1 : 0;
+			const trouble = m.status === 'down' || m.status === 'pending';
+			const group = !usePins || trouble ? 0 : m.pinned ? 1 : 2;
+			return { m, name: m.name, value, last, group };
 		})
 		.sort(
 			(a, b) =>
+				a.group - b.group ||
 				a.last - b.last ||
 				sign * ((a.value ?? 0) - (b.value ?? 0)) ||
 				(key === 'name' ? sign : 1) * names.compare(a.name, b.name)
 		)
 		.map((x) => x.m);
+}
+
+const PINNED_MAX = 8;
+
+// The pinned monitors in the menu and on the overview. A problem is never among those left out,
+// but the ones shown are by name, so that a link stays in its place when a status changes.
+export function pinnedShown<T extends Parameters<typeof sortMonitors>[0][number]>(
+	items: T[],
+	locale: string
+): { shown: T[]; total: number } {
+	const all = items.filter((m) => m.pinned);
+	const kept = sortMonitors(all, null, locale).slice(0, PINNED_MAX);
+	return { shown: sortMonitors(kept, { key: 'name', dir: 'asc' }, locale), total: all.length };
 }
 
 // The items in the order of ids, without those that are gone.
@@ -108,7 +129,8 @@ export const noFilters: Filters = {
 	status: null,
 	type: null,
 	tag: null,
-	notAlerting: false
+	notAlerting: false,
+	pinned: false
 };
 
 // The filters and the order are in the page's URL. An unknown value counts as not set.
@@ -121,13 +143,14 @@ export function viewFromUrl(params: Pick<URLSearchParams, 'get'>): View {
 		type: types.find((x) => x === params.get('type')) ?? null,
 		tag: params.get('tag') || null,
 		notAlerting: params.get('alerts') === 'nobody',
+		pinned: params.get('pinned') === '1',
 		sort: key && (key !== byStatus.key || dir !== byStatus.dir) ? { key, dir } : null
 	};
 }
 
 // The query string for a view, with '?' unless empty. Other parameters stay.
 export function viewToUrl(search: string, view: View): '' | `?${string}` {
-	const { q, status, type, tag, notAlerting, sort } = view;
+	const { q, status, type, tag, notAlerting, pinned, sort } = view;
 	const params = new URLSearchParams(search);
 	for (const [k, v] of Object.entries({
 		q: q.trim(),
@@ -135,6 +158,7 @@ export function viewToUrl(search: string, view: View): '' | `?${string}` {
 		type,
 		tag,
 		alerts: notAlerting && 'nobody',
+		pinned: pinned && '1',
 		sort: sort?.key,
 		dir: sort?.dir
 	})) {

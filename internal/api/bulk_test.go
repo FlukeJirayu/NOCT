@@ -76,6 +76,13 @@ func TestBulk(t *testing.T) {
 	check("resume", c.bulk("resume", ids))
 	updated(func(m MonitorSummary) bool { return m.Status == Pending })
 
+	for range 2 { // the second time changes nothing, and is not a failure
+		check("pin", c.bulk("pin", ids))
+		updated(func(m MonitorSummary) bool { return m.Pinned && m.Status == Pending })
+	}
+	check("unpin", c.bulk("unpin", ids))
+	updated(func(m MonitorSummary) bool { return !m.Pinned && m.Status == Pending })
+
 	check("attach", c.bulk("attach", ids, ch1, ch2))
 	updated(func(m MonitorSummary) bool { return m.Alerts == AlertDeliveryOk })
 	check("attach again", c.bulk("attach", ids, ch2)) // a link that exists is kept

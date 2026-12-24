@@ -59,6 +59,14 @@ func (s *Server) BulkMonitors(ctx context.Context, req BulkMonitorsRequestObject
 		for _, id := range in.Ids { // one transaction each: the runner switches one monitor at a time
 			record(id, s.applyExisting(ctx, id, apply))
 		}
+	case Pin, Unpin:
+		var pinned int64
+		if in.Action == Pin {
+			pinned = 1
+		}
+		for _, id := range in.Ids {
+			record(id, s.setPinned(ctx, id, pinned))
+		}
 	}
 	s.publishMonitor(ctx, res.Done...)
 	return BulkMonitors200JSONResponse(res), nil

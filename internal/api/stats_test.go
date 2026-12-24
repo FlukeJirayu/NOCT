@@ -168,6 +168,9 @@ func TestCertFromCheck(t *testing.T) {
 		c.do("GET", "/monitors/"+itoa(m.Id)+"/stats", nil, &s)
 		return s.CertExpiresAt != nil && s.CertExpiresAt.Equal(want.Truncate(time.Millisecond))
 	})
+	if at := c.list()[0].CertExpiresAt; at == nil || !at.Equal(want.Truncate(time.Millisecond)) {
+		t.Errorf("certExpiresAt in the list = %v, want %v", at, want)
+	}
 }
 
 // 100 % means no failures and 0 % means never up, however many checks there are.

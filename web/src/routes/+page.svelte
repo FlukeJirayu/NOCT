@@ -12,15 +12,18 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 	import Circle from '@lucide/svelte/icons/circle';
 	import Activity from '@lucide/svelte/icons/activity';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CirclePause from '@lucide/svelte/icons/circle-pause';
 	import CircleX from '@lucide/svelte/icons/circle-x';
 	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
+	import Pin from '@lucide/svelte/icons/pin';
 	import Plus from '@lucide/svelte/icons/plus';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/client.js';
+	import { certText, expiringCerts } from '#lib/certs.js';
 	import { Causes, causeText, spanText } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import LoadFailed from '#lib/components/load-failed.svelte';
@@ -39,6 +42,7 @@
 	import { daysAgo, expiringDomains } from '#lib/domains.js';
 	import { durationParts } from '#lib/incidents.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
+	import { pinnedShown } from '#lib/monitor-list.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { keepSlots, ramSegments, TOP } from '#lib/ram-bar.js';
 	import { shortTime } from '#lib/short-time.js';
@@ -94,6 +98,8 @@
 			.toSorted((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name, locale))
 	);
 
+	const pins = $derived(pinnedShown(monitors.items, locale));
+
 	let recent = $state<Change[] | null>(null);
 	let end = $state(Date.now()); // the time of that answer, for how long a problem has lasted
 	let changesFailed = $state(false);
@@ -118,6 +124,9 @@
 		const timer = setInterval(() => (now = Date.now()), 10_000);
 		return () => clearInterval(timer);
 	});
+	const certs = $derived(expiringCerts(monitors.items, now));
+	const CERTS = 5; // rows until all are asked for
+	let allCerts = $state(false);
 	const fullTime = new Intl.DateTimeFormat(locale, { dateStyle: 'full', timeStyle: 'medium' });
 	// Events have no id. The number at the end keeps the key unique should two be identical.
 	const eventId = (c: Change) => `${c.monitorId} ${c.time} ${c.previousStatus} ${c.status}`;
@@ -212,8 +221,9 @@
 	const noMonitors = $derived(monitors.loaded && monitors.items.length === 0);
 	const noChannel = $derived(!noMonitors && data.channels?.length === 0);
 	const domains = $derived(expiringDomains(monitors.items));
-	const problems = $derived(troubled.length + heavy.length + domains.length + (noChannel ? 1 : 0));
-	const warnCount = $derived(problems - downCount);
+	const expiring = $derived(certs.length + domains.length);
+	const problems = $derived(troubled.length + expiring + heavy.length + (noChannel ? 1 : 0));
+	const warnCount = $derived(problems - downCount - expiring);
 
 	const M = L.metrics;
 	// The cards name the range of the numbers on screen: after a new choice that is the old one
@@ -439,9 +449,9 @@
 	const monitorUrl = (id: number) => resolve('/monitors/[id]', { id: String(id) });
 </script>
 
-{#snippet warn(text: string)}
+{#snippet warn(text: string, Icon = TriangleAlert)}
 	<span class="inline-flex items-center gap-1 text-sm font-medium text-status-pending">
-		<TriangleAlert class="size-4" aria-hidden="true" />{text}
+		<Icon class="size-4" aria-hidden="true" />{text}
 	</span>
 {/snippet}
 
@@ -514,7 +524,7 @@
 							{L.items(problems)}
 						</span>
 					</h2>
-					<p class="flex gap-4">
+					<p class="flex flex-wrap gap-x-4 gap-y-1">
 						{#if downCount}
 							<span class="inline-flex items-center gap-1 text-sm font-medium text-status-down">
 								<CircleX class="size-4" aria-hidden="true" />{t.status.down}
@@ -522,6 +532,7 @@
 							</span>
 						{/if}
 						{#if warnCount}{@render warn(`${L.warn} ${warnCount}`)}{/if}
+						{#if expiring}{@render warn(`${L.expiry} ${expiring}`, CalendarClock)}{/if}
 					</p>
 				</div>
 				<ul>
@@ -581,13 +592,56 @@
 							</a>
 						</li>
 					{/if}
+					{#each certs.slice(0, allCerts ? undefined : CERTS) as { m, days, expiresAt } (m.id)}
+						<li class="border-t">
+							<a
+								href={monitorUrl(m.id)}
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
+							>
+								<span class="w-24 shrink-0">
+									<StatusBadge status="warning" text={L.expiry} icon={CalendarClock} />
+								</span>
+								<span class="min-w-0 flex-[1_1_18rem]">
+									<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+										<span class="font-semibold">{m.name}</span>
+										<span class="truncate text-[0.8125rem] text-muted-foreground">
+											{t.typeShort[m.type]} · {m.target}
+										</span>
+									</span>
+									<span class="block text-status-pending">{certText(days, L.cert)}</span>
+								</span>
+								<span
+									class="flex-[0_1_10rem] text-[0.8125rem] text-muted-foreground sm:flex-[0_1_14rem]"
+								>
+									{L.expiryDate(dateOnly.format(new Date(expiresAt)))}
+								</span>
+								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
+									{L.seeMonitor}<ArrowRight class="size-3.5" aria-hidden="true" />
+								</span>
+							</a>
+						</li>
+					{/each}
+					{#if certs.length > CERTS}
+						<li class="border-t">
+							<button
+								type="button"
+								aria-expanded={allCerts}
+								onclick={() => (allCerts = !allCerts)}
+								class="flex min-h-11 w-full items-center gap-1 px-4 py-2 text-[0.8125rem] text-link -outline-offset-2 hover:bg-muted sm:px-4.5"
+							>
+								{allCerts ? L.fewerCerts : L.moreCerts(certs.length - CERTS)}
+							</button>
+						</li>
+					{/if}
 					{#each domains as d (d.name)}
 						<li class="border-t">
 							<a
 								href={monitorUrl(d.monitors[0].id)}
 								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 							>
-								<span class="w-24 shrink-0"><StatusBadge status="warning" /></span>
+								<span class="w-24 shrink-0">
+									<StatusBadge status="warning" text={L.expiry} icon={CalendarClock} />
+								</span>
 								<span class="min-w-0 flex-[1_1_18rem]">
 									<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
 										<span class="font-semibold wrap-anywhere">{d.name}</span>
@@ -605,8 +659,10 @@
 													: L.domainMissing}
 									</span>
 								</span>
-								<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
-									{(d.phase === 'missing' ? L.domainLastDate : L.domainDate)(
+								<span
+									class="flex-[0_1_10rem] text-[0.8125rem] text-muted-foreground sm:flex-[0_1_14rem]"
+								>
+									{(d.phase === 'missing' ? L.domainLastDate : L.expiryDate)(
 										dateOnly.format(new Date(d.expiresAt))
 									)}
 								</span>
@@ -707,6 +763,47 @@
 				strong={downCount > 0}
 			/>
 		</div>
+	{/if}
+
+	{#if pins.total}
+		<section aria-labelledby="pinned" class="panel p-4 sm:p-4.5">
+			<div class="mb-3 flex items-center justify-between gap-3">
+				<h2 id="pinned" class="flex items-center gap-1.5 font-semibold">
+					<Pin class="size-4 text-muted-foreground" aria-hidden="true" />{t.monitor.pinned}
+				</h2>
+				{#if pins.total > pins.shown.length}
+					<a
+						href={resolve('/monitors?pinned=1')}
+						class="text-[0.8125rem] text-link hover:underline"
+					>
+						{t.monitor.allPinned(pins.total)}
+					</a>
+				{/if}
+			</div>
+			<ul class="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+				{#each pins.shown as m (m.id)}
+					<li class="min-w-0">
+						<a
+							href={monitorUrl(m.id)}
+							class="grid h-full content-start gap-1.5 rounded-md border px-3 py-2.5 hover:bg-muted"
+						>
+							<span class="truncate text-sm font-medium" title={m.name}>{m.name}</span>
+							<span class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+								<StatusBadge status={m.status} />
+								<span class="text-[0.8125rem] text-muted-foreground tabular-nums">
+									{[
+										m.lastResponseMs !== null && t.monitor.ms(m.lastResponseMs),
+										m.uptime24h !== null && `${m.uptime24h}% ${t.dashboard.in24h}`
+									]
+										.filter(Boolean)
+										.join(' · ') || t.monitor.noData}
+								</span>
+							</span>
+						</a>
+					</li>
+				{/each}
+			</ul>
+		</section>
 	{/if}
 
 	{#snippet line(

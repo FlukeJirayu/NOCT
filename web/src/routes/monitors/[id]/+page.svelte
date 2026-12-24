@@ -4,9 +4,12 @@
 	import { resolve } from '$app/paths';
 	import Pause from '@lucide/svelte/icons/pause';
 	import Pencil from '@lucide/svelte/icons/pencil';
+	import Pin from '@lucide/svelte/icons/pin';
+	import PinOff from '@lucide/svelte/icons/pin-off';
 	import Play from '@lucide/svelte/icons/play';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { api } from '#lib/api/client.js';
+	import { CERT_WARN_DAYS, certDaysLeft, certText } from '#lib/certs.js';
 	import { CONTAINER_GONE, causeText, spanText } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import DeleteMonitorDialog from '#lib/components/delete-monitor-dialog.svelte';
@@ -20,7 +23,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { daysAgo, DOMAIN_WARN_DAYS, domainPhase } from '#lib/domains.js';
 	import { hideUserInfo } from '#lib/monitor-form.js';
-	import { deleteMonitor, monitors, setPaused } from '#lib/monitors.svelte.js';
+	import { deleteMonitor, monitors, setPaused, setPinned } from '#lib/monitors.svelte.js';
 	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
@@ -52,6 +55,7 @@
 	// Live status and the last check come from the shared SSE store.
 	const live = $derived(monitors.items.find((m) => m.id === id));
 	const status = $derived(live?.status ?? data.monitor.status);
+	const pinned = $derived(live?.pinned ?? data.monitor.pinned);
 
 	async function loadPoints(r: Range) {
 		const to = Date.now();
@@ -184,11 +188,16 @@
 	);
 	const editUrl = $derived(resolve('/monitors/[id]/edit', { id: String(id) }));
 	let deleteOpen = $state(false);
-	let toggleFailed = $state(false);
+	let actionError = $state('');
 
 	async function toggle() {
-		toggleFailed = !(await setPaused(id, status !== 'paused'));
-		if (!toggleFailed) void invalidate('app:monitor');
+		const ok = await setPaused(id, status !== 'paused');
+		actionError = ok ? '' : t.monitor.updateFailed(data.monitor.name);
+		if (ok) void invalidate('app:monitor');
+	}
+	async function togglePin() {
+		const ok = await setPinned(id, !pinned);
+		actionError = ok ? '' : t.monitor.pinFailed(data.monitor.name);
 	}
 	async function remove() {
 		const ok = await deleteMonitor(id);
@@ -196,9 +205,7 @@
 		return ok;
 	}
 	const s = $derived(data.stats);
-	const certDays = $derived(
-		s?.certExpiresAt ? Math.floor((Date.parse(s.certExpiresAt) - Date.now()) / (24 * HOUR)) : null
-	);
+	const certDays = $derived(s?.certExpiresAt ? certDaysLeft(s.certExpiresAt, Date.now()) : null);
 	const domain = $derived(data.monitor.domain);
 	const phase = $derived(domain && domainPhase(domain));
 	const day = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
@@ -216,17 +223,23 @@
 		subtitle="{t.typeShort[data.monitor.type]}{live?.target ? ` · ${live.target}` : ''}"
 		back={{ href: resolve('/monitors'), label: L.back }}
 	>
-		<Button variant="outline" size="sm" onclick={toggle}>
-			{#if status === 'paused'}<Play />{t.monitor.resume}{:else}<Pause />{t.monitor.pause}{/if}
-		</Button>
-		<Button variant="outline" size="sm" href={editUrl}>
-			<Pencil />{t.monitor.edit}
-		</Button>
+		<!-- One group, so that a narrow header moves them below the title together. -->
+		<div class="flex flex-wrap items-center gap-2">
+			<Button variant="outline" size="sm" onclick={toggle}>
+				{#if status === 'paused'}<Play />{t.monitor.resume}{:else}<Pause />{t.monitor.pause}{/if}
+			</Button>
+			<Button variant="outline" size="sm" onclick={togglePin}>
+				{#if pinned}<PinOff />{t.monitor.unpin}{:else}<Pin />{t.monitor.pin}{/if}
+			</Button>
+			<Button variant="outline" size="sm" href={editUrl}>
+				<Pencil />{t.monitor.edit}
+			</Button>
+		</div>
 	</PageHeader>
 
-	{#if toggleFailed}
+	{#if actionError}
 		<p role="alert" class="panel px-4 py-3 text-sm break-words text-destructive">
-			{t.monitor.updateFailed(data.monitor.name)}
+			{actionError}
 		</p>
 	{/if}
 
@@ -327,11 +340,11 @@
 			<div class="panel px-4 py-3.5 max-sm:last:odd:col-span-2">
 				<dt class="text-[0.8125rem] text-muted-foreground">{L.cert}</dt>
 				<dd
-					class="mt-1 text-2xl font-semibold tabular-nums {certDays < 14
+					class="mt-1 text-2xl font-semibold tabular-nums {certDays <= CERT_WARN_DAYS
 						? 'text-status-pending'
 						: ''}"
 				>
-					{L.certDays(certDays)}
+					{certText(certDays, L.expiry)}
 				</dd>
 			</div>
 		{/if}
@@ -352,9 +365,9 @@
 							: ''}"
 					>
 						{phase === 'left'
-							? L.domainDays(domain.daysLeft)
+							? L.expiry.left(domain.daysLeft)
 							: phase === 'expired'
-								? L.domainExpired(daysAgo(domain.daysLeft))
+								? L.expiry.expired(daysAgo(domain.daysLeft))
 								: L.domainPassed}
 					</dd>
 				{/if}

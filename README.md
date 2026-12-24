@@ -401,6 +401,7 @@ with the same settings, or for adding them to a Noct that already has others.
 |---|---|
 | Monitors of every type with all their settings, tags and paused state | Check history, status changes and uptime |
 | Notification channels, and which monitor uses which | The admin account, sessions and API keys |
+| | Which monitors are pinned |
 | | Settings from environment variables, such as `PUBLIC_URL` |
 | | Which container made Noct create a `docker` monitor by itself. The import makes it a normal monitor, as if you had added it |
 
@@ -618,7 +619,21 @@ down    ──(passes)───────────────────�
   on every channel it has. The **Alerts reach nobody** filter lists only these monitors, and
   works together with the search, status, type and tag filters. Paused monitors are not marked.
   `Channel failing` goes away after the next alert or test message that is delivered.
-- **The monitor list can be sorted.** It starts with problems first. On a wide screen, click a
+- **Certificates that expire soon are on the overview.** **Needs attention** lists the `http`
+  monitors whose certificate has 21 days or less left, or has expired, the soonest first. It
+  shows 5 until you ask for the rest. This does not depend on the alert setting of the
+  monitor. Certificates and domains count under **Expiry** there, not under **Warning**, and do
+  not change the status of a monitor. Paused monitors are left out, because Noct does not know
+  whether their certificate was replaced.
+- **Pin the monitors you care about most.** Pin or unpin one from its row menu or its page, or
+  several at once from the bar for selected monitors. Pinned monitors are listed in the menu and
+  on the overview with their status. Both show up to 8, by name with paused ones last, and a
+  link to all of them. Problems are the last to be left out. The **Pinned** filter lists them
+  all. Pinning changes nothing else: checks, alerts and history go on as before. A pinned
+  monitor that Noct created for a container is still deleted when the container is gone, and
+  the pin goes with it.
+- **The monitor list can be sorted.** It starts with problems first: down, then pending, then
+  pinned monitors, then the rest. The other orders ignore pins. On a wide screen, click a
   column header to sort by name, last response or 24-hour uptime: the first click sorts
   ascending, the second descending, and the third goes back to problems first. **Status** is
   already the sorted column at the start, so its first click puts problems last and its second
@@ -626,16 +641,17 @@ down    ──(passes)───────────────────�
   ones after them, in both directions. A new response time does not move a row by itself, and
   the order stays as it is while the pointer or the keyboard focus is in the list.
 - **The address keeps the filters and the order**, for example
-  `?q=shop&tag=prod&sort=uptime&dir=asc`, so Back, a reload and a shared link show the same list.
+  `?q=shop&tag=prod&pinned=1&sort=uptime&dir=asc`, so Back, a reload and a shared link show the
+  same list.
 - **Search from any page.** Press Ctrl+K (⌘K on a Mac) or `/`, or use the search button in the
   header, to find a monitor by name, address, tag or type, a container by name, project or
   image, or a page. Several words must all match, in any order. The search field of the monitor
   list finds the same monitors. With an empty field, the monitors with a problem are listed.
 - **One action for several monitors.** Tick monitors in the list, or tick **Select all shown**
-  to take every monitor that matches the filters, and then pause, resume, delete or attach
-  channels to all of them. For example, filter by **Alerts reach nobody**, select all shown and
-  attach a channel. Channels that a monitor already has stay attached. Changing a filter
-  deselects the monitors it hides. Pause and resume apply to the selected monitors that are
+  to take every monitor that matches the filters, and then pause, resume, pin, unpin,
+  delete or attach channels to all of them. For example, filter by **Alerts reach nobody**,
+  select all shown and attach a channel. Channels that a monitor already has stay attached. Changing a filter
+  deselects the monitors it hides. Pause, resume and pin apply to the selected monitors that are
   shown. Delete and attach first ask, and apply to exactly the monitors listed in the
   confirmation, even if the list changes while it is open. To delete, type the monitor's name,
   or the number of monitors when there are several. If some monitors could not be changed, the
@@ -1040,8 +1056,8 @@ at once, the extra ones update once a minute. "Checks are not running" in the he
 Noct is not recording check results; it can take a few minutes to appear.
 
 **Several monitors at once.** `POST /api/v1/monitors/bulk` takes up to 500 monitor `ids` and
-an `action`: `pause`, `resume`, `delete` or `attach`. `attach` also needs `notificationIds` and
-adds those channels to the ones each monitor has:
+an `action`: `pause`, `resume`, `pin`, `unpin`, `delete` or `attach`. `attach` also needs
+`notificationIds` and adds those channels to the ones each monitor has:
 
 ```bash
 curl -X POST https://status.example.com/api/v1/monitors/bulk \
@@ -1056,6 +1072,11 @@ curl -X POST https://status.example.com/api/v1/monitors/bulk \
 One monitor that fails does not stop the others, so check `failed` also when the answer is
 `200`. `reason` is `not_found` or `error`; for `error` the log has the cause. Invalid input,
 such as an unknown channel, is a `422` and changes nothing.
+
+**Pins.** `PUT /api/v1/monitors/{id}/pin` pins a monitor and `DELETE` on the same address unpins
+it. Both answer `204`, also when nothing had to change. `pinned` is in the answers of
+`GET /api/v1/monitors` and `GET /api/v1/monitors/{id}`; `PUT /api/v1/monitors/{id}` does not
+change it.
 
 **Export and import.** `GET /api/v1/export` returns the file described under
 [Move Noct to another machine](#move-noct-to-another-machine). `?secrets=true` includes the
