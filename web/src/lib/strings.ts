@@ -65,32 +65,34 @@ const th = {
 		delta: {
 			points: (n: number) => `${n > 0 ? '+' : ''}${n} จุด`,
 			count: (n: number) => `${n > 0 ? '+' : ''}${n}`,
-			vsDayBefore: 'เทียบกับ 24 ชม. ก่อนหน้า',
-			basis: 'เทียบ 24 ชม. ก่อน',
+			vsBefore: (span: string) => `เทียบกับ ${span} ก่อนหน้า`,
+			basis: (span: string) => `เทียบ ${span} ก่อนหน้า`,
 			faster: (ms: string) => `เร็วขึ้น ${ms}`,
 			slower: (ms: string) => `ช้าลง ${ms}`,
 			none: 'ไม่เปลี่ยน',
 			better: 'ดีขึ้น',
 			worse: 'แย่ลง',
-			sameMonitors: 'เทียบกับ 24 ชม. ก่อนหน้า นับเฉพาะ monitor ที่มีข้อมูลทั้งสองช่วง'
+			sameMonitors: (span: string) => `เทียบกับ ${span} ก่อนหน้า นับเฉพาะ monitor ที่มีข้อมูลทั้งสองช่วง`
 		},
+		groups: { status: 'สถานะตอนนี้', rest: 'Service และเซิร์ฟเวอร์ตอนนี้' },
 		metrics: {
+			titled: (name: string, span: string) => `${name} ${span}`,
 			response: 'Response เฉลี่ย',
-			uptime: 'Uptime 24\u00a0ชม.',
-			uptime30d: 'Uptime 30 วัน',
 			slowest: 'Monitor ที่ช้าสุด',
-			httpOnly: 'เฉพาะ monitor แบบ HTTP · 24 ชม. ที่ผ่านมา',
-			allTypes: 'monitor ทุกชนิด · 24 ชม. ที่ผ่านมา',
-			tileScope: 'monitor ทุกชนิด',
-			tileFailed: 'โหลดไม่สำเร็จ',
+			httpOnly: 'เฉพาะ monitor แบบ HTTP',
+			allTypes: 'monitor ทุกชนิด',
+			failed: 'โหลดตัวเลขไม่สำเร็จ',
 			stale: 'อัปเดตไม่สำเร็จ กำลังแสดงตัวเลขล่าสุดที่มี',
+			otherRange: (span: string) => `โหลดไม่สำเร็จ ยังแสดงตัวเลขของช่วง ${span}`,
 			range: (min: string, max: string) => `ต่ำสุด ${min} · สูงสุด ${max}`,
 			noHttp: 'ยังไม่มี monitor แบบ HTTP',
-			noResults: 'ไม่มีผลการเช็คใน 24 ชม. ที่ผ่านมา',
-			noResponse: 'ไม่มีการเช็ค HTTP ที่สำเร็จใน 24 ชม. ที่ผ่านมา',
-			uptimeLine: 'Uptime',
-			hourly: (what: string, min: string, max: string) =>
-				`${what} รายชั่วโมง ใน 24 ชม. ที่ผ่านมา ต่ำสุด ${min} สูงสุด ${max}`
+			noResults: 'ไม่มีผลการเช็คในช่วงนี้',
+			noResponse: 'ไม่มีการเช็ค HTTP ที่สำเร็จในช่วงนี้',
+			uptime: 'Uptime',
+			per: (hours: number) =>
+				hours === 1 ? 'รายชั่วโมง' : hours === 24 ? 'รายวัน' : `ทุก ${hours} ชั่วโมง`,
+			line: (what: string, per: string, min: string, max: string) =>
+				`${what} ${per} ต่ำสุด ${min} สูงสุด ${max}`
 		},
 		health: {
 			title: 'สุขภาพ service',
@@ -134,14 +136,19 @@ const th = {
 			nothing: 'ไม่มี',
 			more: (n: number) => `และอีก ${n}`
 		},
-		outages: 'ล่มใน 24 ชม.',
-		times: 'ครั้ง',
-		atLeast: (n: number) => `${n}+`,
-		hourly: (n: number) => `จำนวนครั้งที่ล่มรายชั่วโมง ใน 24 ชม. ที่ผ่านมา รวม ${n} ครั้ง`,
-		hour: (from: string, to: string, n: number) => `${from}–${to} ล่ม ${n} ครั้ง`,
-		ago24h: '24 ชม. ก่อน',
+		outages: {
+			title: 'การล่ม',
+			times: 'ครั้ง',
+			none: 'ไม่มี monitor ล่มในช่วงนี้',
+			sub: (monitors: number, longest: string) => `${monitors} monitor · นานสุด ${longest}`,
+			ongoing: (n: number) => `ยังล่มอยู่ ${n}`,
+			see: 'ดูรายการล่ม',
+			chart: (per: string) => `กราฟจำนวนการล่ม${per}`,
+			bar: (when: string, n: number) => `${when} ล่ม ${n} ครั้ง`,
+			barNoData: (when: string) => `${when} ไม่มีข้อมูล`,
+			start: (span: string) => `${span} ก่อน`
+		},
 		now: 'ตอนนี้',
-		noOutages: 'ไม่มี monitor ล่ม',
 		attention: 'ต้องดูตอนนี้',
 		items: (n: number) => `${n} รายการ`,
 		allGood: 'ทุกอย่างปกติ',
@@ -836,32 +843,35 @@ const en: typeof th = {
 		delta: {
 			points: (n: number) => `${n > 0 ? '+' : ''}${n} pts`,
 			count: (n: number) => `${n > 0 ? '+' : ''}${n}`,
-			vsDayBefore: 'compared with the 24 h before',
-			basis: 'vs previous 24 h',
+			vsBefore: (span: string) => `compared with the ${span} before`,
+			basis: (span: string) => `vs previous ${span}`,
 			faster: (ms: string) => `${ms} faster`,
 			slower: (ms: string) => `${ms} slower`,
 			none: 'No change',
 			better: 'better',
 			worse: 'worse',
-			sameMonitors: 'compared with the 24 h before, only monitors with data in both'
+			sameMonitors: (span: string) =>
+				`compared with the ${span} before, only monitors with data in both`
 		},
+		groups: { status: 'Status now', rest: 'Services and server now' },
 		metrics: {
+			titled: (name: string, span: string) => `${name}, ${span}`,
 			response: 'Average response',
-			uptime: 'Uptime 24 h',
-			uptime30d: 'Uptime 30 d',
 			slowest: 'Slowest monitor',
-			httpOnly: 'HTTP monitors only · last 24 h',
-			allTypes: 'All monitor types · last 24 h',
-			tileScope: 'All monitor types',
-			tileFailed: 'Failed to load',
+			httpOnly: 'HTTP monitors only',
+			allTypes: 'All monitor types',
+			failed: 'Could not load the numbers',
 			stale: 'Could not refresh, showing the last numbers',
+			otherRange: (span: string) => `Could not load, still showing the last ${span}`,
 			range: (min: string, max: string) => `Low ${min} · High ${max}`,
 			noHttp: 'No HTTP monitors yet',
-			noResults: 'No check results in the last 24 h',
-			noResponse: 'No successful HTTP check in the last 24 h',
-			uptimeLine: 'Uptime',
-			hourly: (what: string, min: string, max: string) =>
-				`${what} per hour in the last 24 h, lowest ${min}, highest ${max}`
+			noResults: 'No check results in this range',
+			noResponse: 'No successful HTTP check in this range',
+			uptime: 'Uptime',
+			per: (hours: number) =>
+				hours === 1 ? 'per hour' : hours === 24 ? 'per day' : `per ${hours} hours`,
+			line: (what: string, per: string, min: string, max: string) =>
+				`${what} ${per}, lowest ${min}, highest ${max}`
 		},
 		health: {
 			title: 'Service health',
@@ -907,15 +917,20 @@ const en: typeof th = {
 			nothing: 'None',
 			more: (n: number) => `and ${n} more`
 		},
-		outages: 'Outages in the last 24 h',
-		times: 'total',
-		atLeast: (n: number) => `${n}+`,
-		hourly: (n: number) => `Outages per hour in the last 24 h, ${n} in total`,
-		hour: (from: string, to: string, n: number) =>
-			`${from}–${to}: ${n} ${n === 1 ? 'outage' : 'outages'}`,
-		ago24h: '24 h ago',
+		outages: {
+			title: 'Outages',
+			times: 'total',
+			none: 'No monitor was down in this range',
+			sub: (monitors: number, longest: string) =>
+				`${monitors} ${monitors === 1 ? 'monitor' : 'monitors'} · longest ${longest}`,
+			ongoing: (n: number) => `${n} ongoing`,
+			see: 'See incidents',
+			chart: (per: string) => `Chart of outages ${per}`,
+			bar: (when: string, n: number) => `${when}: ${n} ${n === 1 ? 'outage' : 'outages'}`,
+			barNoData: (when: string) => `${when}: no data`,
+			start: (span: string) => `${span} ago`
+		},
 		now: 'Now',
-		noOutages: 'No monitor is down',
 		attention: 'Needs attention',
 		items: (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`,
 		allGood: 'Everything is up',

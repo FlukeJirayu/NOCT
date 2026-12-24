@@ -587,6 +587,11 @@ With `DOCKER_HOST` set, Noct adds:
 - **Overview.** One card per Compose project shows the state of its containers and its RAM
   as a share of the server's. A stopped container is grey, not red, because a job that
   finished is not an outage. Up to 6 projects are shown, those with a problem first.
+  **24 h**, **7 days** and **30 days** at the top set the range of the average response time,
+  uptime, slowest monitor and outages, each with its change from the same length of time before.
+  Everything else on the page shows the present. A monitor that is newer than the range counts
+  only for the time it has existed: one that was added 3 days ago shows its uptime over 3 days.
+  There is no change to show when there is no data to compare with.
 - **Live log viewer.** The server streams the log over SSE. The viewer has a line
   filter and a level filter (all, warnings and errors, errors only), colours lines by log
   level and keeps up to 5000 lines. It opens on the live tail; **Time** loads the last 15
@@ -921,18 +926,23 @@ the incident is ongoing, and when it ended before Noct recorded this.
 `notified` lists the channels of the first down alert, not of reminders. An empty list means that the monitor had no
 channel, and null that the incident is from before Noct recorded this.
 
-**Overview.** `GET /api/v1/overview` returns the uptime and average response time of all
-monitors together. Every monitor weighs the same however often it is checked, and response time
-counts `http` monitors only.
-- `current` counts every monitor with data in the last 24 hours. The window starts on a
-  10-minute edge, so it covers up to 24 h 10 min.
-- `change` is the difference from the 24 hours before, and counts only monitors with data in
-  both windows.
-- `points` has one entry per UTC clock hour. The last is the hour in progress, and the start of
-  the window can fall in no point.
-- `uptime30d` reads hourly data from a full hour, so it can differ slightly from a monitor's
-  own page.
-- `slowest` is the `http` monitor with the highest 24-hour average. The lowest id wins a tie.
+**Overview.** `GET /api/v1/overview?range=24h` returns the uptime, average response time and
+outages of all monitors together. `range` is `24h` (the default), `7d` or `30d`. Every monitor
+weighs the same however often it is checked, and response time counts `http` monitors only.
+- `current` counts every monitor with data in the range, each over the time it has data in.
+  `24h` reads 10-minute data and the others hourly data, and the window starts on an edge of
+  those, so it covers up to 10 minutes or an hour more than the range.
+- `previous` is the window of the same length before that. `change` is the difference, and counts
+  only monitors with data in both windows, so it can differ from `current` minus `previous`.
+- `points` has one entry per `bucketSeconds`, aligned to UTC: an hour for `24h`, 6 hours for `7d`
+  and a day for `30d`. The last is the one in progress. For `7d` and `30d` the first counts only
+  its part inside the window. For `24h` the start of the window can fall in no point.
+- `outages` counts the incidents that were going on at some time in the range, also those that
+  started before it. `longestSeconds` counts only the time inside the range. `previousCount` is
+  null when Noct has no data from the start of the window before.
+- `uptime30d` is over 30 days whatever the range. It reads hourly data from a full hour, so it can
+  differ slightly from a monitor's own page.
+- `slowest` is the `http` monitor with the highest average in the range. The lowest id wins a tie.
 
 **Health check.** `GET /api/v1/healthz` needs no login. It answers `200` while Noct works,
 and `503` when it does not. The `detail` field of the `503` body gives the reason, and the
