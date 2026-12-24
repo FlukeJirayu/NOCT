@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/store"
@@ -33,6 +34,8 @@ type Worker struct {
 	log    *slog.Logger
 	wake   chan struct{}
 
+	sent, failed atomic.Int64 // jobs finished since the start; see Totals
+
 	mu       sync.Mutex
 	inflight map[int64]bool    // notification id; one job per channel at a time keeps order
 	unsaved  map[int64]outcome // job id; at most one per channel, as only its oldest job is ever due
@@ -50,6 +53,10 @@ type outcome struct {
 func New(st *store.Store, client *http.Client, log *slog.Logger) *Worker {
 	return &Worker{st: st, client: client, log: log, wake: make(chan struct{}, 1), inflight: map[int64]bool{}, unsaved: map[int64]outcome{}}
 }
+
+// Totals counts the queued jobs finished since the start: sent, and failed for good. An
+// attempt that will be retried is in neither.
+func (w *Worker) Totals() (sent, failed int64) { return w.sent.Load(), w.failed.Load() }
 
 // Wake makes Run look for due jobs now instead of at the next poll. Never blocks.
 func (w *Worker) Wake() {
@@ -176,6 +183,7 @@ func (w *Worker) deliver(ctx context.Context, j store.DueNotifyJobsRow) {
 	var e Event
 	if err := json.Unmarshal([]byte(j.Payload), &e); err != nil {
 		w.log.Error("drop unreadable notify job", "job", j.ID, "err", err)
+		w.failed.Add(1)
 		finish(outcome{save: func(q *store.Queries) error { return q.DeleteNotifyJob(db, j.ID) }})
 		return
 	}
@@ -194,7 +202,10 @@ func (w *Worker) deliver(ctx context.Context, j store.DueNotifyJobsRow) {
 		return
 	}
 	result := store.SetNotificationErrorParams{ID: j.NotificationID} // sent: clears the error
-	if err != nil {
+	if err == nil {
+		w.sent.Add(1)
+	} else {
+		w.failed.Add(1)
 		w.log.Error("notify gave up", "notification", j.NotificationID, "job", j.ID, "event", e.Event, "err", err)
 		msg, at := err.Error(), now.UnixMilli()
 		result.Error, result.At = &msg, &at

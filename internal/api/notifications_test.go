@@ -15,7 +15,7 @@ import (
 )
 
 // fakeDiscord stands in for discord.com: the webhook URL check only allows Discord hosts,
-// so the provider is swapped at the transport instead.
+// so the provider is swapped at the transport instead. Local test servers stay reachable.
 type fakeDiscord struct {
 	code   atomic.Int32
 	reply  atomic.Value // string body
@@ -23,6 +23,9 @@ type fakeDiscord struct {
 }
 
 func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Hostname() == "127.0.0.1" {
+		return http.DefaultTransport.RoundTrip(r)
+	}
 	b, _ := io.ReadAll(r.Body)
 	select {
 	case f.bodies <- string(b):
