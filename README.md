@@ -517,8 +517,17 @@ down    ──(passes)───────────────────�
 - **Monitors that would alert nobody are marked.** The monitor list shows `No channel` on a
   monitor with no notification channel, and `Channel failing` when the last delivery failed
   on every channel it has. The **Alerts reach nobody** filter lists only these monitors, and
-  works together with the search, status and tag filters. Paused monitors are not marked.
+  works together with the search, status, type and tag filters. Paused monitors are not marked.
   `Channel failing` goes away after the next alert or test message that is delivered.
+- **The monitor list can be sorted.** It starts with problems first. On a wide screen, click a
+  column header to sort by name, last response or 24-hour uptime: the first click sorts
+  ascending, the second descending, and the third goes back to problems first. **Status** is
+  already the sorted column at the start, so its first click puts problems last and its second
+  goes back. On a small screen, use **Sort by**. Monitors without a value come last, and paused
+  ones after them, in both directions. A new response time does not move a row by itself, and
+  the order stays as it is while the pointer or the keyboard focus is in the list.
+- **The address keeps the filters and the order**, for example
+  `?q=shop&tag=prod&sort=uptime&dir=asc`, so Back, a reload and a shared link show the same list.
 - **One action for several monitors.** Tick monitors in the list, or tick **Select all shown**
   to take every monitor that matches the filters, and then pause, resume, delete or attach
   channels to all of them. For example, filter by **Alerts reach nobody**, select all shown and

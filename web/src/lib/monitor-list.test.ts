@@ -5,26 +5,62 @@ import {
 	deleteConfirmation,
 	failuresByReason,
 	filterMonitors,
+	inOrder,
+	nextSort,
+	noFilters,
 	pickedMonitors,
+	sortMonitors,
 	tickedAfterAction,
-	tickedAfterFilter
+	tickedAfterFilter,
+	viewFromUrl,
+	viewToUrl
 } from './monitor-list.ts';
 
 void test('filterMonitors combines search, status, tag and not alerting', () => {
 	const items: Parameters<typeof filterMonitors>[0] = [
-		{ name: 'Shop', target: 'https://shop.test', status: 'up', tags: ['web'], alerts: 'ok' },
-		{ name: 'Blog', target: 'https://blog.test', status: 'up', tags: ['web'], alerts: 'none' },
-		{ name: 'API', target: 'https://api.test', status: 'down', tags: ['web'], alerts: 'failing' },
-		{ name: 'DB', target: 'db.test:5432', status: 'down', tags: [], alerts: 'none' },
-		{ name: 'Old', target: 'https://old.test', status: 'paused', tags: [], alerts: 'none' }
+		{
+			name: 'Shop',
+			target: 'https://shop.test',
+			type: 'http',
+			status: 'up',
+			tags: ['web'],
+			alerts: 'ok'
+		},
+		{
+			name: 'Blog',
+			target: 'https://blog.test',
+			type: 'http',
+			status: 'up',
+			tags: ['web'],
+			alerts: 'none'
+		},
+		{
+			name: 'API',
+			target: 'https://api.test',
+			type: 'http',
+			status: 'down',
+			tags: ['web'],
+			alerts: 'failing'
+		},
+		{ name: 'DB', target: 'db.test:5432', type: 'tcp', status: 'down', tags: [], alerts: 'none' },
+		{
+			name: 'Old',
+			target: 'https://old.test',
+			type: 'http',
+			status: 'paused',
+			tags: [],
+			alerts: 'none'
+		}
 	];
-	const all = { q: '', status: null, tag: null, notAlerting: false };
+	const all = { q: '', status: null, type: null, tag: null, notAlerting: false };
 	const names = (f: Partial<Parameters<typeof filterMonitors>[1]>) =>
 		filterMonitors(items, { ...all, ...f }).map((m) => m.name);
 	assert.deepEqual(names({}), ['Shop', 'Blog', 'API', 'DB', 'Old']);
 	assert.deepEqual(names({ notAlerting: true }), ['Blog', 'API', 'DB']);
 	assert.deepEqual(names({ notAlerting: true, status: 'down' }), ['API', 'DB']);
 	assert.deepEqual(names({ notAlerting: true, status: 'down', tag: 'web' }), ['API']);
+	assert.deepEqual(names({ type: 'tcp' }), ['DB']);
+	assert.deepEqual(names({ type: 'http', status: 'down' }), ['API']);
 	assert.deepEqual(names({ notAlerting: true, q: ' BLOG.test ' }), ['Blog']);
 	assert.deepEqual(names({ notAlerting: true, q: 'shop' }), []);
 	assert.deepEqual(names({ notAlerting: true, status: 'paused' }), []);
@@ -32,11 +68,11 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 
 void test('pickedMonitors applies an action only to rows that are shown', () => {
 	const rows: (Parameters<typeof filterMonitors>[0][number] & { id: number })[] = [
-		{ id: 1, name: 'Shop', target: 'a', status: 'up', tags: [], alerts: 'none' },
-		{ id: 2, name: 'Blog', target: 'b', status: 'down', tags: [], alerts: 'none' },
-		{ id: 3, name: 'API', target: 'c', status: 'down', tags: [], alerts: 'ok' }
+		{ id: 1, name: 'Shop', target: 'a', type: 'http', status: 'up', tags: [], alerts: 'none' },
+		{ id: 2, name: 'Blog', target: 'b', type: 'http', status: 'down', tags: [], alerts: 'none' },
+		{ id: 3, name: 'API', target: 'c', type: 'http', status: 'down', tags: [], alerts: 'ok' }
 	];
-	const all = { q: '', status: null, tag: null, notAlerting: false };
+	const all = { q: '', status: null, type: null, tag: null, notAlerting: false };
 	const ids = (ticked: number[], f: { status?: 'down' }) =>
 		pickedMonitors(filterMonitors(rows, { ...all, ...f }), ticked).map((m) => m.id);
 
@@ -51,6 +87,110 @@ void test('pickedMonitors applies an action only to rows that are shown', () => 
 	assert.deepEqual(ids(shown, {}), [1, 2]);
 	rows.splice(1, 1);
 	assert.deepEqual(ids(shown, {}), [1]);
+});
+
+type Row = Parameters<typeof sortMonitors>[0][number] & { id: number };
+const row = (id: number, name: string, over: Partial<Row> = {}): Row => ({
+	id,
+	name,
+	status: 'up',
+	lastResponseMs: null,
+	uptime24h: null,
+	...over
+});
+const sorted = (rows: Row[], sort: Parameters<typeof sortMonitors>[1], locale = 'en-GB') =>
+	sortMonitors(rows, sort, locale).map((m) => m.id);
+
+void test('the default order is problems first, then by name with numbers in order', () => {
+	const rows = [
+		row(1, 'web 10'),
+		row(2, 'old', { status: 'paused' }),
+		row(3, 'web 9'),
+		row(4, 'api', { status: 'maintenance' }),
+		row(5, 'db', { status: 'down' }),
+		row(6, 'cron', { status: 'pending' })
+	];
+	assert.deepEqual(sorted(rows, null), [5, 6, 3, 1, 4, 2]);
+	assert.deepEqual(sorted(rows, { key: 'status', dir: 'asc' }), [5, 6, 3, 1, 4, 2]);
+	assert.deepEqual(sorted(rows, { key: 'status', dir: 'desc' }), [4, 3, 1, 6, 5, 2]);
+	assert.deepEqual(rows[0].id, 1); // the input is not reordered
+});
+
+void test('no data, then paused, come last in both directions', () => {
+	const rows = [
+		row(1, 'paused', { status: 'paused', uptime24h: 50, lastResponseMs: 5 }),
+		row(2, 'no data'),
+		row(3, 'b', { uptime24h: 100, lastResponseMs: 0 }),
+		row(4, 'a', { uptime24h: 100, lastResponseMs: 30 }),
+		row(5, 'c', { uptime24h: 0, lastResponseMs: 200 })
+	];
+	// Equal ones stay A to Z when the direction changes.
+	assert.deepEqual(sorted(rows, { key: 'uptime', dir: 'asc' }), [5, 4, 3, 2, 1]);
+	assert.deepEqual(sorted(rows, { key: 'uptime', dir: 'desc' }), [4, 3, 5, 2, 1]);
+	assert.deepEqual(sorted(rows, { key: 'response', dir: 'asc' }), [3, 4, 5, 2, 1]);
+	assert.deepEqual(sorted(rows, { key: 'response', dir: 'desc' }), [5, 4, 3, 2, 1]);
+	assert.deepEqual(sorted(rows, { key: 'name', dir: 'desc' }), [2, 5, 3, 4, 1]);
+});
+
+void test('names sort by language, and the same name keeps its order', () => {
+	// By code point เ (a leading vowel) would come after every consonant.
+	const thai = [row(1, 'ฮอนด้า'), row(2, 'เกม'), row(3, 'ขนม'), row(4, 'กล้อง')];
+	assert.deepEqual(sorted(thai, { key: 'name', dir: 'asc' }, 'th-TH'), [4, 2, 3, 1]);
+	assert.deepEqual(sorted(thai, { key: 'name', dir: 'desc' }, 'th-TH'), [1, 3, 2, 4]);
+	const same = [row(7, 'web'), row(3, 'web'), row(5, 'web')];
+	assert.deepEqual(sorted(same, { key: 'name', dir: 'asc' }), [7, 3, 5]);
+	assert.deepEqual(sorted(same, { key: 'name', dir: 'desc' }), [7, 3, 5]);
+});
+
+void test('sorting 500 monitors fits in a frame', () => {
+	const rows = Array.from({ length: 500 }, (_, i) =>
+		row(i, `บริการ ${(i * 7919) % 500}`, { uptime24h: i % 5 ? 100 : null })
+	);
+	const runs = Array.from({ length: 10 }, () => {
+		const start = performance.now();
+		sortMonitors(rows, { key: 'uptime', dir: 'desc' }, 'th-TH');
+		return performance.now() - start;
+	});
+	assert.ok(Math.min(...runs) < 16, `${Math.min(...runs)} ms`);
+});
+
+void test('a held list keeps its order, with new values and without deleted monitors', () => {
+	const now = [row(1, 'a'), row(3, 'c', { status: 'down' }), row(4, 'new')];
+	assert.deepEqual(inOrder(now, [3, 2, 1]), [now[1], now[0]]);
+});
+
+void test('a header click goes ascending, descending, default', () => {
+	const asc = nextSort(null, 'uptime');
+	assert.deepEqual(asc, { key: 'uptime', dir: 'asc' });
+	const desc = nextSort(asc, 'uptime');
+	assert.deepEqual(desc, { key: 'uptime', dir: 'desc' });
+	assert.equal(nextSort(desc, 'uptime'), null);
+	assert.deepEqual(nextSort(desc, 'name'), { key: 'name', dir: 'asc' });
+	// The default is status ascending already, so its first click reverses it.
+	const last = nextSort(null, 'status');
+	assert.deepEqual(last, { key: 'status', dir: 'desc' });
+	assert.equal(nextSort(last, 'status'), null);
+	assert.equal(nextSort(desc, 'status'), null);
+});
+
+void test('the view survives the URL, and unknown values fall back', () => {
+	const read = (q: string) => viewFromUrl(new URLSearchParams(q));
+	const none = { ...noFilters, sort: null };
+	assert.deepEqual(read('status=down'), { ...none, status: 'down' });
+	assert.deepEqual(read('status=broken&type=ftp&alerts=x&tag=&sort=size&dir=desc'), none);
+	assert.deepEqual(read('sort=name&dir=up'), { ...none, sort: { key: 'name', dir: 'asc' } });
+	assert.deepEqual(read('sort=status&dir=asc'), none);
+	const view: ReturnType<typeof read> = {
+		q: 'a&b ร้าน',
+		status: 'up',
+		type: 'tcp',
+		tag: '#1 [x]',
+		notAlerting: true,
+		sort: { key: 'uptime', dir: 'desc' }
+	};
+	assert.deepEqual(read(viewToUrl('', view)), view);
+	assert.equal(viewToUrl('?status=down&x=1', { ...none, q: ' ' }), '?x=1');
+	assert.equal(viewToUrl('?status=down&sort=name&dir=asc', none), '');
 });
 
 void test('failuresByReason names the monitors, also those no longer in the list', () => {
