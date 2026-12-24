@@ -78,6 +78,15 @@ func (c Config) BasePath() string {
 	return strings.TrimRight(c.PublicURL.Path, "/")
 }
 
+// BaseURL is PUBLIC_URL without a trailing slash, or "" when unset. It goes into alerts, so
+// credentials in PUBLIC_URL are left out.
+func (c Config) BaseURL() string {
+	if c.PublicURL == nil {
+		return ""
+	}
+	return c.PublicURL.Scheme + "://" + c.PublicURL.Host + c.BasePath()
+}
+
 // Secure reports whether cookies get the Secure flag. Without an https PUBLIC_URL the
 // server may be reached over plain HTTP on a LAN, where a Secure cookie would be dropped.
 func (c Config) Secure() bool { return c.PublicURL != nil && c.PublicURL.Scheme == "https" }

@@ -3,6 +3,7 @@ package notify
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 var testEvent = Event{Event: "monitor.down", Monitor: Monitor{ID: 1, Name: "เว็บหลัก", Type: "http", Target: "https://example.com"}, Status: "down", Message: "HTTP 503", Time: time.Unix(0, 0).UTC()}
@@ -31,13 +33,13 @@ func TestTelegram(t *testing.T) {
 	TelegramAPI = srv.URL
 	defer func() { TelegramAPI = old }()
 
-	if err := sendTelegram(context.Background(), srv.Client(), TelegramConfig{BotToken: "123:abc", ChatID: "-100"}, Text(testEvent)); err != nil {
+	if err := sendTelegram(context.Background(), srv.Client(), TelegramConfig{BotToken: "123:abc", ChatID: "-100"}, Text(testEvent), ""); err != nil {
 		t.Fatal(err)
 	}
 	if got["chat_id"] != "-100" || !strings.HasPrefix(got["text"].(string), "[🔴 Down] เว็บหลัก") {
 		t.Errorf("sent %v", got)
 	}
-	err := sendTelegram(context.Background(), srv.Client(), TelegramConfig{BotToken: "999:zzz", ChatID: "1"}, "x")
+	err := sendTelegram(context.Background(), srv.Client(), TelegramConfig{BotToken: "999:zzz", ChatID: "1"}, "x", "")
 	if err == nil || !strings.Contains(err.Error(), "Not Found") || strings.Contains(err.Error(), "999:zzz") {
 		t.Errorf("bad token err = %v; want provider detail without the token", err)
 	}
@@ -156,4 +158,86 @@ func TestEmail(t *testing.T) {
 		t.Errorf("rejected rcpt = %v, want the 550", err)
 	}
 
+}
+
+// roundTrip answers every request with 200 and keeps the last body.
+type roundTrip struct{ body []byte }
+
+func (rt *roundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
+	rt.body, _ = io.ReadAll(r.Body)
+	return &http.Response{StatusCode: 200, Status: "200 OK", Body: http.NoBody, Request: r}, nil
+}
+
+// Every channel links to the monitor's page, or has no link when PUBLIC_URL is unset.
+func TestSendLink(t *testing.T) {
+	test := Event{Event: "test", Monitor: Monitor{Name: "channel"}}
+	down := testEvent
+	down.Monitor.ID = 42
+	for _, tc := range []struct {
+		base string
+		e    Event
+		want string
+	}{
+		{"https://example.com", down, "https://example.com/monitors/42"},
+		{"https://example.com/noct", down, "https://example.com/noct/monitors/42"},
+		{"https://example.com/noct", test, "https://example.com/noct/notifications"},
+		{"", down, ""},
+		{"", test, ""},
+	} {
+		wantText := Text(tc.e)
+		if tc.want != "" {
+			wantText += "\n" + tc.want
+		}
+		rt := &roundTrip{}
+		w := New(nil, &http.Client{Transport: rt}, quiet)
+		w.BaseURL = tc.base
+		send := func(typ, config string) {
+			t.Helper()
+			if err := w.Send(context.Background(), typ, config, tc.e); err != nil {
+				t.Fatalf("%s: %v", typ, err)
+			}
+		}
+		field := func(name string) any {
+			t.Helper()
+			var got map[string]any
+			if err := json.Unmarshal(rt.body, &got); err != nil {
+				t.Fatal(err)
+			}
+			return got[name]
+		}
+
+		send("discord", `{"webhookUrl":"https://discord.com/api/webhooks/1/tok"}`)
+		if got := field("content"); got != wantText {
+			t.Errorf("discord, base %q: %q, want %q", tc.base, got, wantText)
+		}
+		send("telegram", `{"botToken":"1:a","chatId":"1"}`)
+		if got := field("text"); got != wantText {
+			t.Errorf("telegram, base %q: %q, want %q", tc.base, got, wantText)
+		}
+		send("webhook", `{"url":"http://hook.test"}`)
+		if got, _ := field("url").(string); got != tc.want || strings.Contains(string(rt.body), `"url"`) != (tc.want != "") {
+			t.Errorf("webhook, base %q: %s, want url %q", tc.base, rt.body, tc.want)
+		}
+		port, data := fakeSMTP(t)
+		cfg, _ := json.Marshal(EmailConfig{SMTPHost: "127.0.0.1", SMTPPort: port, Security: "none", From: "mon@example.test", To: []string{"ops@example.test"}})
+		send("email", string(cfg))
+		_, body, _ := strings.Cut(<-data, "\r\n\r\n")
+		got, err := base64.StdEncoding.DecodeString(body)
+		if err != nil || strings.ReplaceAll(string(got), "\r\n", "\n") != wantText {
+			t.Errorf("email, base %q: %q %v, want %q", tc.base, got, err, wantText)
+		}
+	}
+}
+
+// A long message is cut before the link, never through it.
+func TestWithLinkLimit(t *testing.T) {
+	got := withLink(strings.Repeat("ก", 50), "https://example.com/monitors/1", 40)
+	if utf8.RuneCountInString(got) != 40 || !strings.HasSuffix(got, "ก…\nhttps://example.com/monitors/1") {
+		t.Errorf("got %q", got)
+	}
+	// A link longer than the limit must not panic: the link still goes out whole.
+	long := "https://example.com/" + strings.Repeat("a", 60)
+	if got := withLink("down", long, 40); !strings.HasSuffix(got, "\n"+long) {
+		t.Errorf("got %q", got)
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -143,6 +144,57 @@ func TestRollupUpsert(t *testing.T) {
 	rows, _ = s.ListRollup10m(ctx, ListRollup10mParams{MonitorID: 2, Bucket: 0, Bucket_2: 1, Limit: 1})
 	if len(rows) != 1 || rows[0].AvgMs != nil || rows[0].MinMs != nil {
 		t.Errorf("down-only bucket = %+v, want null stats", rows)
+	}
+}
+
+func TestOverviewTotals(t *testing.T) {
+	s, _ := openTest(t)
+	ctx := context.Background()
+	const min10, hour = int64(600_000), int64(3_600_000)
+	if rows, err := s.OverviewTotals10m(ctx, OverviewTotals10mParams{}); err != nil || len(rows) != 0 {
+		t.Fatalf("empty database = %+v, %v", rows, err)
+	}
+	for _, name := range []string{"a", "gone"} {
+		m, err := s.CreateMonitor(ctx, CreateMonitorParams{Name: name, Type: "http", IntervalS: 60, TimeoutS: 10, Status: "up", Tags: "[]", Config: "{}"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, b := range []struct {
+			bucket, up, down int64
+			ms               any
+		}{
+			{hour - min10, 1, 0, 1}, // before since
+			{hour, 1, 1, 100},
+			{hour + min10, 3, 0, 200},
+			{hour + 2*min10, 4, 0, nil}, // split: up without a response time
+			{2 * hour, 0, 2, nil},
+		} {
+			for _, table := range []string{"heartbeats_10m", "heartbeats_1h"} {
+				if _, err := s.W.ExecContext(ctx, "INSERT INTO "+table+" VALUES (?, ?, ?, ?, 0, ?, NULL, NULL)", m.ID, b.bucket, b.up, b.down, b.ms); err != nil {
+					t.Fatalf("row %d: %v", i, err)
+				}
+			}
+		}
+	}
+	if _, err := s.DeleteMonitor(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := s.OverviewTotals10m(ctx, OverviewTotals10mParams{Split: hour + 2*min10, Since: hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []OverviewTotals10mRow{
+		{ID: 1, Name: "a", Type: "http", Hour: hour, Up: 4, Down: 1, MsSum: 700, MsN: 4},
+		{ID: 1, Name: "a", Type: "http", Hour: hour, IsCurrent: 1, Up: 4},
+		{ID: 1, Name: "a", Type: "http", Hour: 2 * hour, IsCurrent: 1, Down: 2},
+	}
+	if !slices.Equal(rows, want) {
+		t.Errorf("10m = %+v, want %+v", rows, want)
+	}
+	month, err := s.OverviewTotals1h(ctx, hour)
+	if err != nil || !slices.Equal(month, []OverviewTotals1hRow{{Up: 8, Down: 3}}) {
+		t.Errorf("1h = %+v, %v", month, err)
 	}
 }
 

@@ -188,3 +188,19 @@ func TestBasePath(t *testing.T) {
 		t.Errorf("cookie path %q, want /", c.Path)
 	}
 }
+
+// BaseURL goes into alerts, so it must join with a path and must not carry a password.
+func TestBaseURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                 "",
+		"https://example.com":              "https://example.com",
+		"http://example.com:8080/":         "http://example.com:8080",
+		"https://example.com/noct/":        "https://example.com/noct",
+		"https://user:pw@example.com/noct": "https://example.com/noct",
+	} {
+		cfg, err := ParseConfig(in, "")
+		if err != nil || cfg.BaseURL() != want {
+			t.Errorf("%q: %q err %v, want %q", in, cfg.BaseURL(), err, want)
+		}
+	}
+}

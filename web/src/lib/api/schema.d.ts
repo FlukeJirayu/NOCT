@@ -242,6 +242,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Uptime and response time of all monitors together, last 24 h
+         * @description Every number is an average per monitor first, then across monitors, so a monitor
+         *     that is checked often does not weigh more. Uptime counts every monitor type and
+         *     follows the rules of `MonitorStats`. Response time counts `http` monitors only.
+         *     History of a paused monitor counts; deleted monitors do not.
+         */
+        get: operations["getOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/monitors/{monitorId}/heartbeats": {
         parameters: {
             query?: never;
@@ -896,6 +919,58 @@ export interface components {
             certExpiresAt: string | null;
             certIssuer: string | null;
         };
+        Overview: {
+            /**
+             * @description The last 24 h, over every monitor with data in it. The window starts on a
+             *     10 minute edge, so it covers up to 24 h 10 min.
+             */
+            current: components["schemas"]["OverviewTotals"];
+            /**
+             * @description The last 24 h minus the 24 h before, each number over only the monitors that have
+             *     data for it in both windows, so adding a monitor does not move it.
+             */
+            change: components["schemas"]["OverviewChange"];
+            /**
+             * @description One per clock hour (UTC), oldest first, each over every monitor with data in that
+             *     hour. The last is the hour in progress, and the start of the `current` window can
+             *     fall in no point.
+             */
+            points: components["schemas"]["OverviewPoint"][];
+            /**
+             * @description Percent over 30 days, of every monitor with data. It reads hourly rollups from a
+             *     full hour, so it can differ slightly from `uptime30d` in `MonitorStats`.
+             */
+            uptime30d: number | null;
+            /** @description The `http` monitor with the highest average response time over the last 24 h; the lowest id wins a tie */
+            slowest: components["schemas"]["OverviewSlowest"] | null;
+        };
+        OverviewTotals: {
+            /** @description Percent, 2 decimals. null = no data */
+            uptime: number | null;
+            /** @description Average of `http` monitors. null = no data */
+            avgResponseMs: number | null;
+        };
+        OverviewChange: {
+            /** @description Percentage points, 2 decimals. null = no monitor has data in both windows */
+            uptime: number | null;
+            /** @description Milliseconds, negative = faster. null = no `http` monitor has data in both windows */
+            avgResponseMs: number | null;
+        };
+        OverviewPoint: {
+            /**
+             * Format: date-time
+             * @description Start of the hour
+             */
+            time: string;
+            uptime: number | null;
+            avgResponseMs: number | null;
+        };
+        OverviewSlowest: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            avgResponseMs: number;
+        };
         StatusChange: {
             /** Format: date-time */
             time: string;
@@ -1549,6 +1624,27 @@ export interface operations {
                     "application/json": {
                         items: components["schemas"]["RecentChange"][];
                     };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Overview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
                 };
             };
             401: components["responses"]["Unauthorized"];

@@ -1,6 +1,7 @@
 import { redirect, error } from '@sveltejs/kit';
 import { resolve } from '$app/paths';
 import { api } from '#lib/api/client.js';
+import { returnPath } from '#lib/return-path.js';
 import type { components } from '#lib/api/schema.js';
 import type { LayoutLoad } from './$types';
 
@@ -9,6 +10,7 @@ export const ssr = false;
 export const prerender = false;
 
 // Route guard: first run goes to /setup, no session goes to /login, a session skips both.
+// /login gets the page that was asked for in ?next=, and the guard opens it once there is a session.
 // Kept while the server is away, so the app stays on screen and the page can offer a retry.
 let last: { user: components['schemas']['User'] } | null = null;
 const unavailable = () => last ?? error(503, 'server unavailable');
@@ -30,10 +32,14 @@ export const load: LayoutLoad = async ({ url }) => {
 	const me = await api.GET('/auth/me').catch(() => null);
 	if (!me || (!me.data && me.response.status !== 401)) return unavailable();
 	if (me.data) {
-		if (url.pathname === login) redirect(307, resolve('/'));
+		if (url.pathname === login)
+			redirect(307, returnPath(url.searchParams.get('next'), resolve('/')));
 		return (last = { user: me.data });
 	}
 	last = null;
-	if (url.pathname !== login) redirect(307, login);
+	if (url.pathname !== login) {
+		const next = url.pathname + url.search;
+		redirect(307, next === resolve('/') ? login : `${login}?next=${encodeURIComponent(next)}`);
+	}
 	return { user: null };
 };
