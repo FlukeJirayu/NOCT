@@ -174,7 +174,7 @@
 				<p role="status" class="flex items-center gap-1.5">
 					{#if monitors.connected}
 						<span class="size-2 rounded-full bg-status-up" aria-hidden="true"></span>{L.live}
-					{:else}{t.home.reconnecting}{/if}
+					{:else}{@render warn(t.home.reconnecting)}{/if}
 					{#if lastChecked}<span>· {L.lastChecked(seconds.format(lastChecked))}</span>{/if}
 				</p>
 			{/if}
@@ -353,13 +353,7 @@
 	{/if}
 
 	{#if !noMonitors}
-		<!-- Dimmed while the live connection is down: the header says so, and the numbers may be old. -->
-		<div
-			class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5 {monitors.loaded &&
-			!monitors.connected
-				? 'opacity-60'
-				: ''}"
-		>
+		<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
 			<StatTile
 				class="max-sm:col-span-2"
 				label={T.health}
