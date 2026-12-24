@@ -49,7 +49,32 @@ const th = {
 		delta: {
 			points: (n: number) => `${n > 0 ? '+' : ''}${n} จุด`,
 			count: (n: number) => `${n > 0 ? '+' : ''}${n}`,
-			vsDayBefore: 'เทียบกับ 24 ชม. ก่อนหน้า'
+			vsDayBefore: 'เทียบกับ 24 ชม. ก่อนหน้า',
+			basis: 'เทียบ 24 ชม. ก่อน',
+			faster: (ms: string) => `เร็วขึ้น ${ms}`,
+			slower: (ms: string) => `ช้าลง ${ms}`,
+			none: 'ไม่เปลี่ยน',
+			better: 'ดีขึ้น',
+			worse: 'แย่ลง',
+			sameMonitors: 'เทียบกับ 24 ชม. ก่อนหน้า นับเฉพาะ monitor ที่มีข้อมูลทั้งสองช่วง'
+		},
+		metrics: {
+			response: 'Response เฉลี่ย',
+			uptime: 'Uptime 24\u00a0ชม.',
+			uptime30d: 'Uptime 30 วัน',
+			slowest: 'Monitor ที่ช้าสุด',
+			httpOnly: 'เฉพาะ monitor แบบ HTTP · 24 ชม. ที่ผ่านมา',
+			allTypes: 'monitor ทุกชนิด · 24 ชม. ที่ผ่านมา',
+			tileScope: 'monitor ทุกชนิด',
+			tileFailed: 'โหลดไม่สำเร็จ',
+			stale: 'อัปเดตไม่สำเร็จ กำลังแสดงตัวเลขล่าสุดที่มี',
+			range: (min: string, max: string) => `ต่ำสุด ${min} · สูงสุด ${max}`,
+			noHttp: 'ยังไม่มี monitor แบบ HTTP',
+			noResults: 'ไม่มีผลการเช็คใน 24 ชม. ที่ผ่านมา',
+			noResponse: 'ไม่มีการเช็ค HTTP ที่สำเร็จใน 24 ชม. ที่ผ่านมา',
+			uptimeLine: 'Uptime',
+			hourly: (what: string, min: string, max: string) =>
+				`${what} รายชั่วโมง ใน 24 ชม. ที่ผ่านมา ต่ำสุด ${min} สูงสุด ${max}`
 		},
 		health: {
 			title: 'สุขภาพ service',
@@ -58,13 +83,34 @@ const th = {
 			monitors: 'Monitor',
 			containers: 'Container',
 			cell: (name: string, state: string) => `${name} · ${state}`,
-			noDocker: 'ไม่ได้เชื่อมต่อ Docker จึงแสดงเฉพาะ monitor',
 			idle: 'พักหรือหยุด',
 			byType: 'จำนวนตามชนิด'
 		},
+		projects: {
+			title: 'Container แยกตาม project',
+			containers: (n: number) => `${n} container`,
+			showAll: (n: number) => `ดูทั้ง ${n} project`,
+			more: (n: number) => `+${n} container`,
+			allRunning: 'ทำงานอยู่ทั้งหมด',
+			counts: {
+				stopped: (n: number) => `หยุด ${n}`,
+				restarting: (n: number) => `กำลัง restart ${n}`,
+				unhealthy: (n: number) => `unhealthy ${n}`,
+				starting: (n: number) => `health กำลังเริ่ม ${n}`,
+				nearLimit: (n: number) => `ใกล้ชน limit ${n}`,
+				growing: (n: number) => `RAM โตต่อเนื่อง ${n}`,
+				idle: (n: number) => `พักหรือหยุด ${n}`
+			},
+			ramPartial: (size: string, read: number, of: number) =>
+				`${size} · อ่านได้ ${read} จาก ${of} container`,
+			stale: 'อัปเดตไม่สำเร็จ กำลังแสดงสถานะล่าสุดที่มี',
+			ram: (size: string) => `RAM ${size}`,
+			ramOfServer: (size: string, percent: string) => `${size} · ${percent} ของ RAM เซิร์ฟเวอร์`,
+			noRam: 'ไม่มีค่า RAM ที่อ่านได้'
+		},
 		tiles: {
 			health: 'สุขภาพ',
-			healthOf: (up: number, active: number) => `ปกติ ${up} จาก ${active} ตัวที่ทำงาน`,
+			healthOf: (up: number, active: number) => `${up}/${active} ตัวที่เช็ก`,
 			allPaused: 'ไม่มีตัวที่กำลังเช็ก',
 			paused: (n: number) => (n ? `พักไว้ ${n}` : 'ไม่มีที่พักไว้'),
 			pending: (n: number) => `รอผล ${n}`,
@@ -100,7 +146,7 @@ const th = {
 			attach: 'ผูกช่องทางกับ monitor',
 			attachBody: 'เปิด monitor กดแก้ไข แล้วเลือกช่องทางในหัวข้อ “ส่งแจ้งเตือนไปที่”'
 		},
-		container: (project: string) => (project ? `container · โปรเจกต์ ${project}` : 'container'),
+		container: (project: string) => (project ? `container · project ${project}` : 'container'),
 		nearLimit: (used: string, pct: number, limit: string) =>
 			`RAM ${used} คิดเป็น ${pct}% ของ limit ${limit}`,
 		growing: (perDay: string) => `RAM โตต่อเนื่อง ราว ${perDay} ต่อวัน`,
@@ -110,7 +156,14 @@ const th = {
 		ramOf: (used: string, total: string) => `${used} จาก ${total}`,
 		events: 'เหตุการณ์ล่าสุด',
 		noEvents: 'ยังไม่มีการเปลี่ยนสถานะ',
-		top: 'Container ที่ใช้ RAM มากสุด',
+		ram: {
+			title: 'RAM แยกตาม container',
+			others: (n: number) => `container อื่น (${n})`,
+			free: 'ว่าง (รวม cache ที่คืนได้)',
+			onlyContainers: 'แถบนี้เทียบเฉพาะระหว่าง container เพราะอ่าน RAM ของเครื่องไม่ได้',
+			approximate: 'container รายงาน RAM รวมกันมากกว่าที่เซิร์ฟเวอร์นับว่าใช้ แถบนี้จึงเป็นค่าโดยประมาณ',
+			percent: (n: number) => (n < 1 ? '<1%' : `${Math.round(n)}%`)
+		},
 		seeAll: 'ดูทั้งหมด'
 	},
 	typeShort: {
@@ -128,6 +181,12 @@ const th = {
 		hours: (n: number) => `${n} ชม.`,
 		days: (n: number) => `${n} วัน`
 	},
+	ago: {
+		now: () => 'เมื่อครู่',
+		minutes: (n: number) => `${n} นาที`,
+		hours: (n: number) => `${n} ชม.`,
+		days: (n: number) => `${n} วัน`
+	},
 	bar: {
 		empty: 'ยังไม่มีผลการเช็ค',
 		summary: (n: number, parts: string) => `ผล ${n} ครั้งล่าสุด: ${parts}`
@@ -136,19 +195,68 @@ const th = {
 		search: 'ค้นหาชื่อหรือ URL',
 		all: 'ทั้งหมด',
 		statusFilter: 'กรองตามสถานะ',
+		typeFilter: 'กรองตามประเภท',
+		allTypes: 'ทุกประเภท',
 		tagFilter: 'กรองตาม tag',
+		allTags: 'ทุก tag',
 		notAlerting: 'แจ้งเตือนไม่ถึงใคร',
 		noMatch: 'ไม่มี monitor ที่ตรงกับตัวกรอง',
 		clearFilters: 'ล้างตัวกรอง',
 		addFirst: 'เพิ่ม monitor แรก',
 		emptyHint: 'ยังไม่มี monitor เริ่มจากเว็บหรือ API ที่อยากเฝ้าดู',
 		actionsFor: (name: string) => `เพิ่มเติมสำหรับ ${name}: พักไว้ แก้ไข ลบ`,
-		subtitle: (n: number) => `${n} ตัว · เรียงตัวที่มีปัญหาไว้บนสุด`,
+		columns: {
+			name: 'ชื่อ',
+			status: 'สถานะ',
+			type: 'ประเภท',
+			response: 'Response ล่าสุด',
+			uptime: 'Uptime 24\u00a0ชม.',
+			recent: 'การเช็คล่าสุด',
+			actions: 'เพิ่มเติม'
+		},
+		sortBy: 'เรียงตาม',
+		sortOptions: {
+			status: { asc: 'ตัวที่มีปัญหาก่อน', desc: 'ตัวที่มีปัญหาไว้ท้าย' },
+			name: { asc: 'ชื่อ ก–ฮ', desc: 'ชื่อ ฮ–ก' },
+			response: { asc: 'Response ล่าสุด เร็วก่อน', desc: 'Response ล่าสุด ช้าก่อน' },
+			uptime: { asc: 'Uptime 24 ชม. ต่ำก่อน', desc: 'Uptime 24 ชม. สูงก่อน' }
+		},
+		lastChecked: (time: string) => `เช็คล่าสุด ${time}`,
+		subtitle: (n: number, column?: string) =>
+			`${n} ตัว · ${column ? `เรียงตาม ${column}` : 'เรียงตัวที่มีปัญหาไว้บนสุด'}`,
 		forSpan: (status: string, length: string) => `${status}มา ${length}`,
 		in24h: 'ใน 24 ชม.',
 		last: (ms: string) => `ล่าสุด: ${ms}`,
-		summary: (shown: number, total: number) =>
-			shown === total ? `${total} รายการ` : `${shown} จาก ${total} รายการ`
+		summary: (shown: number, total: number) => `แสดง ${shown} จาก ${total} monitor`
+	},
+	bulk: {
+		select: (name: string) => `เลือก ${name}`,
+		selectAll: (n: number) => `เลือกทั้งหมดที่แสดงอยู่ (${n})`,
+		region: 'Monitor ที่เลือก',
+		count: (n: number) => `เลือกไว้ ${n} ตัว`,
+		clear: 'ล้างที่เลือก',
+		attach: 'ผูกช่องทาง',
+		attachTitle: (n: number) => `ผูกช่องทางแจ้งเตือนกับ ${n} monitor`,
+		attachBody: 'เลือกช่องทางที่จะเพิ่ม ช่องทางที่ผูกไว้แล้วจะยังอยู่เหมือนเดิม',
+		attachConfirm: 'ผูก',
+		attaching: 'กำลังผูก…',
+		targets: (n: number) => `Monitor ที่เลือก ${n} ตัว`,
+		deleteTitle: (n: number) => `ลบ ${n} monitor?`,
+		deleteBody: 'ลบถาวร รวมประวัติการเช็คทั้งหมด ย้อนกลับไม่ได้',
+		deleteType: (n: number) => (n === 1 ? 'พิมพ์ชื่อ monitor เพื่อยืนยัน' : `พิมพ์ ${n} เพื่อยืนยัน`),
+		deleting: 'กำลังลบ…',
+		resultLabel: 'ผลการทำงาน',
+		result: (done: number, failed: number) =>
+			failed ? `สำเร็จ ${done} ตัว ไม่สำเร็จ ${failed} ตัว` : `สำเร็จ ${done} ตัว`,
+		reasons: {
+			not_found: 'ไม่พบแล้ว อาจถูกลบไปก่อนหน้านี้',
+			error: 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง'
+		},
+		problems: {
+			no_answer: 'Server ไม่ตอบกลับ บาง monitor อาจเปลี่ยนไปแล้ว ตรวจดูในรายการ',
+			channel_gone: 'ยังไม่ได้เปลี่ยนอะไร เพราะช่องทางที่เลือกไม่มีอยู่แล้ว',
+			refused: 'ยังไม่ได้เปลี่ยนอะไร เพราะ server ไม่รับคำขอ'
+		}
 	},
 	status: {
 		up: 'ปกติ',
@@ -169,7 +277,7 @@ const th = {
 		delete: 'ลบ',
 		uptime24h: 'uptime 24 ชม.',
 		noData: 'ยังไม่มีข้อมูล',
-		ms: (n: number) => `${n} ms`,
+		ms: (n: number) => `${n.toLocaleString(locale)} ms`,
 		notFound: 'ไม่พบ monitor นี้',
 		updateFailed: (name: string) => `เปลี่ยนสถานะของ ${name} ไม่สำเร็จ ลองใหม่อีกครั้ง`,
 		deleteFailed: 'ลบไม่สำเร็จ ลองใหม่อีกครั้ง',
@@ -302,6 +410,11 @@ const th = {
 		cert: 'cert หมดอายุ',
 		certDays: (d: number) => (d < 0 ? `หมดอายุแล้ว ${-d} วัน` : `อีก ${d} วัน`),
 		chartTitle: 'Response time (ms)',
+		response: 'Response time',
+		noValue: 'ไม่มีข้อมูล',
+		retrying: 'เช็คไม่ผ่าน กำลังเช็คซ้ำ',
+		checksFailed: (n: number, of: number) => `เช็คไม่ผ่าน ${n} จาก ${of} ครั้ง`,
+		checksMaintenance: (n: number, of: number) => `ปิดปรับปรุง ${n} จาก ${of} ครั้ง`,
 		chartLabel: (n: number, down: number) => `กราฟ response time ${n} จุด มีช่วงที่ล่ม ${down} จุด`,
 		noPoints: 'ยังไม่มีข้อมูลในช่วงนี้',
 		events: 'ประวัติสถานะ',
@@ -385,7 +498,8 @@ const th = {
 		lastError: (msg: string, at: string) => `ส่งไม่ถึงล่าสุด ${at}: ${msg}`,
 		deleteTitle: (name: string) => `ลบ ${name}`,
 		loadFailed: 'โหลดช่องทางแจ้งเตือนไม่สำเร็จ',
-		attachHint: 'ช่องทางจะได้รับข้อความจาก monitor ที่ผูกไว้เท่านั้น ผูกได้ในหน้าแก้ไขของแต่ละ monitor',
+		attachHint:
+			'ช่องทางจะได้รับข้อความจาก monitor ที่ผูกไว้เท่านั้น ผูกได้ในหน้าแก้ไขของแต่ละ monitor หรือเลือกหลายตัวในหน้า Monitor',
 		openMonitors: 'ไปที่ Monitor',
 		deleteBody: 'ลบช่องทางนี้และเลิกผูกกับทุก monitor ข้อความที่ค้างในคิวจะไม่ถูกส่ง',
 		actionsFor: (name: string) => `จัดการ ${name}`
@@ -396,11 +510,13 @@ const th = {
 		empty: 'Docker ยังไม่มี container',
 		noSearchMatch: 'ไม่มี container ที่ตรงกับตัวกรอง',
 		clearSearch: 'ล้างตัวกรอง',
+		projectGone: (name: string) => `ไม่มี container ใน project “${name}” แล้ว`,
+		showAll: 'ดูทั้งหมด',
 		all: 'ทั้งหมด',
 		stateFilter: 'กรองตามสถานะ',
 		kinds: { up: 'ปกติ', pending: 'ต้องดู', paused: 'หยุด' },
-		projectFilter: 'กรองตามกลุ่ม',
-		allProjects: 'ทุกกลุ่ม',
+		projectFilter: 'กรองตาม project',
+		allProjects: 'ทุก project',
 		gone: (names: string) => `ไม่พบ ${names} แล้ว container อาจถูกลบหรือเปลี่ยนชื่อ`,
 		editMonitor: 'แก้ไข monitor',
 		count: (shown: number, total: number) =>
@@ -410,14 +526,14 @@ const th = {
 		addMonitor: 'สร้าง monitor',
 		addGroupMonitor: 'สร้าง monitor รวม',
 		view: 'การแสดงผล',
-		grouped: 'รวมตามกลุ่ม',
+		grouped: 'รวมตาม project',
 		separate: 'แยกทีละตัว',
-		noProject: 'ไม่มีกลุ่ม',
+		noProject: 'ไม่มี project',
 		upOf: (up: number, total: number) => `ปกติ ${up}/${total}`,
 		selected: (n: number) => `เลือกแล้ว ${n} ตัว`,
 		searchPick: 'ค้นหา หรือพิมพ์ชื่อ container',
 		addTyped: (name: string) => `เพิ่ม ${name}`,
-		selectGroup: (name: string) => `เลือกทั้งกลุ่ม ${name}`,
+		selectGroup: (name: string) => `เลือกทั้ง project ${name}`,
 		replace: (n: number) => `ลบ monitor เดี่ยวเดิมของ container เหล่านี้ (${n} ตัว)`,
 		replaceHint: 'ลบถาวรรวมประวัติของ monitor เดิม ย้อนกลับไม่ได้ ถ้าไม่เลือก จะมีทั้งแบบแยกและแบบรวม',
 		actionsFor: (name: string) => `การทำงานของ ${name}`,
@@ -427,7 +543,8 @@ const th = {
 			restarting: 'กำลัง restart',
 			paused: 'พักไว้',
 			created: 'สร้างแล้ว ยังไม่เริ่ม',
-			dead: 'เสีย'
+			dead: 'เสีย',
+			removing: 'กำลังลบ'
 		} as Record<string, string>,
 		health: { healthy: 'healthy', unhealthy: 'unhealthy', starting: 'health กำลังเริ่ม' } as Record<
 			string,
@@ -446,6 +563,14 @@ const th = {
 		levelAll: 'ทุกระดับ',
 		levelWarn: 'Warning และ error',
 		levelError: 'Error เท่านั้น',
+		range: 'ช่วงเวลา',
+		rangeLive: 'ติดตาม log สด',
+		ranges: {
+			'15m': '15 นาทีล่าสุด',
+			'1h': '1 ชั่วโมงล่าสุด',
+			'6h': '6 ชั่วโมงล่าสุด',
+			'24h': '24 ชั่วโมงล่าสุด'
+		},
 		switchTo: 'เลือก container ที่จะอ่าน log',
 		tail: 'โหลดย้อนหลัง',
 		lines: (n: number) => `${n} บรรทัด`,
@@ -460,8 +585,12 @@ const th = {
 		someEnded: (names: string) => `log จบแล้ว: ${names}`,
 		lost: 'ขาดการเชื่อมต่อ',
 		noLines: 'ยังไม่มี log',
+		noLinesInRange: 'ไม่มี log ในช่วงเวลานี้',
+		loading: 'กำลังโหลด log',
 		noMatch: 'ไม่มีบรรทัดที่ตรงกับตัวกรอง',
 		trimmed: (n: number) => `แสดง ${n} บรรทัดล่าสุด บรรทัดเก่ากว่านั้นถูกตัดออก`,
+		cut: (n: number, names: string) =>
+			`${names && `${names}: `}โหลดได้สูงสุด ${n} บรรทัดล่าสุดของช่วงนี้ บรรทัดเก่ากว่านั้นอาจไม่แสดง`,
 		logLabel: (name: string) => `log ของ ${name}`
 	},
 	memory: {
@@ -481,7 +610,7 @@ const th = {
 		swap: (used: string, total: string) => `Swap ${used} / ${total}`,
 		containers: 'Container ทั้งหมด',
 		running: (n: number) => `${n} ตัวที่ทำงานอยู่`,
-		other: 'อื่น ๆ บนเครื่อง',
+		other: 'นอก container',
 		check: 'ต้องตรวจ',
 		checkUnit: 'รายการ',
 		growing: 'โตต่อเนื่อง',
@@ -620,7 +749,32 @@ const en: typeof th = {
 		delta: {
 			points: (n: number) => `${n > 0 ? '+' : ''}${n} pts`,
 			count: (n: number) => `${n > 0 ? '+' : ''}${n}`,
-			vsDayBefore: 'compared with the 24 h before'
+			vsDayBefore: 'compared with the 24 h before',
+			basis: 'vs previous 24 h',
+			faster: (ms: string) => `${ms} faster`,
+			slower: (ms: string) => `${ms} slower`,
+			none: 'No change',
+			better: 'better',
+			worse: 'worse',
+			sameMonitors: 'compared with the 24 h before, only monitors with data in both'
+		},
+		metrics: {
+			response: 'Average response',
+			uptime: 'Uptime 24 h',
+			uptime30d: 'Uptime 30 d',
+			slowest: 'Slowest monitor',
+			httpOnly: 'HTTP monitors only · last 24 h',
+			allTypes: 'All monitor types · last 24 h',
+			tileScope: 'All monitor types',
+			tileFailed: 'Failed to load',
+			stale: 'Could not refresh, showing the last numbers',
+			range: (min: string, max: string) => `Low ${min} · High ${max}`,
+			noHttp: 'No HTTP monitors yet',
+			noResults: 'No check results in the last 24 h',
+			noResponse: 'No successful HTTP check in the last 24 h',
+			uptimeLine: 'Uptime',
+			hourly: (what: string, min: string, max: string) =>
+				`${what} per hour in the last 24 h, lowest ${min}, highest ${max}`
 		},
 		health: {
 			title: 'Service health',
@@ -631,9 +785,30 @@ const en: typeof th = {
 			monitors: 'Monitors',
 			containers: 'Containers',
 			cell: (name: string, state: string) => `${name} · ${state}`,
-			noDocker: 'Docker is not connected, so only monitors are shown',
 			idle: 'Paused or stopped',
 			byType: 'Count by type'
+		},
+		projects: {
+			title: 'Containers by project',
+			containers: (n: number) => (n === 1 ? '1 container' : `${n} containers`),
+			showAll: (n: number) => `Show all ${n} projects`,
+			more: (n: number) => `+${n} more`,
+			allRunning: 'All running',
+			counts: {
+				stopped: (n: number) => `${n} stopped`,
+				restarting: (n: number) => `${n} restarting`,
+				unhealthy: (n: number) => `${n} unhealthy`,
+				starting: (n: number) => `${n} starting`,
+				nearLimit: (n: number) => `${n} near limit`,
+				growing: (n: number) => `${n} with growing RAM`,
+				idle: (n: number) => `${n} paused or stopped`
+			},
+			ramPartial: (size: string, read: number, of: number) =>
+				`${size} · ${read} of ${of} containers read`,
+			stale: 'Could not refresh, showing the last known state',
+			ram: (size: string) => `${size} of RAM`,
+			ramOfServer: (size: string, percent: string) => `${size} · ${percent} of server RAM`,
+			noRam: 'No RAM reading'
 		},
 		tiles: {
 			health: 'Health',
@@ -684,7 +859,16 @@ const en: typeof th = {
 		ramOf: (used: string, total: string) => `${used} of ${total}`,
 		events: 'Recent events',
 		noEvents: 'No status changes yet',
-		top: 'Containers using the most RAM',
+		ram: {
+			title: 'RAM by container',
+			others: (n: number) => `Other containers (${n})`,
+			free: 'Free (including cache)',
+			onlyContainers:
+				'The bar only compares containers with each other, because the server’s RAM cannot be read',
+			approximate:
+				'Containers report more RAM than the server counts as used, so this bar is approximate',
+			percent: (n: number) => (n < 1 ? '<1%' : `${Math.round(n)}%`)
+		},
 		seeAll: 'See all'
 	},
 	typeShort: {
@@ -702,6 +886,12 @@ const en: typeof th = {
 		hours: (n: number) => `${n} h`,
 		days: (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 	},
+	ago: {
+		now: () => 'now',
+		minutes: (n: number) => `${n} min`,
+		hours: (n: number) => `${n} h`,
+		days: (n: number) => `${n} d`
+	},
 	bar: {
 		empty: 'No check results yet',
 		summary: (n: number, parts: string) => `Last ${n} results: ${parts}`
@@ -710,21 +900,70 @@ const en: typeof th = {
 		search: 'Search name or URL',
 		all: 'All',
 		statusFilter: 'Filter by status',
+		typeFilter: 'Filter by type',
+		allTypes: 'All types',
 		tagFilter: 'Filter by tag',
+		allTags: 'All tags',
 		notAlerting: 'Alerts reach nobody',
 		noMatch: 'No monitors match the filters',
 		clearFilters: 'Clear filters',
 		addFirst: 'Add your first monitor',
 		emptyHint: 'No monitors yet. Start with a website or API you want to watch.',
 		actionsFor: (name: string) => `More for ${name}: pause, edit, delete`,
-		subtitle: (n: number) => `${n} ${n === 1 ? 'monitor' : 'monitors'} · problems first`,
+		columns: {
+			name: 'Name',
+			status: 'Status',
+			type: 'Type',
+			response: 'Last response',
+			uptime: 'Uptime 24\u00a0h',
+			recent: 'Recent checks',
+			actions: 'More'
+		},
+		sortBy: 'Sort by',
+		sortOptions: {
+			status: { asc: 'Problems first', desc: 'Problems last' },
+			name: { asc: 'Name, A to Z', desc: 'Name, Z to A' },
+			response: { asc: 'Last response, fastest first', desc: 'Last response, slowest first' },
+			uptime: { asc: 'Uptime 24 h, lowest first', desc: 'Uptime 24 h, highest first' }
+		},
+		lastChecked: (time: string) => `Last check ${time}`,
+		subtitle: (n: number, column?: string) =>
+			`${n} ${n === 1 ? 'monitor' : 'monitors'} · ${column ? `sorted by ${column.toLowerCase()}` : 'problems first'}`,
 		forSpan: (status: string, length: string) => `${status} for ${length}`,
 		in24h: 'in 24 h',
 		last: (ms: string) => `Last: ${ms}`,
 		summary: (shown: number, total: number) =>
-			shown === total
-				? `${total} ${total === 1 ? 'monitor' : 'monitors'}`
-				: `${shown} of ${total} monitors`
+			`Showing ${shown} of ${total} ${total === 1 ? 'monitor' : 'monitors'}`
+	},
+	bulk: {
+		select: (name: string) => `Select ${name}`,
+		selectAll: (n: number) => `Select all shown (${n})`,
+		region: 'Selected monitors',
+		count: (n: number) => `${n} selected`,
+		clear: 'Clear selection',
+		attach: 'Attach channels',
+		attachTitle: (n: number) => `Attach channels to ${n} ${n === 1 ? 'monitor' : 'monitors'}`,
+		attachBody: 'Choose the channels to add. Channels that are already attached stay.',
+		attachConfirm: 'Attach',
+		attaching: 'Attaching…',
+		targets: (n: number) => `${n} selected ${n === 1 ? 'monitor' : 'monitors'}`,
+		deleteTitle: (n: number) => `Delete ${n} ${n === 1 ? 'monitor' : 'monitors'}?`,
+		deleteBody: 'This also deletes their whole check history. It cannot be undone.',
+		deleteType: (n: number) =>
+			n === 1 ? 'Type the monitor name to confirm' : `Type ${n} to confirm`,
+		deleting: 'Deleting…',
+		resultLabel: 'Result',
+		result: (done: number, failed: number) =>
+			failed ? `${done} done, ${failed} failed` : `${done} done`,
+		reasons: {
+			not_found: 'Not found, probably already deleted',
+			error: 'Something went wrong, try again'
+		},
+		problems: {
+			no_answer: 'No answer from the server. Some monitors may have changed; check the list.',
+			channel_gone: 'Nothing was changed: a chosen channel no longer exists.',
+			refused: 'Nothing was changed: the server refused the request.'
+		}
 	},
 	status: {
 		up: 'Up',
@@ -745,7 +984,7 @@ const en: typeof th = {
 		delete: 'Delete',
 		uptime24h: '24 h uptime',
 		noData: 'No data yet',
-		ms: (n: number) => `${n} ms`,
+		ms: (n: number) => `${n.toLocaleString(locale)} ms`,
 		notFound: 'Monitor not found',
 		updateFailed: (name: string) => `Could not change ${name}. Try again.`,
 		deleteFailed: 'Could not delete it. Try again.',
@@ -887,6 +1126,13 @@ const en: typeof th = {
 					? 'in under a day'
 					: `in ${d} ${d === 1 ? 'day' : 'days'}`,
 		chartTitle: 'Response time (ms)',
+		response: 'Response time',
+		noValue: 'No data',
+		retrying: 'Failed check, retrying',
+		checksFailed: (n: number, of: number) =>
+			`${n} of ${of} ${of === 1 ? 'check' : 'checks'} failed`,
+		checksMaintenance: (n: number, of: number) =>
+			`${n} of ${of} ${of === 1 ? 'check' : 'checks'} in maintenance`,
 		chartLabel: (n: number, down: number) =>
 			`Response time chart, ${n} ${n === 1 ? 'point' : 'points'}, ${down} down`,
 		noPoints: 'No data in this range yet',
@@ -980,7 +1226,7 @@ const en: typeof th = {
 		deleteTitle: (name: string) => `Delete ${name}`,
 		loadFailed: 'Could not load the notification channels',
 		attachHint:
-			'A channel gets messages only from monitors it is attached to. Attach it on the edit page of each monitor.',
+			'A channel gets messages only from monitors it is attached to. Attach it on the edit page of a monitor, or select several in the monitor list.',
 		openMonitors: 'Go to monitors',
 		deleteBody:
 			'This deletes the channel and detaches it from every monitor. Messages still in the queue are not sent.',
@@ -992,11 +1238,13 @@ const en: typeof th = {
 		empty: 'Docker has no containers yet',
 		noSearchMatch: 'No containers match the filters',
 		clearSearch: 'Clear filters',
+		projectGone: (name: string) => `No containers in the project “${name}”`,
+		showAll: 'Show all',
 		all: 'All',
 		stateFilter: 'Filter by state',
 		kinds: { up: 'Running', pending: 'Warning', paused: 'Stopped' },
-		projectFilter: 'Filter by group',
-		allProjects: 'All groups',
+		projectFilter: 'Filter by project',
+		allProjects: 'All projects',
 		gone: (names: string) => `Not found: ${names}. It may have been removed or renamed.`,
 		editMonitor: 'Edit monitor',
 		count: (shown: number, total: number) =>
@@ -1010,12 +1258,12 @@ const en: typeof th = {
 		view: 'View',
 		grouped: 'Grouped',
 		separate: 'Separate',
-		noProject: 'No group',
+		noProject: 'No project',
 		upOf: (up: number, total: number) => `${up}/${total} up`,
 		selected: (n: number) => `${n} selected`,
 		searchPick: 'Search, or type a container name',
 		addTyped: (name: string) => `Add ${name}`,
-		selectGroup: (name: string) => `Select the whole group ${name}`,
+		selectGroup: (name: string) => `Select the whole project ${name}`,
 		replace: (n: number) => `Delete the separate monitors of these containers (${n})`,
 		replaceHint:
 			'This permanently deletes the old monitors and their history. It cannot be undone. If you leave it off, you keep both the separate monitors and the group monitor.',
@@ -1026,7 +1274,8 @@ const en: typeof th = {
 			restarting: 'Restarting',
 			paused: 'Paused',
 			created: 'Created, not started',
-			dead: 'Dead'
+			dead: 'Dead',
+			removing: 'Removing'
 		},
 		health: { healthy: 'healthy', unhealthy: 'unhealthy', starting: 'health starting' },
 		offTitle: 'Docker is not connected',
@@ -1042,6 +1291,14 @@ const en: typeof th = {
 		levelAll: 'All levels',
 		levelWarn: 'Warnings and errors',
 		levelError: 'Errors only',
+		range: 'Time',
+		rangeLive: 'Live tail',
+		ranges: {
+			'15m': 'Last 15 minutes',
+			'1h': 'Last hour',
+			'6h': 'Last 6 hours',
+			'24h': 'Last 24 hours'
+		},
 		switchTo: 'Choose the container to read logs from',
 		tail: 'Load last',
 		lines: (n: number) => `${n} lines`,
@@ -1056,8 +1313,12 @@ const en: typeof th = {
 		someEnded: (names: string) => `Log ended: ${names}`,
 		lost: 'Connection lost',
 		noLines: 'No log lines yet',
+		noLinesInRange: 'No log lines in this range',
+		loading: 'Loading the log',
 		noMatch: 'No lines match the filters',
 		trimmed: (n: number) => `Showing the latest ${n} lines. Older lines were removed.`,
+		cut: (n: number, names: string) =>
+			`${names && `${names}: `}Loaded the newest ${n} lines of this range. Older lines may be missing.`,
 		logLabel: (name: string) => `Log of ${name}`
 	},
 	memory: {
@@ -1077,7 +1338,7 @@ const en: typeof th = {
 		swap: (used: string, total: string) => `Swap ${used} / ${total}`,
 		containers: 'All containers',
 		running: (n: number) => `${n} running`,
-		other: 'Other on this server',
+		other: 'Outside containers',
 		check: 'Needs a look',
 		checkUnit: 'total',
 		growing: 'Keeps growing',

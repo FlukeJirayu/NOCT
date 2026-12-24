@@ -34,3 +34,64 @@ export function filterContainers<
 			(f.project === undefined || c.project === f.project)
 	);
 }
+
+type Named = { project: string; name: string };
+type CardContainer = Named & { state: string; health?: string | null };
+// Running, but its RAM use needs a look.
+export type RamWarning = Named & { reason: 'nearLimit' | 'growing' };
+
+type ContainerCondition =
+	'running' | 'stopped' | 'idle' | 'restarting' | 'unhealthy' | 'starting' | RamWarning['reason'];
+
+function conditionOf(c: CardContainer, warnings: RamWarning[]): ContainerCondition {
+	const kind = containerKind(c);
+	if (kind === 'paused') return c.state === 'exited' ? 'stopped' : 'idle';
+	if (kind === 'up') return find(warnings, c)?.reason ?? 'running';
+	if (c.state === 'restarting') return 'restarting';
+	return c.health === 'unhealthy' ? 'unhealthy' : 'starting';
+}
+
+const find = <T extends Named>(list: T[], c: Named) =>
+	list.find((x) => x.project === c.project && x.name === c.name);
+
+export const conditionKind = (c: ContainerCondition): ContainerKind =>
+	c === 'running' ? 'up' : c === 'stopped' || c === 'idle' ? 'paused' : 'pending';
+
+const cellRank = { pending: 0, up: 1, paused: 2 };
+
+// The overview's project cards: those with a container that needs a look first, then by
+// name; the containers without a project last. RAM does not decide the order: it changes
+// every minute, and cards must not trade places under the pointer. In a card the containers
+// that need a look come first, so cutting the list never hides them behind healthy ones.
+// usedBytes adds up the containers that were read; expected is how many should have been
+// (only running and paused ones use RAM).
+export function projectCards<T extends CardContainer>(
+	containers: T[],
+	memory: (Named & { usedBytes: number })[],
+	warnings: RamWarning[]
+) {
+	return groupByProject(containers)
+		.map(({ project, items: members }) => {
+			const items = members
+				.map((c) => ({ ...c, condition: conditionOf(c, warnings) }))
+				.sort(
+					(a, b) => cellRank[conditionKind(a.condition)] - cellRank[conditionKind(b.condition)]
+				);
+			const counts: Partial<Record<ContainerCondition, number>> = {};
+			for (const c of items) counts[c.condition] = (counts[c.condition] ?? 0) + 1;
+			const measurable = items.filter((c) => c.state === 'running' || c.state === 'paused');
+			const readings = measurable.flatMap((c) => find(memory, c) ?? []);
+			return {
+				project,
+				items,
+				counts,
+				problem: items.some((c) => conditionKind(c.condition) === 'pending'),
+				usedBytes: readings.reduce((n, m) => n + m.usedBytes, 0),
+				read: readings.length,
+				expected: measurable.length
+			};
+		})
+		.sort(
+			(a, b) => Number(!a.project) - Number(!b.project) || Number(b.problem) - Number(a.problem)
+		);
+}

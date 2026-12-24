@@ -36,25 +36,31 @@ func (s *Server) PublishBeats(beats []stats.Beat) {
 	}
 }
 
-// publishMonitor sends the monitor's current dashboard row. Errors only cost a stale row
-// until the client's next refetch, so they are logged.
-func (s *Server) publishMonitor(ctx context.Context, id int64) {
+// publishMonitor sends the current dashboard row of each monitor. Errors only cost a stale
+// row until the client's next refetch, so they are logged.
+func (s *Server) publishMonitor(ctx context.Context, ids ...int64) {
 	// Read and publish under one lock so a handler and the writer cannot send rows out of order.
 	publishMu.Lock()
 	defer publishMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	row, err := store.New(s.Store.R).GetMonitor(ctx, id)
+	rows := make([]store.Monitor, 0, len(ids))
+	for _, id := range ids {
+		row, err := store.New(s.Store.R).GetMonitor(ctx, id)
+		if err != nil {
+			s.Log.Warn("publish monitor", "monitor", id, "err", err)
+			continue
+		}
+		rows = append(rows, row)
+	}
+	items, err := s.summaries(ctx, rows)
 	if err != nil {
-		s.Log.Warn("publish monitor", "monitor", id, "err", err)
+		s.Log.Warn("publish monitor", "monitors", ids, "err", err)
 		return
 	}
-	items, err := s.summaries(ctx, []store.Monitor{row})
-	if err != nil {
-		s.Log.Warn("publish monitor", "monitor", id, "err", err)
-		return
+	for _, item := range items {
+		s.Hub.PublishMasked(eventMonitorUpdated, MonitorUpdatedEvent{Monitor: item}, MonitorUpdatedEvent{Monitor: maskSummary(item)})
 	}
-	s.Hub.PublishMasked(eventMonitorUpdated, MonitorUpdatedEvent{Monitor: items[0]}, MonitorUpdatedEvent{Monitor: maskSummary(items[0])})
 }
 
 // StreamEvents is never reached: NewHandler routes GET /events to the hub before the

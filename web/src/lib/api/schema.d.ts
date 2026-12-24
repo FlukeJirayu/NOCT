@@ -130,6 +130,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/monitors/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause, resume, delete or attach notifications to many monitors
+         * @description Does the same to each monitor as the request for one monitor. One monitor that
+         *     fails does not stop the others: the answer is 200 and names those that failed.
+         *     `attach` keeps the notifications a monitor already has and writes all links in one
+         *     transaction. A 422 means that nothing was changed.
+         */
+        post: operations["bulkMonitors"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/monitors/{monitorId}": {
         parameters: {
             query?: never;
@@ -468,6 +491,13 @@ export interface paths {
          *     Lines of different containers are not in time order in the first part: sort by
          *     `time`. ANSI colour codes are removed and lines over 16 KiB are cut.
          *
+         *     With `since`, only lines from that long ago until now are sent before the new
+         *     ones, and still at most `tail` per container. If the range holds more, the newest
+         *     `tail` lines are kept and the older ones left out, so the log has no gap before the
+         *     new lines. The server then sends `event: cut` with `data: {"container": "web"}`. It
+         *     also sends it when the range holds exactly `tail` lines, as Docker does not tell
+         *     the two apart. It relies on the Docker host's clock matching Noct's.
+         *
          *     When one container's log ends (it stopped, or was missing from the start) the
          *     server sends `event: ended` with `data: {"container": "web"}`. After the last one
          *     it sends `event: end` and closes. 404 means none of the containers exist. At most
@@ -618,6 +648,28 @@ export interface components {
             docker?: components["schemas"]["DockerConfig"];
             memory?: components["schemas"]["MemoryConfig"];
             metric?: components["schemas"]["MetricConfig"];
+        };
+        BulkInput: {
+            /** @description Monitor ids */
+            ids: number[];
+            /** @enum {string} */
+            action: "pause" | "resume" | "delete" | "attach";
+            /** @description The notifications to attach. Required for `attach`, refused for any other action */
+            notificationIds?: number[];
+        };
+        BulkResult: {
+            /** @description Includes monitors that were already in the requested state */
+            done: number[];
+            failed: components["schemas"]["BulkFailure"][];
+        };
+        BulkFailure: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description `error`: the server could not do it; the log says why
+             * @enum {string}
+             */
+            reason: "not_found" | "error";
         };
         HttpConfig: {
             /**
@@ -1446,6 +1498,32 @@ export interface operations {
             422: components["responses"]["ValidationError"];
         };
     };
+    bulkMonitors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkInput"];
+            };
+        };
+        responses: {
+            /** @description What was done, and what was not */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
     getMonitor: {
         parameters: {
             query?: never;
@@ -2018,6 +2096,8 @@ export interface operations {
                 /** @description Container name; repeat it for more containers */
                 name: string[];
                 tail?: number;
+                /** @description How far back to start. Without it, only `tail` limits the first part. */
+                since?: "15m" | "1h" | "6h" | "24h";
             };
             header?: never;
             path?: never;

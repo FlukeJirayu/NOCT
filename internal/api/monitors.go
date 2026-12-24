@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -86,13 +85,7 @@ func validateMonitor(in MonitorInput, notifs []store.ListNotificationRefsRow, do
 			add("timeoutSeconds", "must be less than retryIntervalSeconds")
 		}
 	}
-	if in.NotificationIds != nil {
-		for i, id := range *in.NotificationIds {
-			if !slices.ContainsFunc(notifs, func(n store.ListNotificationRefsRow) bool { return n.ID == id }) {
-				add(fmt.Sprintf("notificationIds.%d", i), "notification does not exist")
-			}
-		}
-	}
+	errs = append(errs, unknownNotifications(val(in.NotificationIds), notifs)...)
 	if len(errs) > 0 {
 		return monitorFields{}, errs
 	}
@@ -115,6 +108,15 @@ func validateMonitor(in MonitorInput, notifs []store.ListNotificationRefsRow, do
 		f.retryInterval = &v
 	}
 	return f, nil
+}
+
+func unknownNotifications(ids []int64, notifs []store.ListNotificationRefsRow) (errs []fieldError) {
+	for i, id := range ids {
+		if !slices.ContainsFunc(notifs, func(n store.ListNotificationRefsRow) bool { return n.ID == id }) {
+			errs = append(errs, fieldError{fmt.Sprintf("notificationIds.%d", i), "notification does not exist"})
+		}
+	}
+	return errs
 }
 
 func setNotifications(ctx context.Context, q *store.Queries, monitorID int64, ids []int64) error {
@@ -274,14 +276,22 @@ func (s *Server) DeleteMonitor(ctx context.Context, req DeleteMonitorRequestObje
 	} else if err != nil {
 		return nil, err
 	}
-	s.Runner.Remove(req.MonitorId) // stop checks and commit queued beats before the row goes
-	if _, err := s.Store.DeleteMonitor(ctx, req.MonitorId); err != nil {
+	if _, err := s.removeMonitor(ctx, req.MonitorId); err != nil {
 		return nil, err
 	}
-	id := req.MonitorId // request and event share a shape only by chance
+	return DeleteMonitor204Response{}, nil
+}
+
+// removeMonitor reports whether this call deleted the row; another request may be faster.
+func (s *Server) removeMonitor(ctx context.Context, id int64) (bool, error) {
+	s.Runner.Remove(id) // stop checks and commit queued beats before the row goes
+	n, err := s.Store.DeleteMonitor(ctx, id)
+	if err != nil || n == 0 {
+		return false, err
+	}
 	s.Hub.Publish(eventMonitorDeleted, MonitorDeletedEvent{MonitorId: id})
 	// shortcut: heartbeats, rollups and status_changes stay until the purge job.
-	return DeleteMonitor204Response{}, nil
+	return true, nil
 }
 
 func (s *Server) PauseMonitor(ctx context.Context, req PauseMonitorRequestObject) (PauseMonitorResponseObject, error) {
@@ -307,14 +317,19 @@ func (s *Server) ResumeMonitor(ctx context.Context, req ResumeMonitorRequestObje
 }
 
 func (s *Server) transition(ctx context.Context, id int64, apply func(context.Context, int64) error) (Monitor, error) {
-	if _, err := store.New(s.Store.R).GetMonitor(ctx, id); err != nil {
-		return Monitor{}, err
-	}
-	if err := apply(ctx, id); err != nil {
+	if err := s.applyExisting(ctx, id, apply); err != nil {
 		return Monitor{}, err
 	}
 	s.publishMonitor(ctx, id)
 	return s.reload(ctx, id)
+}
+
+// applyExisting is apply, or sql.ErrNoRows when there is no such monitor.
+func (s *Server) applyExisting(ctx context.Context, id int64, apply func(context.Context, int64) error) error {
+	if _, err := store.New(s.Store.R).GetMonitor(ctx, id); err != nil {
+		return err
+	}
+	return apply(ctx, id)
 }
 
 func (s *Server) reload(ctx context.Context, id int64) (Monitor, error) {
@@ -438,8 +453,8 @@ func (s *Server) summaries(ctx context.Context, rows []store.Monitor) ([]Monitor
 	}
 	uptime := map[int64]float32{}
 	for _, u := range sums {
-		if u.Up+u.Down > 0 {
-			uptime[u.MonitorID] = float32(math.Round(float64(u.Up)/float64(u.Up+u.Down)*10000) / 100)
+		if v := pct(u.Up, u.Down); v != nil {
+			uptime[u.MonitorID] = *v
 		}
 	}
 
