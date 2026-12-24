@@ -243,7 +243,7 @@
 					<p class="flex gap-4">
 						{#if downCount}
 							<span class="inline-flex items-center gap-1 text-sm font-medium text-status-down">
-								{t.status.down}
+								<CircleX class="size-4" aria-hidden="true" />{t.status.down}
 								{downCount}
 							</span>
 						{/if}
