@@ -894,6 +894,9 @@ scrape_configs:
 
 Under a sub-path, add `metrics_path: /noct/metrics`.
 
+**Request bodies.** Property names are case-sensitive: a name that differs from a real one only
+in upper or lower case, or that is given twice, gets a `422` that names it.
+
 **Live events.** `GET /api/v1/events` is a Server-Sent Events stream of heartbeats and
 monitor changes, with a `ping` event every 25 seconds so that a client can notice a dead
 connection. The web UI uses this same stream. A hidden browser tab pauses its live updates

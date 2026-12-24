@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"mime"
 	"net/http"
@@ -156,7 +159,10 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 			}
 		}
 
-		rr.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes) // validation buffers the whole body
+		// Validation buffers the whole body, and rewrites it when it fills in defaults; body keeps
+		// what the client sent.
+		var body bytes.Buffer
+		rr.Body = io.NopCloser(io.TeeReader(http.MaxBytesReader(w, r.Body, maxBodyBytes), &body))
 		err = openapi3filter.ValidateRequest(ctx, &openapi3filter.RequestValidationInput{
 			Request:    rr,
 			PathParams: params,
@@ -171,7 +177,21 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 		case errors.Is(err, os.ErrDeadlineExceeded): // the server's ReadTimeout
 			writeProblem(w, http.StatusRequestTimeout, "Request timeout", "request body was not received in time")
 			return
-		case err != nil:
+		}
+		if in := route.Operation.RequestBody; in != nil && body.Len() > 0 {
+			dec := json.NewDecoder(&body)
+			dec.UseNumber() // as validation does, or a number too large for a float64 ends the check
+			schema := in.Value.Content["application/json"].Schema
+			badKey, keyErr := checkKeys(dec, appendSchema(nil, schema), nil)
+			if badKey != nil { // before err, which would only say that the real key is missing
+				writeProblemValue(w, validation([]fieldError{*badKey}))
+				return
+			}
+			if err == nil {
+				err = keyErr
+			}
+		}
+		if err != nil {
 			writeProblemValue(w, validationProblem(err))
 			return
 		}
