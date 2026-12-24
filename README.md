@@ -385,7 +385,8 @@ Settings has a card that writes all monitors and notification channels to a JSON
 such a file on another Noct.
 
 1. On the old machine, open Settings and press **Export to a file**. Tick **Include passwords
-   and tokens** to move them too.
+   and tokens** to move everything. Without them, monitors that need a password, token or
+   address that is not in the file are not imported: create them again on the new machine.
 2. Install Noct on the new machine and create the admin account.
 3. There, open Settings and choose the file under **Import from a file**. Noct first shows what
    it would create, skip and refuse, and changes nothing until you press **Import**.
@@ -400,12 +401,15 @@ with the same settings, or for adding them to a Noct that already has others.
 | Monitors of every type with all their settings, tags and paused state | Check history, status changes and uptime |
 | Notification channels, and which monitor uses which | The admin account, sessions and API keys |
 | | Settings from environment variables, such as `PUBLIC_URL` |
+| | Which container made Noct create a `docker` monitor by itself. The import makes it a normal monitor, as if you had added it |
 
 **Secrets.** Without the option, these are left out, and `secrets` of each item lists them:
 - URLs are kept without passwords and query strings: the URL of an `http` or `metric` monitor
   keeps its scheme, host, port and path, and loses the user, password, query string and
-  fragment. A Noct push URL also loses its path, which has the token. If the path of another URL
-  is a secret, it is in the file.
+  fragment. A token inside a URL path stays in the file, except in these well-known addresses,
+  which are cut to the scheme, host and port: Noct push URLs (`/api/v1/push/...`, also
+  `/api/push/...`), Telegram bot (`/bot<id>:...`), Discord webhook (`/api/webhooks/...`) and
+  Slack webhook (`hooks.slack.com/services/...`).
 - the values of request headers (their names stay) and the body of an `http` monitor, and the
   token of a `push` monitor
 - everything in the URL of a webhook channel except the scheme, host and port
@@ -419,8 +423,10 @@ With the option, the file has all of them in plain text. Keep it in a safe place
 after the import.
 
 **What an import does with a missing secret:**
-- A monitor that lacks a part of its URL, a header value or the body is created paused. Enter the
-  value, then resume it. The other monitors run.
+- A monitor that lacks a part of its URL, a header value or the body is not created, because it
+  would check something else and could show **Up**. The result lists it with the missing parts.
+  Create it yourself, or export again with passwords and tokens. You can also write the values
+  into the file and import it again. All other monitors are created.
 - A channel is created and linked, but shows an error and cannot send until you enter the
   missing value. Then send a test message, which clears the error. Without only its signing
   secret, a webhook still sends, unsigned.
@@ -432,7 +438,8 @@ and name; one that exists is skipped. A name that occurs twice, in the file or i
 reported and not imported, so rename one first. An import never changes or deletes what is
 already there: updating existing monitors and channels from a file is not supported.
 
-**After the import** the monitors run at once, without a restart. A monitor that is down on the
+**After the import** the monitors start without a restart. Their first checks are spread over a
+minute, so that many monitors of one host do not reach it together. A monitor that is down on the
 new machine sends a normal alert after its retries. Stop the old Noct first if you do not want
 alerts from both.
 
@@ -992,6 +999,8 @@ curl -X POST 'https://new.example.com/api/v1/import?dryRun=true' \
   -H 'Authorization: Bearer noct_...' -H 'Content-Type: application/json' -d @noct.json
 ```
 
+- `secrets=true` with a session cookie instead of an API key also needs the header
+  `X-Requested-With: fetch`, as every write does.
 - `dryRun=true` answers what would happen and writes nothing.
 - The answer has `created` (counts), `skipped`, `failed` (with a `reason`), `needsSecrets` and
   `unlinked` (channels that could not be linked). One item that fails does not stop the others,
