@@ -263,7 +263,7 @@
 			</dd>
 			<!-- While down, the reason on the left is often the same text. -->
 			{#if latest && (status === 'up' || latest !== current?.message)}
-				<dt class="text-muted-foreground">{L.latestResult}</dt>
+				<dt class="text-muted-foreground">{L.latestMessage}</dt>
 				<dd class="wrap-anywhere tabular-nums">{latest}</dd>
 			{/if}
 			{#if data.monitor.docker?.containers.length}
