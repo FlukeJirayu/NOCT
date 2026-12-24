@@ -279,6 +279,13 @@ const th = {
 		deleteBody: 'ลบถาวร รวมประวัติการเช็คทั้งหมด ย้อนกลับไม่ได้ พิมพ์ชื่อ monitor เพื่อยืนยัน',
 		deleteConfirm: 'ลบถาวร',
 		invalid: 'ค่าไม่ถูกต้อง',
+		metricErrors: {
+			url: 'กรอก URL ที่ขึ้นต้นด้วย http:// หรือ https://',
+			metric: 'ใช้ได้เฉพาะตัวอักษรอังกฤษ ตัวเลข _ และ : ห้ามขึ้นต้นด้วยตัวเลข ยาวไม่เกิน 200 ตัวอักษร',
+			labels:
+				'ชื่อ label ใช้ได้เฉพาะตัวอักษรอังกฤษ ตัวเลข และ _ ห้ามขึ้นต้นด้วยตัวเลข ใส่ได้ไม่เกิน 20 label ค่าละไม่เกิน 500 ตัวอักษรและห้ามมี tab',
+			threshold: 'กรอกตัวเลข'
+		},
 		labelErrors: {
 			format: (line: string) => `“${line}” ต้องเขียนแบบ name=value`,
 			duplicate: (name: string) => `มี label “${name}” มากกว่า 1 บรรทัด ใช้ชื่อละ 1 บรรทัด`
@@ -839,6 +846,13 @@ const en: typeof th = {
 			'This permanently deletes the monitor and its whole check history. It cannot be undone. Type the monitor name to confirm.',
 		deleteConfirm: 'Delete permanently',
 		invalid: 'Invalid value',
+		metricErrors: {
+			url: 'Enter an http or https URL',
+			metric: 'Use letters, digits, _ and : only, not starting with a digit, up to 200 characters',
+			labels:
+				'In label names, use letters, digits and _ only, not starting with a digit. Use at most 20 labels, with values of up to 500 characters and no tabs',
+			threshold: 'Enter a number'
+		},
 		labelErrors: {
 			format: (line: string) => `Write “${line}” as name=value`,
 			duplicate: (name: string) => `“${name}” is on more than one line. Use each name once`

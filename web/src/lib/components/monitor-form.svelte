@@ -70,6 +70,14 @@
 	let busy = $state(false);
 	const L = t.monitor.fields;
 
+	// What to show for a 422 error. A metric field says what it expects; the rest show the
+	// server's text.
+	function errorText(key: keyof typeof errors, message: string) {
+		const own: Partial<Record<typeof key, string>> = t.monitor.metricErrors;
+		if (f.type === 'metric' && own[key]) return own[key];
+		return key === 'form' ? message : `${t.monitor.invalid}: ${message}`;
+	}
+
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		const bad = f.type === 'metric' && labelProblem(f.labels);
@@ -82,7 +90,10 @@
 			const p = await onsave(toInput(f), replace ? replaceable.map((m) => m.id) : []);
 			errors = {};
 			if (p) {
-				for (const err of p.errors ?? []) errors[formField(err.field)] ??= err.message;
+				for (const err of p.errors ?? []) {
+					const key = formField(err.field);
+					errors[key] ??= errorText(key, err.message);
+				}
 				if (!p.errors?.length) errors.form = p.title;
 			}
 		} catch {
@@ -95,7 +106,7 @@
 
 {#snippet err(key: keyof FormState)}
 	{#if errors[key]}<p id="{key}-error" class="text-sm text-destructive">
-			{t.monitor.invalid}: {errors[key]}
+			{errors[key]}
 		</p>{/if}
 {/snippet}
 
