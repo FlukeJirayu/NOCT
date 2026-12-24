@@ -89,7 +89,7 @@
 	{:else}
 		<p class="border-b px-4 py-3 text-sm text-muted-foreground sm:px-6">
 			{L.attachHint}
-			<a href={resolve('/monitors')} class="text-primary underline">{L.openMonitors}</a>
+			<a href={resolve('/monitors')} class="text-link underline">{L.openMonitors}</a>
 		</p>
 		<ul class="divide-y border-b">
 			{#each data.items as n (n.id)}
