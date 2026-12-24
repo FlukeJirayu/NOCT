@@ -18,6 +18,7 @@
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import MetricCard from '#lib/components/metric-card.svelte';
+	import RamBar from '#lib/components/ram-bar.svelte';
 	import Sparkline from '#lib/components/sparkline.svelte';
 	import StatTile from '#lib/components/stat-tile.svelte';
 	import StatusGrid from '#lib/components/status-grid.svelte';
@@ -26,6 +27,7 @@
 	import { containerKind } from '#lib/containers.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
+	import { keepSlots, ramSegments, TOP } from '#lib/ram-bar.js';
 	import { shortTime } from '#lib/short-time.js';
 	import type { Cell } from '#lib/status-grid.js';
 	import { statusLook } from '#lib/status-look.js';
@@ -318,6 +320,36 @@
 
 	const pct = (n: number, of: number) => (of > 0 ? (n / of) * 100 : 0);
 	const hostPct = $derived(host ? Math.round(pct(host.usedBytes, host.totalBytes)) : 0);
+	// Not reactive: only the next reading needs to know which colours were in use.
+	let ramSlots: string[] = [];
+	const ramBar = $derived.by(() => {
+		ramSlots = keepSlots(ramSlots, containers);
+		return ramSegments(containers, host, ramSlots);
+	});
+	const ramNote = $derived(
+		!host ? L.ram.onlyContainers : ramBar.approximate ? L.ram.approximate : undefined
+	);
+	const ramParts = $derived(
+		ramBar.parts.map((s) => {
+			const label =
+				s.kind === 'container'
+					? s.name
+					: s.kind === 'others'
+						? L.ram.others(containers.length - TOP)
+						: s.kind === 'outside'
+							? t.memory.other
+							: L.ram.free;
+			const size = formatBytes(s.bytes);
+			const percent = host && L.ram.percent(pct(s.bytes, host.totalBytes));
+			return {
+				...s,
+				label,
+				size,
+				percent,
+				title: [label, size, percent].filter(Boolean).join(' · ')
+			};
+		})
+	);
 	const monitorUrl = (id: number) => resolve('/monitors/[id]', { id: String(id) });
 </script>
 
@@ -813,29 +845,38 @@
 
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-2 flex items-center justify-between gap-3">
-				<h2 class="font-semibold">{L.top}</h2>
+				<h2 class="font-semibold">{L.ram.title}</h2>
 				<a href={resolve('/memory')} class="text-[0.8125rem] text-link hover:underline">
 					{L.seeAll}
 				</a>
 			</div>
-			{#if containers.length}
+			{#if containers.length && ramParts.length}
+				<RamBar parts={ramParts} />
+				{#if ramNote}<p class="mb-2 text-xs text-muted-foreground">{ramNote}</p>{/if}
 				<ul class="text-sm">
-					{#each containers.slice(0, 6) as c (c.name)}
-						<li class="border-t first:border-t-0">
+					{#each ramParts as p (p.color)}
+						<li>
 							<a
-								href={resolve('/containers/[name]', { name: c.name })}
-								class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-2.5 hover:bg-muted"
+								href={p.kind === 'container'
+									? resolve('/containers/[name]', { name: p.name })
+									: resolve('/memory')}
+								class="flex items-center gap-2 py-1.5 hover:bg-muted"
 							>
-								<span class="truncate font-mono text-[0.8125rem]">{c.name}</span>
-								<span class="tabular-nums">{formatBytes(c.usedBytes)}</span>
-								<span class="col-span-2 h-1.5 rounded-xs bg-accent" aria-hidden="true">
-									<span
-										class="block h-full rounded-xs {nearLimit(c)
-											? 'bg-status-pending'
-											: 'bg-primary'}"
-										style="width: {pct(c.usedBytes, c.limitBytes ?? containers[0].usedBytes)}%"
-									></span>
+								<span class="size-2 shrink-0 rounded-full {p.color}" aria-hidden="true"></span>
+								<span
+									class="min-w-0 flex-1 truncate {p.kind === 'container'
+										? 'font-mono text-[0.8125rem]'
+										: 'text-muted-foreground'}"
+									title={p.label}
+								>
+									{p.label}
 								</span>
+								<span class="tabular-nums">{p.size}</span>
+								{#if p.percent}
+									<span class="w-10 text-right text-muted-foreground tabular-nums">
+										{p.percent}
+									</span>
+								{/if}
 							</a>
 						</li>
 					{/each}
@@ -846,7 +887,9 @@
 						? t.memory.loadFailed
 						: memory.docker === 'off'
 							? t.memory.dockerOff
-							: t.memory.nothing}
+							: memory.docker === 'error'
+								? t.memory.dockerError
+								: t.memory.nothing}
 				</p>
 				{#if !memory}
 					<Button variant="outline" size="sm" class="mt-3" onclick={() => invalidate('app:memory')}>
