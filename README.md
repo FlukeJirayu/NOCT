@@ -14,19 +14,24 @@ its containers. It shows the results on a live dashboard and sends alerts to Dis
 Telegram, email or a signed webhook.
 
 > **Language:** the web UI is in Thai and English. It follows the browser's language until
-> you pick one with the TH/EN button. Alert messages are in Thai only for now. This README
-> and the API are in English.
+> you pick one with the TH/EN button. **Alert messages are in Thai in this version**, and no
+> setting changes that. Monitor names, most error details and the field names of the
+> webhook's JSON are not translated. This README and the API are in English.
 
 - **Small footprint:** a 31 MB distroless image that runs as a non-root user, with about
   25 MB RSS at 100 monitors checked every 60 s.
 - **No external services:** no database server, queue or cache. All state is in one
   data directory (see [Backup](#backup)).
 - **API first:** every UI action goes through a documented REST API
-  ([`api/openapi.yaml`](api/openapi.yaml)) that scripts can call with an API key.
+  ([`api/openapi.yaml`](api/openapi.yaml)). Scripts can call it with an API key, except for
+  [a few operations](#api-metrics-and-automation) that need the browser session.
 
 ## Contents
 
 - [Quick start](#quick-start)
+- [Upgrade](#upgrade)
+- [Roll back](#roll-back)
+- [Backup](#backup)
 - [Configuration](#configuration)
 - [Monitor types](#monitor-types)
 - [How a check becomes an alert](#how-a-check-becomes-an-alert)
@@ -40,48 +45,227 @@ Telegram, email or a signed webhook.
 
 ## Quick start
 
-No image or binary is published yet, so you build Noct from source. That needs Docker
-and the tools listed under [Development](#development).
+You need a machine with Docker. The image is for `linux/amd64` and `linux/arm64`.
+
+### 1. Start Noct
+
+With `docker run`:
 
 ```bash
-git clone https://github.com/FlukeJirayu/NOCT.git
-cd NOCT
-```
-
-Build the image, then run it with a named volume for the database:
-
-```bash
-make docker
 docker run -d --name noct --restart unless-stopped \
-  -p 8080:8080 -v noct-data:/data noct:dev
+  -p 8080:8080 -v noct-data:/data -e TZ=Etc/UTC \
+  ghcr.io/flukejirayu/noct:v0.1.0
 ```
 
-Open `http://SERVER:8080` and create the admin account. Setup asks for a setup token,
-so that a stranger who reaches the page first cannot become the admin. Noct writes the
-token to its log each time it starts with no user:
+Or with Docker Compose: save [`deploy/compose.yaml`](deploy/compose.yaml) in an empty
+directory, then start it there. The container and the volume get the same names as above, so
+the other commands in this README work for both.
 
 ```bash
-docker logs noct 2>&1 | grep setup_token
+curl -fLO https://raw.githubusercontent.com/FlukeJirayu/NOCT/v0.1.0/deploy/compose.yaml
 ```
 
-Setup works only once, while no user exists. A restart before setup makes a new token.
+```bash
+docker compose up -d
+```
+
+- **Version.** Pin a version tag, as above, so that Noct changes only when you decide. The
+  tag `latest` is the newest final release; it never points to a release candidate. All
+  versions are on the [releases page](https://github.com/FlukeJirayu/NOCT/releases).
+- **Time zone.** Set `TZ` to your own zone, for example `Europe/Berlin`. Times in alert
+  messages use it.
+- **Data.** Keep the volume. Without it, the database is lost when the container is
+  removed. To use a host directory (`-v /srv/noct:/data`) instead, give it to the image's
+  user first: `sudo chown 65532:65532 /srv/noct`.
 
 The image has a health check, so `docker ps` shows the container as `healthy` or
 `unhealthy`. See **Health check** under
 [API, metrics and automation](#api-metrics-and-automation).
 
-Keep the volume. Without it, the database is lost when the container is removed. To use
-a host directory (`-v /srv/noct:/data`) instead, give it to the image's user first:
-`sudo chown 65532:65532 /srv/noct`.
+### 2. Create the admin account
 
-To run without Docker, `make build` produces `bin/noct`. It keeps its data in `./data`
-unless `DATA_DIR` is set.
+Setup asks for a setup token, so that a stranger who reaches the page first cannot become
+the admin. Noct writes the token to its log each time it starts with no user:
+
+```bash
+docker logs noct 2>&1 | grep setup_token
+```
+
+Open `http://SERVER:8080`, choose a username and a password, and enter the last token shown.
+Setup works only once, while no user exists. A restart before setup makes a new token.
+
+On a server that the internet can reach, do not stay on plain `http`: see
+[Reverse proxy and HTTPS](#reverse-proxy-and-https).
+
+### 3. Get a first alert
+
+1. Open **Notifications** and select **Add channel**. Choose Discord, Telegram, Email or
+   Webhook, and fill in its fields. Leave **Attach to new monitors automatically** ticked,
+   then select **Save**.
+2. Select **Send test** next to the channel. The page shows `Test message sent`, and the
+   message arrives. It is in Thai and starts with `[🔔 ทดสอบ]`, which means "test". A webhook
+   gets JSON with `"event": "test"` instead. If sending fails, the page shows the reason.
+3. Open **Monitors** and select **Add monitor**. Enter a name, keep the type **HTTP(S)** and
+   enter the URL to watch. Check that your channel is ticked under **Send alerts to**, then
+   select **Save**.
+
+Noct checks a new monitor at once. It sends no message when the first check passes. To see
+a real alert, add a second monitor with the URL `http://localhost:9`, where nothing
+answers. With the default settings it is down after two failed checks, about a minute
+later, and Noct sends an alert that starts with `[🔴 Down]`. Delete that monitor afterwards.
+
+### Run a binary without Docker
+
+The [releases page](https://github.com/FlukeJirayu/NOCT/releases) has archives for Linux,
+macOS and Windows (amd64 and arm64), and `checksums.txt` with their SHA-256 sums. For
+example, on Linux amd64:
+
+```bash
+curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.1.0/noct_0.1.0_linux_amd64.tar.gz
+curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.1.0/checksums.txt
+sha256sum -c --ignore-missing checksums.txt
+tar -xzf noct_0.1.0_linux_amd64.tar.gz noct
+./noct
+```
+
+Noct keeps its data in `./data` unless `DATA_DIR` is set, and writes its log, with the setup
+token, to the terminal.
+
+### Build from source
+
+Install the tools listed under [Development](#development), then:
+
+```bash
+git clone https://github.com/FlukeJirayu/NOCT.git
+cd NOCT
+(cd web && pnpm install)
+make build    # bin/noct
+make docker   # or the image noct:dev, which needs Docker
+```
 
 `go install github.com/FlukeJirayu/NOCT/cmd/noct@latest` also works, but it builds
 without the web UI and serves only the API. The UI is compiled from `web/` and embedded
 by `make build`.
 
-### Backup
+## Upgrade
+
+Read the notes of the new version on the
+[releases page](https://github.com/FlukeJirayu/NOCT/releases) first. In the commands, replace
+`vX.Y.Z` with its tag. Write down the tag you run now, in case you have to
+[roll back](#roll-back):
+
+```bash
+docker inspect -f '{{.Config.Image}}' noct
+```
+
+If the new version changes the database schema, Noct first writes a backup into the data
+volume. See [Automatic backup before an upgrade](#automatic-backup-before-an-upgrade). It
+can be as large as the database, so check that the volume has that much free space. The
+backup of an earlier upgrade is deleted only after the new upgrade has succeeded; until
+then the volume holds the database and two backups.
+
+```bash
+docker run --rm -v noct-data:/data:ro busybox sh -c 'ls -lh /data; df -h /data'
+```
+
+The automatic backup is in the same volume as the database. To have a copy elsewhere, make
+[a backup](#backup) before you go on.
+
+With `docker run`, pull the new image, then replace the container. Use the same volume and
+the same options as before:
+
+```bash
+docker pull ghcr.io/flukejirayu/noct:vX.Y.Z
+```
+
+```bash
+docker stop noct
+docker rm noct
+docker run -d --name noct --restart unless-stopped \
+  -p 8080:8080 -v noct-data:/data -e TZ=Etc/UTC \
+  ghcr.io/flukejirayu/noct:vX.Y.Z
+```
+
+With Compose, change the tag in `compose.yaml`, then:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Without Docker, stop Noct, replace the `noct` binary, and start it again.
+
+Check the result:
+
+1. `docker ps` shows `healthy` within about a minute.
+2. The log has the new version, without the `v`, in the line `listening`. If the schema
+   changed, it also has the line `database backed up before upgrade` with the path of the
+   backup:
+
+   ```bash
+   docker logs noct 2>&1 | grep -E 'listening|database backed up before upgrade'
+   ```
+
+3. `http://SERVER:8080/api/v1/healthz` answers `"status":"ok"` and the same version.
+
+If the container keeps restarting, `docker logs noct` has the reason. When the backup could
+not be written, nothing was upgraded: free some space and start Noct again, or start the
+previous image.
+
+## Roll back
+
+What to do depends on whether the upgrade changed the database schema. Look for the backup
+line before you remove the container:
+
+```bash
+docker logs noct 2>&1 | grep 'database backed up before upgrade'
+```
+
+**No such line.** The schema did not change. Start the previous image tag with the same
+volume, as under [Upgrade](#upgrade). No data is lost. Do not restore a backup: one that you
+find in the volume is from an earlier upgrade.
+
+If the container was recreated since the upgrade, its old log is gone. Treat that case as
+"no such line" too. If the schema did change, the previous version does not start and does
+not touch the database. Its log says `was written by a newer Noct version`; then continue
+below. The `busybox` command under [Upgrade](#upgrade) lists the backup in the volume.
+
+**The line is there.** Restore the backup that it names. **Everything that changed after the
+upgrade is lost**: check results, monitors, channels, API keys and a changed password. To
+keep a copy of that state, make [a backup](#backup) first; only the newer version can open
+it.
+
+1. Stop Noct:
+
+   ```bash
+   docker stop noct
+   ```
+
+2. Restore the backup. Replace `8` with the number in the backup's file name:
+
+   ```bash
+   docker run --rm -v noct-data:/data -e N=8 busybox sh -c \
+     'b=/data/monitor-before-upgrade-schema-$N.db && test -f $b && rm -f /data/monitor.db* &&
+      cp $b /data/monitor.db && chown 65532:65532 /data/monitor.db && echo restored'
+   ```
+
+   If it does not print `restored`, do not go on. Without that backup file, the command
+   changes nothing.
+
+3. Start the previous image. With `docker run`, where `vX.Y.Z` is the previous tag:
+
+   ```bash
+   docker rm noct
+   docker run -d --name noct --restart unless-stopped \
+     -p 8080:8080 -v noct-data:/data -e TZ=Etc/UTC \
+     ghcr.io/flukejirayu/noct:vX.Y.Z
+   ```
+
+   With Compose, put the previous tag back in `compose.yaml` and run `docker compose up -d`.
+
+4. Check the version and the health as under [Upgrade](#upgrade).
+
+## Backup
 
 `noct backup [-data DIR] <file>` writes a consistent copy of the database to a new file.
 Noct can keep running. The command reads `DATA_DIR` like the server does and refuses to
@@ -111,7 +295,7 @@ Do not copy `monitor.db` alone while Noct is running. The database uses SQLite's
 write-ahead log, so recent writes live in `monitor.db-wal` until a checkpoint, and a
 copy of the main file alone can miss them or be inconsistent.
 
-#### Automatic backup before an upgrade
+### Automatic backup before an upgrade
 
 When a new version has to change the database schema, it first writes a backup to the data
 directory and logs its path:
@@ -125,7 +309,7 @@ example because the disk is full, Noct stops and does not upgrade the database. 
 successful upgrade only the newest of these backups is kept. It is in the same directory
 as the database, so it does not replace backups that you store elsewhere.
 
-#### Restore
+### Restore
 
 Stop Noct, replace `monitor.db` with the backup, and delete `monitor.db-wal` and
 `monitor.db-shm` if they exist. SQLite would otherwise apply the old log to the restored
@@ -134,13 +318,11 @@ file. With the image and volume above, for a backup `noct.db` in the current dir
 ```bash
 docker stop noct
 docker run --rm -v noct-data:/data -v "$PWD":/backup busybox sh -c \
-  'rm -f /data/monitor.db* && cp /backup/noct.db /data/monitor.db && chown 65532:65532 /data/monitor.db'
+  'test -f /backup/noct.db && rm -f /data/monitor.db* && cp /backup/noct.db /data/monitor.db && chown 65532:65532 /data/monitor.db'
 docker start noct
 ```
 
-To go back to the version you ran before an upgrade, restore
-`/data/monitor-before-upgrade-schema-<N>.db` in the same way, then start that version's
-image. Changes made after the upgrade are lost.
+To go back to the version you ran before an upgrade, see [Roll back](#roll-back).
 
 A version of Noct does not open a database that a newer one has upgraded. It exits
 without changing any file and logs this error:
@@ -149,11 +331,15 @@ without changing any file and logs this error:
 database /data/monitor.db was written by a newer Noct version: its schema version is 9, but this version supports only up to 8; run the newer Noct version, or restore a backup made by this version
 ```
 
-Run the newer version again, or restore a backup from before the upgrade.
+Run the newer version again, or restore a backup from before the upgrade as under
+[Roll back](#roll-back).
 
 ## Configuration
 
-All configuration is through environment variables. There is no config file.
+Configuration is through environment variables. There is no config file. Two settings also
+have a command-line flag, which overrides the variable: `-addr` for `ADDR` and `-data` for
+`DATA_DIR`. In a container, use the variables: the health check and commands run with
+`docker exec` do not see the flags.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -162,11 +348,36 @@ All configuration is through environment variables. There is no config file.
 | `TZ` | `Asia/Bangkok` | Time zone for times in alert messages. |
 | `ADDR` | `:8080` | Listen address. |
 | `DATA_DIR` | `/data` in the image, `./data` otherwise | Directory of `monitor.db`. Noct creates the database with mode `0600`. |
-| `DOCKER_HOST` | unset | Docker Engine API address: `tcp://host:port` or `unix:///path`. Turns on docker monitors, the Container page and memory readings per container. |
+| `DOCKER_HOST` | unset | Docker Engine API address: `tcp://host:port`, `http://host:port` (the same) or `unix:///path`. Turns on docker monitors, the Container page and memory readings per container. |
 | `DOCKER_AUTO_MONITOR` | `false` | `true`: Noct creates a docker monitor for each new container and deletes it once the container is gone. `project`: one monitor per Compose project instead. See [Automatic monitors](#automatic-monitors). Needs `DOCKER_HOST`. |
 
 Noct refuses to start if a value is invalid, for example a malformed `PUBLIC_URL` or
 `DOCKER_AUTO_MONITOR=true` without `DOCKER_HOST`.
+
+### Reverse proxy and HTTPS
+
+Noct does not serve HTTPS itself. On a public server, put a reverse proxy with a
+certificate in front of it:
+
+1. Set `PUBLIC_URL` to the address that users open, for example
+   `https://status.example.com`.
+2. Make the proxy redirect `http` to `https`. With an `https` `PUBLIC_URL`, the session
+   cookie is `Secure`, so browsers do not keep a login made over plain `http`, including one
+   at `http://SERVER:8080`.
+3. Make the proxy send `X-Forwarded-For`, and set `TRUSTED_PROXIES` to the address from which
+   the proxy connects to Noct. Otherwise all clients share one login rate limit. For a proxy
+   that runs on the Docker host itself, that address is normally the gateway of the
+   container's network:
+
+   ```bash
+   docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' noct
+   ```
+
+4. If the proxy runs on the same host, publish the port only there, with
+   `-p 127.0.0.1:8080:8080` (or that value under `ports` in Compose), so that nobody can go
+   around the proxy.
+
+Recreate the container to apply the changes.
 
 ### Serving under a sub-path
 
@@ -200,7 +411,7 @@ Every type has the same scheduling settings:
 
 - Check interval: 20 s to 24 h.
 - A separate retry interval while the monitor is pending.
-- Timeout.
+- Timeout. Push monitors do not use it.
 - Number of retries before the monitor counts as down.
 - Re-alert every N checks while down.
 - Invert: treat a passing check as a failure.
@@ -217,12 +428,15 @@ down    ──(passes)───────────────────�
 ```
 
 - **Alerts fire on confirmed changes only.** A confirmed change is up to down, or down
-  to up. A flap that recovers within the retries sends nothing.
+  to up. A new monitor also alerts if its first confirmed status is down, but not if it is
+  up. A flap that recovers within the retries sends nothing.
 - **Counters survive a restart.** The retry count, the last confirmed status and the
   alert queue are stored, and the next check continues from them.
 - **Delivery is queued and retried.** Each alert is delivered from a persistent queue.
-  A failed send is retried three more times with backoff, so an outage of the chat
-  service does not lose an alert.
+  A failed send is retried after 5 s, 30 s and 2 minutes. If the fourth attempt fails too,
+  Noct drops the alert, so an outage of the chat service that lasts longer than about 2.5
+  minutes can lose alerts. The Notifications page then shows `Last delivery failed` with the
+  reason, and the log has the line `notify gave up`.
 
 Raw check results are kept for 7 days. 10-minute rollups are kept for 30 days and
 1-hour rollups for a year. A background job purges expired rows in small batches, so
@@ -255,7 +469,8 @@ container fails while the group is already down, no new alert is sent. Use separ
 monitors where each container needs its own alert.
 
 Noct sends only `GET` requests to the Engine API. Even so, the raw Docker socket grants
-full control of the host, so put a read-only socket proxy in front of Noct:
+full control of the host, so put a read-only socket proxy in front of Noct.
+[`deploy/compose.yaml`](deploy/compose.yaml) contains this setup as commented lines:
 
 ```yaml
 services:
@@ -264,7 +479,7 @@ services:
     environment: { CONTAINERS: 1 } # GET /containers/* only; POST stays off
     volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
   noct:
-    image: noct:dev
+    image: ghcr.io/flukejirayu/noct:v0.1.0
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
       DOCKER_AUTO_MONITOR: "true"
@@ -312,7 +527,7 @@ default alert channels.
 ## Memory readings
 
 Every minute, Noct records how much memory the host uses and, with `DOCKER_HOST` set, how
-much each running container uses. The Memory page shows the latest reading, history for up
+much each running or paused container uses. The Memory page shows the latest reading, history for up
 to 30 days, the containers that use the most, and those that keep growing or use 80% or more
 of their limit. Select up to four containers to compare them in one chart.
 
@@ -353,8 +568,10 @@ the monitor form, and choose the host or up to 50 containers.
 **API keys.** Create a key in Settings and send it as `Authorization: Bearer noct_…`.
 - The server stores only the key's SHA-256 hash and shows the key once.
 - A revoked key stops working on its next request.
-- Keys cannot create keys, change the password or read container logs. Those actions
-  need the browser session.
+- A key works for every operation that needs a login, except these, which need the browser
+  session: change the password (`PUT /auth/password`), list, create and delete API keys
+  (`/api-keys`), list containers (`GET /containers`) and read container logs
+  (`GET /containers/logs`).
 
 **Prometheus.** `/metrics` exposes per-monitor gauges: up, status, response time,
 24-hour uptime ratio and certificate expiry. It accepts only API keys:
@@ -439,8 +656,8 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
  scripts ──▶│   │                 ▲                       │
             │   ▼                 │ SSE                   │
             │ runner ──▶ checkers (http/tcp/ping/dns/     │
-            │   │         docker) │                       │
-            │   ▼                 │                       │
+            │   │         docker/ │                       │
+            │   ▼         memory) │                       │
             │ state machine ──▶ stats writer ──▶ SQLite   │
             │                     │  (single writer, WAL) │
             │                     ▼                       │
@@ -469,6 +686,7 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
 |---|---|
 | `cmd/noct` | Entry point and the `reset-password`, `backup` and `healthcheck` commands |
 | `internal/api` | HTTP handlers, auth and CSRF middleware, SSE, container endpoints |
+| `internal/auth` | Passwords, sessions, API keys, the login rate limit and proxy settings |
 | `internal/check` | One checker per monitor type |
 | `internal/monitor` | Status state machine |
 | `internal/runner`, `internal/scheduler` | Check scheduling and live monitor state |
@@ -477,7 +695,9 @@ it, run the container with `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
 | `internal/docker` | Read-only Docker Engine API client |
 | `internal/memory` | Memory readings of the host and containers |
 | `internal/purge` | Retention job |
+| `internal/realtime` | Sends live events to SSE clients |
 | `internal/store` | SQLite access, migrations (goose) and generated queries |
+| `internal/webui` | Serves the embedded web UI, also under a sub-path |
 | `web` | SvelteKit (Svelte 5) single-page app, Tailwind and shadcn-svelte |
 
 ## Development
@@ -505,10 +725,13 @@ PURGE_1M=1 go test -run Million ./internal/purge   # 1M-row purge benchmark
 
 CI runs `make gen` and fails if that changes or adds a file. It then runs `make lint`,
 `make test` and `make build`, and checks that the built image serves the API and the web
-UI. The race detector needs cgo and a C compiler.
+UI, at the root and under a sub-path. The race detector needs cgo and a C compiler.
 
-No release has been published yet. `.goreleaser.yaml` is prepared to build Linux, macOS
-and Windows binaries (amd64 and arm64) and a multi-arch image once releases start.
+Pushing a tag `vX.Y.Z` publishes a release: `.github/workflows/release.yml` runs GoReleaser
+(`.goreleaser.yaml`), which builds the binaries and the multi-arch image. A tag such as
+`v0.1.0-rc.1` makes a pre-release and does not move the image tag `latest`.
+
+To report a vulnerability, see [`SECURITY.md`](SECURITY.md).
 
 ## License
 
@@ -521,3 +744,8 @@ distribute it, commercially or not, provided that you:
 The license also grants a patent license from each contributor. That patent license
 ends for anyone who sues over patents in this work. The software is provided "as is",
 without warranty.
+
+Licenses of the third-party software in the binary are in
+`licenses/THIRD-PARTY-NOTICES.txt` (in the image: `/licenses/THIRD-PARTY-NOTICES.txt`).
+Run `make notices` after you change a Go or web dependency; CI fails when the file is out
+of date.
