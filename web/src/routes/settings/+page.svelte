@@ -4,6 +4,7 @@
 	import Copy from '@lucide/svelte/icons/copy';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { api } from '#lib/api/client.js';
+	import { isHttpsRequired } from '#lib/api/errors.js';
 	import { copyText } from '#lib/clipboard.js';
 	import type { components } from '#lib/api/schema.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -58,7 +59,7 @@
 			} else if (response.status === 429) {
 				pw = { form: t.errors.tooManyAttempts(Number(response.headers.get('Retry-After')) || 60) };
 			} else {
-				pw = { form: t.errors.unknown };
+				pw = { form: isHttpsRequired(error) ? t.errors.httpsRequired : t.errors.unknown };
 			}
 		} catch {
 			pw = { form: t.errors.network };
@@ -103,7 +104,7 @@
 				const fields = new Set(error?.errors?.map((x) => x.field));
 				keyError = fields.has('expiresAt') ? L.expiryPast : L.nameRequired;
 			} else {
-				keyError = t.errors.unknown;
+				keyError = isHttpsRequired(error) ? t.errors.httpsRequired : t.errors.unknown;
 			}
 		} catch {
 			keyError = t.errors.network;

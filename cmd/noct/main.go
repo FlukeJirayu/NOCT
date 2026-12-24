@@ -68,6 +68,9 @@ func main() {
 		log.Error("config", "err", err)
 		os.Exit(1)
 	}
+	if cfg.Secure() && len(cfg.TrustedProxies) == 0 {
+		log.Warn("PUBLIC_URL is https but TRUSTED_PROXIES is unset: every login will be refused; set it to the address of the reverse proxy")
+	}
 	if os.Getenv("TZ") == "" { // alert times use TZ, default Asia/Bangkok
 		if loc, err := time.LoadLocation("Asia/Bangkok"); err == nil {
 			time.Local = loc
