@@ -183,8 +183,10 @@
 					<NativeSelect.Root
 						id="type"
 						bind:value={f.type}
-						onchange={(e: Event & { currentTarget: HTMLSelectElement }) =>
-							(f = withType(f, e.currentTarget.value as FormState['type']))}
+						onchange={(e: Event & { currentTarget: HTMLSelectElement }) => {
+							f = withType(f, e.currentTarget.value as FormState['type']);
+							errors = {}; // the types share fields, but not their rules
+						}}
 						disabled={lockType}
 						aria-describedby={lockType ? 'type-hint' : undefined}
 					>
