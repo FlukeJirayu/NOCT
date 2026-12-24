@@ -113,11 +113,16 @@ func jobs(t *testing.T, st *store.Store) (n, attempts int64) {
 }
 
 func start(st *store.Store, p *provider) (stop func()) {
+	_, stop = startWorker(st, p)
+	return stop
+}
+
+func startWorker(st *store.Store, p *provider) (w *Worker, stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
-	w := New(st, &http.Client{Transport: p}, quiet)
+	w = New(st, &http.Client{Transport: p}, quiet)
 	done := make(chan struct{})
 	go func() { w.Run(ctx); close(done) }()
-	return func() { cancel(); <-done }
+	return w, func() { cancel(); <-done }
 }
 
 // A job that failed before a restart is sent after it.
@@ -179,9 +184,12 @@ func TestGiveUpRecordsError(t *testing.T) {
 	mid, nid := setup(t, st)
 	enqueue(t, st, mid, "monitor.down")
 	p := &provider{fail: func(int) error { return errors.New("no route to host") }}
-	stop := start(st, p)
+	w, stop := startWorker(st, p)
 	defer stop()
 	waitFor(t, "give up", func() bool { n, _ := jobs(t, st); return n == 0 })
+	if sent, failed := w.Totals(); sent != 0 || failed != 1 {
+		t.Errorf("totals after giving up = %d sent, %d failed; want 0, 1", sent, failed)
+	}
 	if len(p.sent()) != 1+len(Backoff) {
 		t.Errorf("attempts = %d, want %d", len(p.sent()), 1+len(Backoff))
 	}
@@ -202,6 +210,27 @@ func TestGiveUpRecordsError(t *testing.T) {
 		n, _ := st.GetNotification(context.Background(), nid)
 		return n.LastError == nil
 	})
+	if sent, failed := w.Totals(); sent != 1 || failed != 1 {
+		t.Errorf("totals after a success = %d sent, %d failed; want 1, 1", sent, failed)
+	}
+}
+
+// A stored job that cannot be read is dropped, and counted as failed.
+func TestUnreadableJobCountsAsFailed(t *testing.T) {
+	st := openStore(t, filepath.Join(t.TempDir(), "db"))
+	defer func() { _ = st.Close() }()
+	mid, _ := setup(t, st)
+	enqueue(t, st, mid, "monitor.down")
+	if _, err := st.W.Exec("UPDATE notify_jobs SET payload = 'not json'"); err != nil {
+		t.Fatal(err)
+	}
+	p := &provider{fail: func(int) error { return nil }}
+	w, stop := startWorker(st, p)
+	defer stop()
+	waitFor(t, "job dropped", func() bool { n, _ := jobs(t, st); return n == 0 })
+	if sent, failed := w.Totals(); sent != 0 || failed != 1 || len(p.sent()) != 0 {
+		t.Errorf("totals = %d sent, %d failed, %d calls; want 0, 1, 0", sent, failed, len(p.sent()))
+	}
 }
 
 // readOnly makes every write to st fail, or work again. Reads keep working.

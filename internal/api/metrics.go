@@ -14,7 +14,7 @@ import (
 // Metrics serves Prometheus text format at /metrics (outside /api/v1). Only an API key
 // is accepted, never the session cookie.
 //
-// shortcut: hand-written text format for a few gauges instead of prometheus/client_golang;
+// shortcut: hand-written text format for a few series instead of prometheus/client_golang;
 // switch when histograms or Go runtime metrics are wanted.
 func (s *Server) Metrics() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -50,19 +50,25 @@ func (s *Server) Metrics() http.Handler {
 			writeProblem(w, http.StatusInternalServerError, "Internal server error", "")
 			return
 		}
+		queued, err := store.New(s.Store.R).CountNotifyJobs(r.Context())
+		if err != nil {
+			s.Log.Error("metrics", "err", err)
+			writeProblem(w, http.StatusInternalServerError, "Internal server error", "")
+			return
+		}
 		var b strings.Builder
-		gauge := func(name, help string) { fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s gauge\n", name, help, name) }
+		family := func(name, typ, help string) {
+			fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s %s\n", name, help, name, typ)
+		}
+		gauge := func(name, help string) { family(name, "gauge", help) }
+		counter := func(name, help string) { family(name, "counter", help) }
 
 		gauge("noct_build_info", "Build information.")
 		fmt.Fprintf(&b, "noct_build_info{version=%s} 1\n", quote(s.Version))
 
 		gauge("noct_monitor_up", "1 when the monitor's confirmed status is up, else 0.")
 		for _, m := range items {
-			up := 0
-			if m.Status == Up {
-				up = 1
-			}
-			fmt.Fprintf(&b, "noct_monitor_up{%s} %d\n", labels(m), up)
+			fmt.Fprintf(&b, "noct_monitor_up{%s} %d\n", labels(m), oneIf(m.Status == Up))
 		}
 		gauge("noct_monitor_status", "Current status of each monitor; the series with value 1 names it.")
 		for _, m := range items {
@@ -86,10 +92,38 @@ func (s *Server) Metrics() http.Handler {
 				fmt.Fprintf(&b, "noct_monitor_cert_expiry_timestamp_seconds{id=\"%d\",name=%s,type=%s} %d\n", row.ID, quote(row.Name), quote(row.Type), *row.CertExpiresAt/1000)
 			}
 		}
+
+		gauge("noct_notifications_queued", "Notifications waiting to be sent, including those waiting for a retry.")
+		fmt.Fprintf(&b, "noct_notifications_queued %d\n", queued)
+		sent, failed := s.Notifier.Totals()
+		counter("noct_notifications_total", "Notifications finished since Noct started, by result: sent, or failed for good after the last retry.")
+		fmt.Fprintf(&b, "noct_notifications_total{result=\"sent\"} %d\nnoct_notifications_total{result=\"failed\"} %d\n", sent, failed)
+
+		gauge("noct_database_writable", "1 while the health check can write to the database, else 0.")
+		fmt.Fprintf(&b, "noct_database_writable %d\n", oneIf(s.databaseWritable()))
+		counter("noct_heartbeat_write_failures_total", "Failed attempts to write check results to the database since Noct started.")
+		fmt.Fprintf(&b, "noct_heartbeat_write_failures_total %d\n", s.Writer.Failures())
+
+		gauge("noct_docker_up", "1 when the latest read of the container list worked, else 0. No series without DOCKER_HOST or before the first read.")
+		if snap := s.Memory.Latest(); s.Docker != nil && !snap.Time.IsZero() {
+			fmt.Fprintf(&b, "noct_docker_up %d\n", oneIf(snap.DockerErr == nil))
+		}
+		counter("noct_docker_request_failures_total", "Failed Docker API requests since Noct started. No series without DOCKER_HOST.")
+		if s.Docker != nil {
+			fmt.Fprintf(&b, "noct_docker_request_failures_total %d\n", s.Docker.Failures())
+		}
+
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(b.String()))
 	})
+}
+
+func oneIf(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func labels(m MonitorSummary) string {

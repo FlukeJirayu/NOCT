@@ -36,6 +36,9 @@ WHERE j.id IN (SELECT MIN(id) FROM notify_jobs GROUP BY notification_id)
   AND j.next_attempt_at <= ?
 ORDER BY j.id;
 
+-- name: CountNotifyJobs :one
+SELECT COUNT(*) FROM notify_jobs;
+
 -- name: DeleteNotifyJob :exec
 DELETE FROM notify_jobs WHERE id = ?;
 

@@ -135,6 +135,7 @@ func main() {
 		server.Notifier.Wake()
 	})
 	go writer.Run()
+	server.Writer = writer
 	server.Runner = runner.New(ctx, st, writer, check.NewChecker(dc, server.Memory.Latest).Probe, log)
 	if err := server.Runner.Start(); err != nil {
 		log.Error("load monitors", "err", err)
