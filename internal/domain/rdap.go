@@ -2,10 +2,12 @@ package domain
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -13,10 +15,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 
-	"github.com/FlukeJirayu/NOCT/internal/notify"
+	"golang.org/x/net/publicsuffix"
 )
 
 // DefaultBootstrapURL lists the RDAP servers of each top-level domain (RFC 9224).
@@ -39,9 +42,19 @@ const (
 	maxRegistrar   = 200 // characters
 )
 
-var errInvalidReply = errors.New("invalid reply from the server")
+// Every error that is stored is one of these texts, a timeout or a status code. Go's own text can
+// quote a remote server: the names in its certificate, or the host it redirects to.
+var (
+	errInvalidReply = errors.New("invalid reply from the server")
+	errConnection   = errors.New("connection failed")
+	errCertificate  = errors.New("certificate not trusted")
+	errNameNotFound = errors.New("server name not found")
+	errRefused      = errors.New("the server's address is not a public https address")
+	errRedirects    = errors.New("too many redirects")
+	errTooLarge     = errors.New("the server's reply is too large")
+)
 
-// Result of one lookup. Error is safe to store and show: it never has text from a reply.
+// Result of one lookup. Error is safe to store and show.
 type Result struct {
 	State      string
 	Error      string
@@ -68,25 +81,105 @@ type Client struct {
 }
 
 // NewClient makes a client that keeps the list of registries in dataDir. bootstrapURL must be
-// https, or http to a loopback address, which tests use.
+// https with a public address, or http to a loopback address, which tests use.
 func NewClient(bootstrapURL, dataDir, version string) (*Client, error) {
 	u, err := url.Parse(bootstrapURL)
-	if err != nil || !allowed(u, true) {
-		return nil, errors.New("RDAP_BOOTSTRAP_URL must be an https URL")
+	loopback := err == nil && u.Scheme == "http"
+	if err != nil || !allowed(u, loopback) {
+		return nil, errors.New("RDAP_BOOTSTRAP_URL must be an https URL with a public address")
 	}
-	return &Client{
-		bootstrapURL: bootstrapURL, loopback: u.Scheme == "http", cachePath: filepath.Join(dataDir, "rdap-dns.json"),
-		userAgent: "noct/" + version, transport: http.DefaultTransport.(*http.Transport).Clone(), timeout: 10 * time.Second, now: time.Now,
+	c := &Client{
+		bootstrapURL: bootstrapURL, loopback: loopback, cachePath: filepath.Join(dataDir, "rdap-dns.json"),
+		userAgent: "noct/" + version, transport: newTransport(http.ProxyFromEnvironment), timeout: 10 * time.Second, now: time.Now,
 		held: map[string]time.Time{},
-	}, nil
+	}
+	if loopback {
+		c.transport = http.DefaultTransport.(*http.Transport).Clone()
+	}
+	return c, nil
 }
 
+// transport connects to public addresses only, so that neither the list of registries nor a
+// redirect can make Noct send a request into the local network. The address is checked when
+// dialing, after the name is resolved. A proxy resolves names itself and may well be local, so a
+// request that uses one is only checked by allowed.
+type transport struct {
+	proxy           func(*http.Request) (*url.URL, error)
+	direct, proxied *http.Transport
+}
+
+func newTransport(proxy func(*http.Request) (*url.URL, error)) *transport {
+	t := &transport{proxy: proxy, direct: http.DefaultTransport.(*http.Transport).Clone(), proxied: http.DefaultTransport.(*http.Transport).Clone()}
+	t.direct.Proxy, t.proxied.Proxy = nil, proxy
+	t.direct.DialContext = (&net.Dialer{Control: publicOnly}).DialContext
+	return t
+}
+
+func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
+	u, err := t.proxy(r)
+	if err != nil {
+		return nil, errConnection
+	}
+	if u != nil {
+		return t.proxied.RoundTrip(r)
+	}
+	return t.direct.RoundTrip(r)
+}
+
+func publicOnly(_, address string, _ syscall.RawConn) error {
+	if a, err := netip.ParseAddrPort(address); err != nil || !public(a.Addr()) {
+		return errRefused
+	}
+	return nil
+}
+
+var (
+	// Not for the internet, but not covered by the methods of netip.Addr. The first is
+	// carrier-grade NAT.
+	reserved = []netip.Prefix{
+		netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("192.0.0.0/24"),
+		netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("198.51.100.0/24"),
+		netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("240.0.0.0/4"),
+		netip.MustParsePrefix("2001::/23"), netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("2002::/16"),
+	}
+	globalV6 = netip.MustParsePrefix("2000::/3")
+	nat64    = netip.MustParsePrefix("64:ff9b::/96") // an IPv4 address in the last 4 bytes
+)
+
+func public(ip netip.Addr) bool {
+	ip = ip.Unmap().WithZone("")
+	if nat64.Contains(ip) {
+		b := ip.As16()
+		ip = netip.AddrFrom4([4]byte(b[12:]))
+	}
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.Is6() && !globalV6.Contains(ip) {
+		return false
+	}
+	for _, p := range reserved {
+		if p.Contains(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+// allowed checks an address before the request. loopback is for tests: it also takes http to
+// this machine, and any https host.
 func allowed(u *url.URL, loopback bool) bool {
 	if u.Host == "" || u.User != nil {
 		return false
 	}
-	ip, err := netip.ParseAddr(u.Hostname())
-	return u.Scheme == "https" || loopback && u.Scheme == "http" && err == nil && ip.IsLoopback()
+	host := strings.TrimSuffix(u.Hostname(), ".")
+	ip, err := netip.ParseAddr(host)
+	if loopback {
+		return u.Scheme == "https" || u.Scheme == "http" && err == nil && ip.IsLoopback()
+	}
+	if err == nil {
+		return u.Scheme == "https" && public(ip)
+	}
+	// Not a local name, nor a number such as 127.1: its suffix is in the public suffix list.
+	suffix, icann := publicsuffix.PublicSuffix(strings.ToLower(host))
+	return u.Scheme == "https" && (icann || strings.Contains(suffix, "."))
 }
 
 // Lookup asks the registry of name, which must come from Of.
@@ -100,7 +193,7 @@ func (c *Client) Lookup(ctx context.Context, name string) Result {
 	}
 	// A server that asked for a pause gets one for all of its domains.
 	if wait := c.held[server].Sub(c.now()); wait > 0 {
-		return Result{State: Failed, Error: notify.StatusText(http.StatusTooManyRequests), RetryAfter: wait}
+		return Result{State: Failed, Error: statusError(http.StatusTooManyRequests).Error(), RetryAfter: wait}
 	}
 	body, status, retryAfter, err := c.get(ctx, strings.TrimSuffix(server, "/")+"/domain/"+url.PathEscape(name))
 	if status == http.StatusTooManyRequests && retryAfter == 0 {
@@ -115,7 +208,7 @@ func (c *Client) Lookup(ctx context.Context, name string) Result {
 	case status == http.StatusNotFound:
 		return Result{State: NotFound}
 	case status != http.StatusOK:
-		return Result{State: Failed, Error: notify.StatusText(status), RetryAfter: retryAfter}
+		return Result{State: Failed, Error: statusError(status).Error(), RetryAfter: retryAfter}
 	}
 	return parse(body)
 }
@@ -232,7 +325,7 @@ func (c *Client) fetchList(ctx context.Context) (time.Duration, error) {
 		return 0, err
 	}
 	if status != http.StatusOK {
-		return retryAfter, errors.New(notify.StatusText(status))
+		return retryAfter, statusError(status)
 	}
 	servers := c.parseList(body)
 	if servers == nil {
@@ -283,41 +376,67 @@ func (c *Client) get(ctx context.Context, address string) (body []byte, status i
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return nil, 0, 0, errors.New("invalid server address")
+		return nil, 0, 0, errRefused
 	}
 	req.Header.Set("User-Agent", c.userAgent)
 	req.Header.Set("Accept", "application/rdap+json, application/json")
-	redirected := false
 	client := &http.Client{Transport: c.transport, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		redirected = true
-		if len(via) > maxRedirects || !allowed(r.URL, c.loopback) {
-			return errors.New("refused")
+		if len(via) > maxRedirects {
+			return errRedirects
+		}
+		if !allowed(r.URL, c.loopback) {
+			return errRefused
 		}
 		return nil
 	}}
 	resp, err := client.Do(req)
-	switch {
-	case ctx.Err() != nil:
-		return nil, 0, 0, fmt.Errorf("timeout after %s", c.timeout)
-	case err != nil && redirected: // the error can name the host that the server sent us to
-		return nil, 0, 0, errors.New("could not follow the server's redirect")
-	case err != nil:
-		return nil, 0, 0, notify.ClientError(err)
+	if err != nil {
+		return nil, 0, 0, c.clean(ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, resp.StatusCode, c.retryAfter(resp.Header.Get("Retry-After")), nil
 	}
 	body, err = io.ReadAll(io.LimitReader(resp.Body, maxReply+1))
-	switch {
-	case ctx.Err() != nil:
-		return nil, 0, 0, fmt.Errorf("timeout after %s", c.timeout)
-	case err != nil:
-		return nil, 0, 0, errInvalidReply
-	case len(body) > maxReply:
-		return nil, 0, 0, errors.New("the server's reply is too large")
+	if err != nil {
+		return nil, 0, 0, c.clean(ctx, err)
+	}
+	if len(body) > maxReply {
+		return nil, 0, 0, errTooLarge
 	}
 	return body, resp.StatusCode, 0, nil
+}
+
+func statusError(code int) error {
+	if code == http.StatusTooManyRequests {
+		return errors.New("rate limited by the server")
+	}
+	return fmt.Errorf("server error %d", code)
+}
+
+// clean replaces an error of a request with one that has no text from outside.
+func (c *Client) clean(ctx context.Context, err error) error {
+	for _, own := range []error{errRefused, errRedirects} {
+		if errors.Is(err, own) {
+			return own
+		}
+	}
+	var timeout interface{ Timeout() bool }
+	var name *net.DNSError
+	var certificate *tls.CertificateVerificationError
+	var network *net.OpError
+	switch {
+	case ctx.Err() != nil, errors.As(err, &timeout) && timeout.Timeout():
+		return fmt.Errorf("timeout after %s", c.timeout)
+	case errors.As(err, &name) && name.IsNotFound:
+		return errNameNotFound
+	case errors.As(err, &certificate):
+		return errCertificate
+	case errors.As(err, &network), errors.Is(err, errConnection):
+		return errConnection
+	default:
+		return errInvalidReply
+	}
 }
 
 // retryAfter reads the header: seconds or a date.

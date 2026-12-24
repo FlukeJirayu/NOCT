@@ -2,10 +2,17 @@ package domain
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
+	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +20,8 @@ import (
 	"testing"
 	"time"
 )
+
+var quiet = log.New(io.Discard, "", 0)
 
 // marker stands for anything a server says. It must never be stored or logged.
 const marker = "SERVER-TEXT"
@@ -150,22 +159,21 @@ func TestLookupFailures(t *testing.T) {
 		want Result
 	}{
 		"404": {func(w http.ResponseWriter, _ *http.Request) { http.Error(w, marker, 404) }, Result{State: NotFound}},
-		"503": {func(w http.ResponseWriter, _ *http.Request) { http.Error(w, marker, http.StatusServiceUnavailable) }, Result{State: Failed, Error: "503 Service Unavailable"}},
+		"503": {func(w http.ResponseWriter, _ *http.Request) { http.Error(w, marker, http.StatusServiceUnavailable) }, Result{State: Failed, Error: "server error 503"}},
 		"429": {func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Retry-After", "7200")
 			http.Error(w, marker, http.StatusTooManyRequests)
-		}, Result{State: Failed, Error: "429 Too Many Requests", RetryAfter: 2 * time.Hour}},
+		}, Result{State: Failed, Error: "rate limited by the server", RetryAfter: 2 * time.Hour}},
 		"huge": {func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(make([]byte, maxReply+1)) }, Result{State: Failed, Error: "the server's reply is too large"}},
 		"cut": {func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Length", "99")
 			_, _ = io.WriteString(w, marker)
 		}, Result{State: Failed, Error: "invalid reply from the server"}},
-		"timeout":        {func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }, Result{State: Failed, Error: "timeout after 200ms"}},
-		"redirect http":  {location("http://" + marker + ".example/"), Result{State: Failed, Error: "could not follow the server's redirect"}},
-		"redirect ftp":   {location("ftp://127.0.0.1/" + marker), Result{State: Failed, Error: "could not follow the server's redirect"}},
-		"redirect https": {location("https://127.0.0.1:1/" + marker), Result{State: Failed, Error: "could not follow the server's redirect"}},
-		"redirect loop":  {location("/rdap/" + marker), Result{State: Failed, Error: "could not follow the server's redirect"}},
-		"bad redirect":   {location("http://[" + marker), Result{State: Failed, Error: "invalid reply from the server"}},
+		"timeout":       {func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }, Result{State: Failed, Error: "timeout after 200ms"}},
+		"redirect http": {location("http://" + marker + ".example/"), Result{State: Failed, Error: errRefused.Error()}},
+		"redirect ftp":  {location("ftp://127.0.0.1/" + marker), Result{State: Failed, Error: errRefused.Error()}},
+		"redirect loop": {location("/rdap/" + marker), Result{State: Failed, Error: errRedirects.Error()}},
+		"bad redirect":  {location("http://[" + marker), Result{State: Failed, Error: "invalid reply from the server"}},
 	} {
 		f := newFake(t, tc.h)
 		c := newTestClient(t, f, t.TempDir())
@@ -278,7 +286,7 @@ func TestBootstrapUnavailable(t *testing.T) {
 	c := newTestClient(t, f, t.TempDir())
 	for range 3 { // one fetch for all domains
 		r := c.Lookup(context.Background(), "example.com")
-		if r.State != Failed || r.Error != "list of registries: 502 Bad Gateway" || r.RetryAfter <= 0 || f.lists.Load() != 1 {
+		if r.State != Failed || r.Error != "list of registries: server error 502" || r.RetryAfter <= 0 || f.lists.Load() != 1 {
 			t.Errorf("%+v after %d fetches", r, f.lists.Load())
 		}
 	}
@@ -286,7 +294,8 @@ func TestBootstrapUnavailable(t *testing.T) {
 
 func TestBootstrapURL(t *testing.T) {
 	for u, ok := range map[string]bool{
-		DefaultBootstrapURL: true, "http://127.0.0.1:1/dns.json": true, "http://[::1]:1/": true,
+		DefaultBootstrapURL: true, "https://93.184.215.14/": true, "https://127.0.0.1/": false, "https://10.0.0.1/": false, "https://localhost/": false, "https://mirror.lan/": false, "https://127.1/": false,
+		"http://127.0.0.1:1/dns.json": true, "http://[::1]:1/": true,
 		"http://data.example/dns.json": false, "http://localhost/": false, "https://": false, "https://a:b@data.example/": false, "file:///etc/passwd": false, "": false,
 	} {
 		if _, err := NewClient(u, t.TempDir(), ""); (err == nil) != ok {
@@ -295,7 +304,152 @@ func TestBootstrapURL(t *testing.T) {
 	}
 	// With the real list, plain http is refused even to this machine.
 	c, _ := NewClient(DefaultBootstrapURL, t.TempDir(), "")
-	if list := c.parseList([]byte(`{"services":[[["com"],["http://127.0.0.1/"]],[["net"],["https://rdap.example/"]]]}`)); len(list) != 1 || list["net"] == "" {
+	if list := c.parseList([]byte(`{"services":[[["com"],["http://127.0.0.1/"]],[["net"],["https://127.0.0.1/","https://[::ffff:10.0.0.1]/","https://169.254.169.254/","https://rdap.example.com/"]],[["org"],["https://192.168.1.1/"]]]}`)); len(list) != 1 || list["net"] != "https://rdap.example.com/" {
 		t.Errorf("list = %v", list)
+	}
+}
+
+func TestPublic(t *testing.T) {
+	for ip, want := range map[string]bool{
+		"93.184.215.14": true, "2606:2800:21f::1": true, "2001:500:88::1": true, "::ffff:93.184.215.14": true, "64:ff9b::5db8:d70e": true,
+		"127.0.0.1": false, "::1": false, "::ffff:127.0.0.1": false, "::127.0.0.1": false, "10.1.2.3": false, "::ffff:10.1.2.3": false, "172.16.0.1": false,
+		"192.168.0.1": false, "169.254.169.254": false, "fe80::1": false, "fe80::1%en0": false, "100.64.0.1": false, "100.127.255.255": false,
+		"100.128.0.1": true, "fc00::1": false, "fd12::1": false, "224.0.0.1": false, "ff02::1": false, "0.0.0.0": false, "0.1.2.3": false, "::": false,
+		"255.255.255.255": false, "192.0.2.1": false, "2001:db8::1": false, "2002:7f00:1::1": false, "64:ff9b::7f00:1": false, "64:ff9b::a00:1": false, "64:ff9b:1::a00:1": false,
+	} {
+		if got := public(netip.MustParseAddr(ip)); got != want {
+			t.Errorf("public(%s) = %v", ip, got)
+		}
+	}
+}
+
+// production makes a client as it runs for users, except that it trusts the certificate of a TLS
+// server on this machine, which stands for a service in the local network, and that the name
+// example.com resolves to that server.
+func production(t *testing.T, proxy func(*http.Request) (*url.URL, error)) (c *Client, tr *transport, local *httptest.Server, hits *atomic.Int32) {
+	t.Helper()
+	hits = &atomic.Int32{}
+	local = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = io.WriteString(w, fixture)
+	}))
+	local.Config.ErrorLog = quiet
+	local.StartTLS()
+	t.Cleanup(local.Close)
+	c, err := NewClient(DefaultBootstrapURL, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.loadedAt = c.now()
+	tr = newTransport(proxy)
+	roots := x509.NewCertPool()
+	roots.AddCert(local.Certificate())
+	for _, h := range []*http.Transport{tr.direct, tr.proxied} {
+		h.TLSClientConfig = &tls.Config{RootCAs: roots}
+	}
+	resolve(tr.direct, local)
+	c.transport = tr
+	return c, tr, local, hits
+}
+
+func resolve(h *http.Transport, to *httptest.Server) {
+	dial := h.DialContext
+	h.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == "example.com:443" {
+			addr = to.Listener.Addr().String()
+		}
+		return dial(ctx, network, addr)
+	}
+}
+
+// redirecting answers for rdap.example.net and passes every other request on.
+type redirecting struct {
+	http.RoundTripper
+	to string
+}
+
+func (r redirecting) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host != "rdap.example.net" {
+		return r.RoundTripper.RoundTrip(req)
+	}
+	return &http.Response{StatusCode: 302, Header: http.Header{"Location": {r.to}}, Body: http.NoBody, Request: req}, nil
+}
+
+func noProxy(*http.Request) (*url.URL, error) { return nil, nil }
+
+// Neither the list nor a redirect can reach a server in the local network, by address or by name.
+func TestLocalNetworkUnreachable(t *testing.T) {
+	c, tr, local, hits := production(t, noProxy)
+	refused := func(what string) {
+		t.Helper()
+		if r := c.Lookup(t.Context(), "example.com"); r != (Result{State: Failed, Error: errRefused.Error()}) || hits.Load() != 0 {
+			t.Errorf("%s: %+v, %d requests arrived", what, r, hits.Load())
+		}
+	}
+	for _, target := range []string{local.URL, "https://example.com"} {
+		c.servers = map[string]string{"com": target}
+		refused("direct to " + target)
+		c.servers = map[string]string{"com": "https://rdap.example.net/"}
+		c.transport = redirecting{tr, target}
+		refused("redirect to " + target)
+		c.transport = tr
+	}
+
+	// Without the check at dialing, the same request arrives: the test is not refused by accident.
+	tr.direct.DialContext = (&net.Dialer{}).DialContext
+	resolve(tr.direct, local)
+	c.servers = map[string]string{"com": "https://example.com"}
+	if r := c.Lookup(t.Context(), "example.com"); r.State != OK || hits.Load() != 1 {
+		t.Errorf("without the check: %+v, %d requests", r, hits.Load())
+	}
+}
+
+// A proxy may be local. It gets public names only, never a local address.
+func TestProxy(t *testing.T) {
+	var asked []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+r.Host)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer proxy.Close()
+	u, _ := url.Parse(proxy.URL)
+	c, tr, local, _ := production(t, http.ProxyURL(u))
+	c.servers = map[string]string{"com": "https://example.com"}
+	if r := c.Lookup(t.Context(), "example.com"); r.State != Failed || len(asked) != 1 || asked[0] != "CONNECT example.com:443" {
+		t.Errorf("%+v, proxy got %v", r, asked)
+	}
+	c.servers = map[string]string{"com": "https://rdap.example.net/"}
+	for _, to := range []string{local.URL, "https://localhost/", "https://10.0.0.1/"} {
+		c.transport = redirecting{tr, to}
+		if r := c.Lookup(t.Context(), "example.com"); r.Error != errRefused.Error() || len(asked) != 1 {
+			t.Errorf("redirect to %s: %+v, proxy got %v", to, r, asked)
+		}
+	}
+}
+
+// Go's text for these errors quotes names that a server chose.
+func TestCleanErrors(t *testing.T) {
+	c, tr, local, _ := production(t, noProxy)
+	host := strings.ToLower(marker)
+	wrap := func(err error) error { return &url.Error{Op: "Get", URL: "https://" + marker, Err: err} }
+	for want, err := range map[error]error{
+		errNameNotFound: wrap(&net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", Name: marker, IsNotFound: true}}),
+		errConnection:   wrap(&net.OpError{Op: "dial", Err: errors.New(marker)}),
+		errInvalidReply: wrap(errors.New("malformed HTTP response " + marker)),
+	} {
+		if got := c.clean(t.Context(), err); !errors.Is(got, want) {
+			t.Errorf("clean(%v) = %v, want %v", err, got, want)
+		}
+	}
+	if got := c.clean(t.Context(), wrap(&net.DNSError{Name: marker, IsTimeout: true})).Error(); got != "timeout after 10s" {
+		t.Errorf("DNS timeout = %q", got)
+	}
+	// A real certificate for other names than the one asked for.
+	tr.direct.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, local.Listener.Addr().String())
+	}
+	c.servers = map[string]string{"com": "https://" + host + ".example.org"}
+	if r := c.Lookup(t.Context(), "example.com"); r != (Result{State: Failed, Error: "certificate not trusted"}) {
+		t.Errorf("wrong certificate: %+v", r)
 	}
 }

@@ -890,7 +890,12 @@ public domain name, Noct connects over `https` to:
   server of its own.
 
 After an error, Noct tries again after 1 hour, then 6 hours, then daily, or later if the server
-asks for that. A proxy in `HTTPS_PROXY` is used.
+asks for that.
+
+Noct refuses to connect to a private, loopback or other non-public address for a lookup, also
+when a public name points to one. With a proxy in `HTTPS_PROXY`, lookups go through the proxy,
+which resolves the names itself: Noct then refuses only a private address written in the URL, so
+limit what the proxy can reach.
 
 **To turn it off**, clear the option in each `http` monitor. Noct then makes none of these
 connections. A paused monitor makes none either.
