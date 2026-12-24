@@ -38,7 +38,9 @@
 			class="size-3.5 shrink-0 {tone ? colour[tone] : 'text-muted-foreground'}"
 			aria-hidden="true"
 		/>
-		<span class="truncate font-mono text-xs tracking-wider text-muted-foreground uppercase">
+		<span
+			class="truncate text-xs leading-5 text-muted-foreground in-[:lang(en)]:font-mono in-[:lang(en)]:tracking-wider in-[:lang(en)]:uppercase"
+		>
 			{label}
 		</span>
 	</span>
