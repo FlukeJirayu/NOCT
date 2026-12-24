@@ -162,6 +162,7 @@
 			{#if r.skipped.length}<p class="text-muted-foreground">
 					{(r.dryRun ? L.willSkip : L.skipped)(r.skipped.length)}
 				</p>{/if}
+			{#if r.dryRun && r.created.monitors}<p class="text-muted-foreground">{L.starts}</p>{/if}
 		</div>
 
 		{#snippet failed()}

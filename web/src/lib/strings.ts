@@ -755,7 +755,7 @@ const th = {
 		export: 'Export เป็นไฟล์',
 		includeSecrets: 'รวมรหัสผ่านและ token',
 		withoutSecrets:
-			'ไฟล์จะไม่มีรหัสผ่าน, token, header, body และ URL จะเหลือแค่ชื่อเครื่องกับ port ต้องกรอกส่วนที่ขาดใหม่หลัง import',
+			'ไฟล์จะไม่มีรหัสผ่าน, token, ค่าของ header และ body ส่วน URL จะถูกเก็บไว้โดยไม่มีรหัสผ่านและ query string และ URL ของ webhook จะเหลือแค่ชื่อเครื่องกับ port ต้องกรอกส่วนที่ขาดใหม่หลัง import',
 		withSecrets: 'ไฟล์จะมีรหัสผ่านและ token ทั้งหมดแบบอ่านได้ ใครมีไฟล์นี้ก็ใช้ได้',
 		confirmTitle: 'Export รหัสผ่านและ token ด้วย?',
 		confirmBody:
@@ -769,6 +769,7 @@ const th = {
 		summary: 'สรุปก่อน import',
 		done: 'Import เสร็จแล้ว',
 		willCreate: (m: number, c: number) => `จะสร้าง ${m} monitor และ ${c} ช่องทางแจ้งเตือน`,
+		starts: 'monitor ที่ไม่ได้หยุดไว้จะเริ่มเช็คทันที และแจ้งเตือนตามปกติถ้าใช้งานไม่ได้',
 		created: (m: number, c: number) => `สร้างแล้ว ${m} monitor และ ${c} ช่องทางแจ้งเตือน`,
 		willSkip: (n: number) => `จะข้าม ${n} รายการที่มีชื่อนี้อยู่แล้ว`,
 		skipped: (n: number) => `ข้าม ${n} รายการที่มีชื่อนี้อยู่แล้ว`,
@@ -782,8 +783,6 @@ const th = {
 		reasons: {
 			duplicate_in_file: 'ชื่อนี้ซ้ำกันในไฟล์',
 			duplicate_here: 'มีชื่อนี้มากกว่าหนึ่งรายการใน Noct เครื่องนี้',
-			type_differs: 'มีชื่อนี้อยู่แล้ว แต่เป็นคนละประเภท',
-			address_differs: 'ที่อยู่ต่างจากของเดิม จึงใช้รหัสผ่านเดิมต่อไม่ได้',
 			push_token_in_use: 'push token นี้มี monitor อื่นใช้อยู่',
 			invalid: 'ค่าไม่ถูกต้อง:',
 			error: 'server ทำไม่สำเร็จ ดูสาเหตุใน log ของ server'
@@ -1605,7 +1604,7 @@ const en: typeof th = {
 		export: 'Export to a file',
 		includeSecrets: 'Include passwords and tokens',
 		withoutSecrets:
-			'The file has no passwords, tokens, headers or bodies, and only the host and port of a URL. You enter the missing parts again after the import.',
+			'The file has no passwords, tokens, header values or bodies. URLs are kept without passwords and query strings, and webhook URLs only with host and port. You enter the missing parts again after the import.',
 		withSecrets:
 			'The file has every password and token in readable form. Anyone who has it can use them.',
 		confirmTitle: 'Export passwords and tokens too?',
@@ -1622,6 +1621,7 @@ const en: typeof th = {
 		done: 'Import finished',
 		willCreate: (m: number, c: number) =>
 			`Will create ${m} ${m === 1 ? 'monitor' : 'monitors'} and ${c} notification ${c === 1 ? 'channel' : 'channels'}`,
+		starts: 'Monitors that are not paused start at once and alert as usual if they are down.',
 		created: (m: number, c: number) =>
 			`Created ${m} ${m === 1 ? 'monitor' : 'monitors'} and ${c} notification ${c === 1 ? 'channel' : 'channels'}`,
 		willSkip: (n: number) =>
@@ -1638,8 +1638,6 @@ const en: typeof th = {
 		reasons: {
 			duplicate_in_file: 'This name is in the file more than once.',
 			duplicate_here: 'More than one item here has this name.',
-			type_differs: 'An item with this name exists, but has another type.',
-			address_differs: 'The address differs from the existing item, so its secrets cannot be kept.',
 			push_token_in_use: 'Another monitor uses this push token.',
 			invalid: 'Invalid value:',
 			error: 'The server could not do it. The server log has the cause.'
