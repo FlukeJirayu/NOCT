@@ -13,18 +13,23 @@
 <ul class="flex flex-wrap gap-1.5">
 	{#each cells as c (c.key)}
 		<li>
-			<a
+			<!-- Links are bigger on phones, to be easy to tap. -->
+			<svelte:element
+				this={c.href ? 'a' : 'span'}
 				href={c.href}
+				role={c.href ? undefined : 'img'}
 				title={c.label}
 				aria-label={c.label}
-				class="cell {c.state} flex size-11 items-center justify-center rounded-md outline-offset-2 outline-ring hover:outline-2 focus-visible:outline-2 sm:size-7"
+				class="cell {c.state} flex items-center justify-center rounded-md {c.href
+					? 'size-11 outline-offset-2 outline-ring hover:outline-2 focus-visible:outline-2 sm:size-7'
+					: 'size-7'}"
 			>
 				<!-- Every state carries an icon, so the colour is never the only signal. -->
 				{#if c.state === 'up'}<Check class="size-4" aria-hidden="true" />
 				{:else if c.state === 'down'}<X class="size-4" aria-hidden="true" />
 				{:else if c.state === 'pending'}<TriangleAlert class="size-4" aria-hidden="true" />
 				{:else if c.state === 'idle'}<Pause class="size-4" aria-hidden="true" />{/if}
-			</a>
+			</svelte:element>
 		</li>
 	{/each}
 </ul>

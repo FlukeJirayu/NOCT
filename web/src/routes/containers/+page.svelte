@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { invalidate } from '$app/navigation';
+	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CirclePause from '@lucide/svelte/icons/circle-pause';
@@ -29,19 +30,25 @@
 	let q = $state('');
 	let only = $state<ContainerKind | null>(null);
 	const ALL = '*'; // not a valid Compose project name
-	let project = $state(ALL);
+	// Kept in the URL as ?project=, empty for the containers without one.
+	const project = $derived(page.url.searchParams.get('project') ?? ALL);
+	function setProject(value: string) {
+		const query = value === ALL ? '' : `?project=${encodeURIComponent(value)}`;
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, plus a query
+		void goto(resolve('/containers') + query, { replace: true, reset: false });
+	}
 	const kinds: ContainerKind[] = ['up', 'pending', 'paused'];
 	const counts = $derived(Object.groupBy(data.containers, (c) => kind(c)));
 	// In the order of the groups below: by name, the containers without a project last.
 	const projects = $derived(groupByProject(data.containers).map((g) => g.project));
-	// A project that is gone after a reload must not leave the list empty.
-	const inProject = $derived(projects.includes(project) ? project : undefined);
+	const inProject = $derived(project === ALL ? undefined : project);
+	const projectGone = $derived(inProject !== undefined && !projects.includes(inProject));
 	const shown = $derived(filterContainers(data.containers, { q, kind: only, project: inProject }));
 	const filtered = $derived(!!q.trim() || only !== null || inProject !== undefined);
 	function clear() {
 		q = '';
 		only = null;
-		project = ALL;
+		if (project !== ALL) setProject(ALL);
 	}
 
 	const VIEW_KEY = 'noct.containers.view';
@@ -186,10 +193,14 @@
 					</Button>
 				{/each}
 			</div>
-			{#if projects.length > 1}
-				<NativeSelect.Root bind:value={project} size="sm" aria-label={L.projectFilter}>
+			{#if projects.length > 1 || inProject !== undefined}
+				<NativeSelect.Root
+					bind:value={() => project, setProject}
+					size="sm"
+					aria-label={L.projectFilter}
+				>
 					<NativeSelect.Option value={ALL}>{L.allProjects}</NativeSelect.Option>
-					{#each projects as p (p)}
+					{#each projectGone ? [...projects, project] : projects as p (p)}
 						<NativeSelect.Option value={p}>{p || L.noProject}</NativeSelect.Option>
 					{/each}
 				</NativeSelect.Root>
@@ -218,7 +229,12 @@
 		</div>
 		{#if shown.length === 0}
 			<div class="panel px-4 py-16 text-center">
-				{#if data.containers.length}
+				{#if data.containers.length && projectGone}
+					<p class="mb-3 wrap-anywhere text-muted-foreground">
+						{project ? L.projectGone(project) : L.noSearchMatch}
+					</p>
+					<Button variant="outline" onclick={clear}>{L.showAll}</Button>
+				{:else if data.containers.length}
 					<p class="mb-3 text-muted-foreground">{L.noSearchMatch}</p>
 					<Button variant="outline" onclick={clear}>{L.clearSearch}</Button>
 				{:else}

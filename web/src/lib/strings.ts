@@ -83,9 +83,30 @@ const th = {
 			monitors: 'Monitor',
 			containers: 'Container',
 			cell: (name: string, state: string) => `${name} · ${state}`,
-			noDocker: 'ไม่ได้เชื่อมต่อ Docker จึงแสดงเฉพาะ monitor',
 			idle: 'พักหรือหยุด',
 			byType: 'จำนวนตามชนิด'
+		},
+		projects: {
+			title: 'Container แยกตาม project',
+			containers: (n: number) => `${n} container`,
+			showAll: (n: number) => `ดูทั้ง ${n} project`,
+			more: (n: number) => `+${n} container`,
+			allRunning: 'ทำงานอยู่ทั้งหมด',
+			counts: {
+				stopped: (n: number) => `หยุด ${n}`,
+				restarting: (n: number) => `กำลัง restart ${n}`,
+				unhealthy: (n: number) => `unhealthy ${n}`,
+				starting: (n: number) => `health กำลังเริ่ม ${n}`,
+				nearLimit: (n: number) => `ใกล้ชน limit ${n}`,
+				growing: (n: number) => `RAM โตต่อเนื่อง ${n}`,
+				idle: (n: number) => `พักหรือหยุด ${n}`
+			},
+			ramPartial: (size: string, read: number, of: number) =>
+				`${size} · อ่านได้ ${read} จาก ${of} container`,
+			stale: 'อัปเดตไม่สำเร็จ กำลังแสดงสถานะล่าสุดที่มี',
+			ram: (size: string) => `RAM ${size}`,
+			ramOfServer: (size: string, percent: string) => `${size} · ${percent} ของ RAM เซิร์ฟเวอร์`,
+			noRam: 'ไม่มีค่า RAM ที่อ่านได้'
 		},
 		tiles: {
 			health: 'สุขภาพ',
@@ -125,7 +146,7 @@ const th = {
 			attach: 'ผูกช่องทางกับ monitor',
 			attachBody: 'เปิด monitor กดแก้ไข แล้วเลือกช่องทางในหัวข้อ “ส่งแจ้งเตือนไปที่”'
 		},
-		container: (project: string) => (project ? `container · โปรเจกต์ ${project}` : 'container'),
+		container: (project: string) => (project ? `container · project ${project}` : 'container'),
 		nearLimit: (used: string, pct: number, limit: string) =>
 			`RAM ${used} คิดเป็น ${pct}% ของ limit ${limit}`,
 		growing: (perDay: string) => `RAM โตต่อเนื่อง ราว ${perDay} ต่อวัน`,
@@ -464,11 +485,13 @@ const th = {
 		empty: 'Docker ยังไม่มี container',
 		noSearchMatch: 'ไม่มี container ที่ตรงกับตัวกรอง',
 		clearSearch: 'ล้างตัวกรอง',
+		projectGone: (name: string) => `ไม่มี container ใน project “${name}” แล้ว`,
+		showAll: 'ดูทั้งหมด',
 		all: 'ทั้งหมด',
 		stateFilter: 'กรองตามสถานะ',
 		kinds: { up: 'ปกติ', pending: 'ต้องดู', paused: 'หยุด' },
-		projectFilter: 'กรองตามกลุ่ม',
-		allProjects: 'ทุกกลุ่ม',
+		projectFilter: 'กรองตาม project',
+		allProjects: 'ทุก project',
 		gone: (names: string) => `ไม่พบ ${names} แล้ว container อาจถูกลบหรือเปลี่ยนชื่อ`,
 		editMonitor: 'แก้ไข monitor',
 		count: (shown: number, total: number) =>
@@ -478,14 +501,14 @@ const th = {
 		addMonitor: 'สร้าง monitor',
 		addGroupMonitor: 'สร้าง monitor รวม',
 		view: 'การแสดงผล',
-		grouped: 'รวมตามกลุ่ม',
+		grouped: 'รวมตาม project',
 		separate: 'แยกทีละตัว',
-		noProject: 'ไม่มีกลุ่ม',
+		noProject: 'ไม่มี project',
 		upOf: (up: number, total: number) => `ปกติ ${up}/${total}`,
 		selected: (n: number) => `เลือกแล้ว ${n} ตัว`,
 		searchPick: 'ค้นหา หรือพิมพ์ชื่อ container',
 		addTyped: (name: string) => `เพิ่ม ${name}`,
-		selectGroup: (name: string) => `เลือกทั้งกลุ่ม ${name}`,
+		selectGroup: (name: string) => `เลือกทั้ง project ${name}`,
 		replace: (n: number) => `ลบ monitor เดี่ยวเดิมของ container เหล่านี้ (${n} ตัว)`,
 		replaceHint: 'ลบถาวรรวมประวัติของ monitor เดิม ย้อนกลับไม่ได้ ถ้าไม่เลือก จะมีทั้งแบบแยกและแบบรวม',
 		actionsFor: (name: string) => `การทำงานของ ${name}`,
@@ -495,7 +518,8 @@ const th = {
 			restarting: 'กำลัง restart',
 			paused: 'พักไว้',
 			created: 'สร้างแล้ว ยังไม่เริ่ม',
-			dead: 'เสีย'
+			dead: 'เสีย',
+			removing: 'กำลังลบ'
 		} as Record<string, string>,
 		health: { healthy: 'healthy', unhealthy: 'unhealthy', starting: 'health กำลังเริ่ม' } as Record<
 			string,
@@ -732,9 +756,30 @@ const en: typeof th = {
 			monitors: 'Monitors',
 			containers: 'Containers',
 			cell: (name: string, state: string) => `${name} · ${state}`,
-			noDocker: 'Docker is not connected, so only monitors are shown',
 			idle: 'Paused or stopped',
 			byType: 'Count by type'
+		},
+		projects: {
+			title: 'Containers by project',
+			containers: (n: number) => (n === 1 ? '1 container' : `${n} containers`),
+			showAll: (n: number) => `Show all ${n} projects`,
+			more: (n: number) => `+${n} more`,
+			allRunning: 'All running',
+			counts: {
+				stopped: (n: number) => `${n} stopped`,
+				restarting: (n: number) => `${n} restarting`,
+				unhealthy: (n: number) => `${n} unhealthy`,
+				starting: (n: number) => `${n} starting`,
+				nearLimit: (n: number) => `${n} near limit`,
+				growing: (n: number) => `${n} with growing RAM`,
+				idle: (n: number) => `${n} paused or stopped`
+			},
+			ramPartial: (size: string, read: number, of: number) =>
+				`${size} · ${read} of ${of} containers read`,
+			stale: 'Could not refresh, showing the last known state',
+			ram: (size: string) => `${size} of RAM`,
+			ramOfServer: (size: string, percent: string) => `${size} · ${percent} of server RAM`,
+			noRam: 'No RAM reading'
 		},
 		tiles: {
 			health: 'Health',
@@ -1138,11 +1183,13 @@ const en: typeof th = {
 		empty: 'Docker has no containers yet',
 		noSearchMatch: 'No containers match the filters',
 		clearSearch: 'Clear filters',
+		projectGone: (name: string) => `No containers in the project “${name}”`,
+		showAll: 'Show all',
 		all: 'All',
 		stateFilter: 'Filter by state',
 		kinds: { up: 'Running', pending: 'Warning', paused: 'Stopped' },
-		projectFilter: 'Filter by group',
-		allProjects: 'All groups',
+		projectFilter: 'Filter by project',
+		allProjects: 'All projects',
 		gone: (names: string) => `Not found: ${names}. It may have been removed or renamed.`,
 		editMonitor: 'Edit monitor',
 		count: (shown: number, total: number) =>
@@ -1156,12 +1203,12 @@ const en: typeof th = {
 		view: 'View',
 		grouped: 'Grouped',
 		separate: 'Separate',
-		noProject: 'No group',
+		noProject: 'No project',
 		upOf: (up: number, total: number) => `${up}/${total} up`,
 		selected: (n: number) => `${n} selected`,
 		searchPick: 'Search, or type a container name',
 		addTyped: (name: string) => `Add ${name}`,
-		selectGroup: (name: string) => `Select the whole group ${name}`,
+		selectGroup: (name: string) => `Select the whole project ${name}`,
 		replace: (n: number) => `Delete the separate monitors of these containers (${n})`,
 		replaceHint:
 			'This permanently deletes the old monitors and their history. It cannot be undone. If you leave it off, you keep both the separate monitors and the group monitor.',
@@ -1172,7 +1219,8 @@ const en: typeof th = {
 			restarting: 'Restarting',
 			paused: 'Paused',
 			created: 'Created, not started',
-			dead: 'Dead'
+			dead: 'Dead',
+			removing: 'Removing'
 		},
 		health: { healthy: 'healthy', unhealthy: 'unhealthy', starting: 'health starting' },
 		offTitle: 'Docker is not connected',
