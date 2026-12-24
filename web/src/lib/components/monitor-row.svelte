@@ -51,10 +51,15 @@
 			{/if}
 		</span>
 		<span class="min-w-0 justify-self-end text-right lg:justify-self-start lg:text-left">
-			<StatusBadge
-				status={m.status}
-				text={cause ? t.dashboard.forSpan(t.status[m.status], spanText(cause.time)) : undefined}
-			/>
+			<span class="flex flex-col items-end gap-1 lg:flex-row lg:flex-wrap lg:items-center">
+				<StatusBadge
+					status={m.status}
+					text={cause ? t.dashboard.forSpan(t.status[m.status], spanText(cause.time)) : undefined}
+				/>
+				{#if m.alerts !== 'ok'}
+					<StatusBadge status="warning" text={t.monitor.alerts[m.alerts]} />
+				{/if}
+			</span>
 			{#if cause?.message}
 				<span
 					class="hidden text-[0.8125rem] break-words lg:block {m.status === 'down'

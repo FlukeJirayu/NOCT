@@ -1225,6 +1225,7 @@ components:
             - upsideDown
             - tags
             - notificationIds
+            - alerts
           properties:
             id: { type: integer, format: int64 }
             status: { $ref: "#/components/schemas/MonitorStatus" }
@@ -1244,11 +1245,20 @@ components:
             notificationIds:
               type: array
               items: { type: integer, format: int64 }
+            alerts: { $ref: "#/components/schemas/AlertDelivery" }
+
+    AlertDelivery:
+      type: string
+      enum: [ok, none, failing]
+      description: |
+        Whether an alert from this monitor reaches anyone. `none`: no notification is
+        attached. `failing`: every attached notification has a `lastError`. `ok`: at least
+        one attached notification has none.
 
     MonitorSummary:
       type: object
       description: Lightweight row for the dashboard list
-      required: [id, name, type, status, tags, target, uptime24h, lastResponseMs, lastCheckedAt, recent]
+      required: [id, name, type, status, tags, target, uptime24h, lastResponseMs, lastCheckedAt, recent, alerts]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -1277,6 +1287,7 @@ components:
             properties:
               status: { $ref: "#/components/schemas/MonitorStatus" }
               time: { type: string, format: date-time }
+        alerts: { $ref: "#/components/schemas/AlertDelivery" }
 
     MonitorStats:
       type: object

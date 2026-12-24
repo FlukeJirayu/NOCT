@@ -410,6 +410,25 @@
 			</a>
 		</div>
 		<dl class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3 xl:grid-cols-5">
+			<div class="col-span-full">
+				<dt class="text-[0.8125rem] text-muted-foreground">{t.monitor.sections.notify}</dt>
+				{#if data.monitor.alerts === 'ok'}
+					<dd>{L.channels(data.monitor.notificationIds.length)}</dd>
+				{:else}
+					<dd class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+						<StatusBadge status="warning" text={t.monitor.alerts[data.monitor.alerts]} />
+						{#if data.monitor.alerts === 'none'}
+							<span>{L.noChannelBody}</span>
+							<a href={editUrl} class="text-link hover:underline">{L.pickChannel}</a>
+						{:else}
+							<span>{L.channelFailingBody}</span>
+							<a href={resolve('/notifications')} class="text-link hover:underline">
+								{L.openNotifications}
+							</a>
+						{/if}
+					</dd>
+				{/if}
+			</div>
 			<div>
 				<dt class="text-[0.8125rem] text-muted-foreground">{L.every}</dt>
 				<dd>{L.seconds(data.monitor.intervalSeconds)}</dd>
