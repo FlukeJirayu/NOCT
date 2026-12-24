@@ -20,11 +20,12 @@ DELETE FROM notifications WHERE id = ?;
 -- error NULL clears it after a successful send.
 UPDATE notifications SET last_error = sqlc.narg(error), last_error_at = sqlc.narg(at) WHERE id = sqlc.arg(id);
 
--- name: EnqueueMonitorNotify :execrows
--- One job per channel linked to the monitor.
+-- name: EnqueueMonitorNotify :many
+-- One job per channel linked to the monitor. Returns the job ids.
 INSERT INTO notify_jobs (notification_id, payload, attempts, next_attempt_at, created_at)
 SELECT notification_id, sqlc.arg(payload), 0, sqlc.arg(now), sqlc.arg(now)
-FROM monitor_notifications WHERE monitor_id = sqlc.arg(monitor_id);
+FROM monitor_notifications WHERE monitor_id = sqlc.arg(monitor_id)
+RETURNING id;
 
 -- name: DueNotifyJobs :many
 -- Only the oldest job of each channel is eligible, so a later message (up) never passes

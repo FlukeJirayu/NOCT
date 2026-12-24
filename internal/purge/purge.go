@@ -39,6 +39,8 @@ var tables = []struct{ name, sql string }{
 		(SELECT bucket FROM heartbeats_1h WHERE monitor_id = ?1 AND bucket < ?2 LIMIT ?3)`},
 	{"status_changes", `DELETE FROM status_changes WHERE rowid IN
 		(SELECT rowid FROM status_changes WHERE monitor_id = ?1 AND time < ?2 LIMIT ?3)`},
+	{"incidents", `DELETE FROM incidents WHERE id IN
+		(SELECT id FROM incidents WHERE monitor_id = ?1 AND started_at < ?2 LIMIT ?3)`},
 }
 
 // memoryTables hold samples per memory series instead of per monitor. A container's series
@@ -98,6 +100,7 @@ func (j *Job) Pass(ctx context.Context) (int64, error) {
 		"heartbeats_10m": now.Add(-Retention.TenMin).UnixMilli(),
 		"heartbeats_1h":  now.Add(-Retention.Hour).UnixMilli(),
 		"status_changes": math.MinInt64, // kept while the monitor exists
+		"incidents":      math.MinInt64, // same
 		"memory_raw":     now.Add(-Retention.Raw).UnixMilli(),
 		"memory_10m":     now.Add(-Retention.TenMin).UnixMilli(),
 	}

@@ -80,7 +80,7 @@ func certBeat(ctx context.Context, q *store.Queries, b Beat) error {
 		return err
 	}
 	queued, err := q.EnqueueMonitorNotify(ctx, store.EnqueueMonitorNotifyParams{Payload: string(payload), Now: time.Now().UnixMilli(), MonitorID: b.MonitorID})
-	if err != nil || queued == 0 {
+	if err != nil || len(queued) == 0 {
 		return err // no channel linked: mark nothing, so linking one later still alerts
 	}
 	return markCert(ctx, q, b, mark)

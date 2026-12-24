@@ -776,6 +776,27 @@ such as an unknown channel, is a `422` and changes nothing.
 **Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
 newest first. Filter with `since` and `status`, for example `?status=down` for outages.
 
+**Incidents.** `GET /api/v1/incidents` lists outages, newest first. Filter with
+`monitorId`, `ongoing=true` or `ongoing=false`, and `from` and `to` (RFC 3339), which select
+incidents that were going on in that time. A page has up to `limit` incidents (default 50, at
+most 200). To get the next page, send its `nextCursor` as `cursor` with the same filters, until
+`nextCursor` is null. Incidents that start meanwhile cause no duplicates and no gaps. This
+prints all of them, one JSON object per line:
+
+```bash
+cursor=
+while :; do
+  page=$(curl -fsS -H 'Authorization: Bearer noct_...' \
+    "https://status.example.com/api/v1/incidents?limit=200${cursor:+&cursor=$cursor}") || break
+  printf '%s\n' "$page" | jq -c '.items[]'
+  cursor=$(printf '%s\n' "$page" | jq -r '.nextCursor // empty')
+  [ -n "$cursor" ] || break
+done
+```
+
+`notified` lists the channels of the down alert. An empty list means that the monitor had no
+channel, and null that the incident is from before Noct recorded this.
+
 **Overview.** `GET /api/v1/overview` returns the uptime and average response time of all
 monitors together. Every monitor weighs the same however often it is checked, and response time
 counts `http` monitors only.

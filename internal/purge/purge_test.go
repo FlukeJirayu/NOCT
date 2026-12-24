@@ -59,6 +59,7 @@ func TestRetentionAndDeleted(t *testing.T) {
 			{"INSERT INTO heartbeats_1h VALUES (?, ?, 1, 0, 0, 1, 1, 1)", ago(367 * day)},
 			{"INSERT INTO heartbeats_1h VALUES (?, ?, 1, 0, 0, 1, 1, 1)", ago(300 * day)},
 			{"INSERT INTO status_changes VALUES (?, ?, 'up', NULL, NULL)", ago(800 * day)},
+			{"INSERT INTO incidents (monitor_id, started_at, alerts_recorded) VALUES (?, ?, 1)", ago(800 * day)}, // ongoing
 		} {
 			if _, err := st.W.ExecContext(ctx, q.sql, id, q.at); err != nil {
 				t.Fatal(err)
@@ -73,7 +74,7 @@ func TestRetentionAndDeleted(t *testing.T) {
 	if _, err := j.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for table, want := range map[string]int{"heartbeats_raw": 1, "heartbeats_10m": 1, "heartbeats_1h": 1, "status_changes": 1} {
+	for table, want := range map[string]int{"heartbeats_raw": 1, "heartbeats_10m": 1, "heartbeats_1h": 1, "status_changes": 1, "incidents": 1} {
 		if got := count(t, st, table, live); got != want {
 			t.Errorf("live %s = %d, want %d", table, got, want)
 		}

@@ -57,6 +57,24 @@ type HeartbeatsRaw struct {
 	DownCount  int64
 }
 
+type Incident struct {
+	ID             int64
+	MonitorID      int64
+	StartedAt      int64
+	EndedAt        *int64
+	Cause          *string
+	AlertsRecorded int64
+}
+
+type IncidentNotification struct {
+	IncidentID     int64
+	NotificationID int64
+	JobID          int64
+	Name           string
+	Type           string
+	Outcome        *string
+}
+
 type Memory10m struct {
 	SeriesID int64
 	Bucket   int64
