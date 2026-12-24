@@ -5,6 +5,7 @@ import {
 	emptyForm,
 	formField,
 	fromMonitor,
+	hideUserInfo,
 	labelProblem,
 	metricPresets,
 	toInput,
@@ -58,6 +59,14 @@ void test('the threshold starts empty for a metric and at 90 for memory', () => 
 	assert.deepEqual(metricForm, { ...emptyForm(), name: 'gpu', type: 'metric', threshold: null });
 	assert.equal(withType({ ...metricForm, threshold: 5 }, 'memory').threshold, 90);
 	assert.equal(applyPreset(metricForm, 'nvidia-temperature').threshold, 85);
+});
+
+void test('hideUserInfo removes only the user and password', () => {
+	assert.equal(hideUserInfo('http://user:pass@host:9100/metrics'), 'http://host:9100/metrics');
+	assert.equal(hideUserInfo('HTTPS://user:p@ss@[::1]?a=b@c'), 'HTTPS://[::1]?a=b@c');
+	assert.equal(hideUserInfo('http://token@host'), 'http://host');
+	for (const same of ['http://host:9100', 'http://host/a@b', 'http://host?x=a@b'])
+		assert.equal(hideUserInfo(same), same);
 });
 
 void test('formField maps metric errors to their inputs', () => {

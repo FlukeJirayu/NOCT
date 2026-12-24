@@ -18,6 +18,7 @@
 	import ResponseChart from '#lib/components/response-chart.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { hideUserInfo } from '#lib/monitor-form.js';
 	import { deleteMonitor, monitors, setPaused } from '#lib/monitors.svelte.js';
 	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
@@ -428,7 +429,7 @@
 			{#if metric}
 				<div class="col-span-full">
 					<dt class="text-[0.8125rem] text-muted-foreground">{F.exporterUrl}</dt>
-					<dd class="break-all">{metric.url}</dd>
+					<dd class="break-all">{hideUserInfo(metric.url)}</dd>
 				</div>
 				<div class="col-span-full">
 					<dt class="text-[0.8125rem] text-muted-foreground">{F.metric}</dt>

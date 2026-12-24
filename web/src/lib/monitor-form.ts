@@ -294,6 +294,10 @@ export function toInput(f: FormState): MonitorInput {
 	}
 }
 
+// The URL without "user:password@", for display. Not new URL(): it throws on some addresses
+// that the server accepts, and the password must not show then either.
+export const hideUserInfo = (url: string) => url.replace(/^([a-z]+:\/\/)[^/?#]*@/i, '$1');
+
 const types = ['http', 'tcp', 'ping', 'dns', 'push', 'docker', 'memory', 'metric'];
 
 // Maps a 422 field such as "tcp.host" or "http.acceptedStatusCodes.0" to a form field.
