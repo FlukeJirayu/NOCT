@@ -54,6 +54,7 @@ type toAddr string
 func (a toAddr) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.URL.Scheme, r.URL.Host = "http", string(a)
+	r.Close = true // rawServer answers one request per connection
 	return http.DefaultTransport.RoundTrip(r)
 }
 
@@ -92,8 +93,11 @@ func TestReplyNotInErrors(t *testing.T) {
 				}
 				w.deliver(context.Background(), store.DueNotifyJobsRow{ID: 1, NotificationID: ch.ID, Type: typ, Config: config, Payload: string(payload)})
 				n, err := store.New(st.R).GetNotification(context.Background(), ch.ID)
-				if err != nil || n.LastError == nil || *n.LastError != tc.want {
-					t.Errorf("lastError = %v (%v), want %s", n.LastError, err, tc.want)
+				if err != nil || n.LastError == nil {
+					t.Fatalf("lastError = %v (%v), want %s", n.LastError, err, tc.want)
+				}
+				if *n.LastError != tc.want {
+					t.Errorf("lastError = %q, want %s", *n.LastError, tc.want)
 				}
 				if !strings.Contains(log.String(), tc.want) || strings.Contains(log.String(), marker) {
 					t.Errorf("log = %s", &log)
