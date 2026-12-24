@@ -426,7 +426,7 @@
 
 	<div class="grid grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]">
 		<section class="panel p-4 sm:p-4.5">
-			<h2 class="mb-2 font-medium">{L.events}</h2>
+			<h2 class="mb-2 font-semibold">{L.events}</h2>
 			{#if recent?.length}
 				<ul class="text-sm">
 					{#each recent as c, i (i)}
@@ -469,7 +469,7 @@
 
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-2 flex items-center justify-between gap-3">
-				<h2 class="font-medium">{L.top}</h2>
+				<h2 class="font-semibold">{L.top}</h2>
 				<a href={resolve('/memory')} class="text-[0.8125rem] text-link hover:underline">
 					{L.seeAll}
 				</a>

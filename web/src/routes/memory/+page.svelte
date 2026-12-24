@@ -304,7 +304,7 @@
 
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-				<h2 class="font-medium">{picked.length ? L.chartCompare : L.chartHost}</h2>
+				<h2 class="font-semibold">{picked.length ? L.chartCompare : L.chartHost}</h2>
 				<RangePicker {ranges} bind:value={range} />
 			</div>
 			{#if picked.length}
@@ -338,7 +338,7 @@
 
 		<section class="overflow-hidden panel">
 			<div class="flex flex-wrap items-center justify-between gap-2 px-4 pt-5 pb-3 sm:px-4.5">
-				<h2 class="font-medium">{L.ranking}</h2>
+				<h2 class="font-semibold">{L.ranking}</h2>
 				<div class="flex gap-1" role="group" aria-label={t.containers.view}>
 					<Button
 						size="sm"

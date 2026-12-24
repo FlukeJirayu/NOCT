@@ -290,7 +290,7 @@
 	{#if live?.recent.length}
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-				<h2 class="font-medium">{L.beats}</h2>
+				<h2 class="font-semibold">{L.beats}</h2>
 				<p class="text-[0.8125rem] text-muted-foreground">{L.beatsLegend}</p>
 			</div>
 			<HeartbeatBar beats={live.recent} />
@@ -306,7 +306,7 @@
 	{:else}
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-				<h2 class="font-medium">{L.chartTitle}</h2>
+				<h2 class="font-semibold">{L.chartTitle}</h2>
 				<RangePicker ranges={Object.keys(ranges) as Range[]} bind:value={range} />
 			</div>
 			{#if failed}<p role="alert" class="text-sm text-destructive">{L.loadFailed}</p>{/if}
@@ -315,7 +315,7 @@
 	{/if}
 
 	<section class="panel p-4 sm:p-4.5">
-		<h2 class="mb-4 font-medium">{L.events}</h2>
+		<h2 class="mb-4 font-semibold">{L.events}</h2>
 		{#if changes.length === 0}
 			<p class="text-sm text-muted-foreground">{L.noEvents}</p>
 		{:else}
@@ -355,7 +355,7 @@
 
 	<section class="panel p-4 sm:p-4.5">
 		<div class="mb-3 flex items-center justify-between gap-3">
-			<h2 class="font-medium">{L.settings}</h2>
+			<h2 class="font-semibold">{L.settings}</h2>
 			<a href={editUrl} class="text-[0.8125rem] text-link hover:underline">
 				{t.monitor.edit}
 			</a>
@@ -388,7 +388,7 @@
 
 	{#if data.monitor.docker}
 		<section class="panel p-4 sm:p-4.5">
-			<h2 class="mb-4 font-medium">{t.containers.logTitle}</h2>
+			<h2 class="mb-4 font-semibold">{t.containers.logTitle}</h2>
 			<div class="h-[36rem]">
 				<LogViewer names={data.monitor.docker.containers} editHref={editUrl} />
 			</div>
