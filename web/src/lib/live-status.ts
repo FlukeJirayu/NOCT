@@ -43,13 +43,15 @@ export type LiveKind =
 export function liveKind(s: {
 	live: boolean; // the stream is open and the list was fetched since it opened
 	paused: boolean;
+	failed: boolean; // the last fetch
 	first: boolean; // no data yet
 	healthy: boolean; // what /healthz said at the last fetch
 	lostMs: number; // time since live was last true, or since the stream was started
 	silentMs: number; // time since the stream last sent anything
 	counts: Counts;
 }): LiveKind {
-	if (s.paused) return s.healthy ? 'paused' : 'unhealthy';
+	// Paused, but the fetches fail too: that is a server that does not answer.
+	if (s.paused && !s.failed) return s.healthy ? 'paused' : 'unhealthy';
 	if (!s.live && s.lostMs >= OFFLINE_MS) return 'disconnected';
 	if (!s.live || s.silentMs >= SILENT_MS) return s.first ? 'connecting' : 'reconnecting';
 	if (!s.healthy) return 'unhealthy';

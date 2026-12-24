@@ -6,6 +6,7 @@ const kind = (statuses: string[], s: Partial<Parameters<typeof liveKind>[0]> = {
 	liveKind({
 		live: true,
 		paused: false,
+		failed: false,
 		first: false,
 		healthy: true,
 		lostMs: 0,
@@ -42,6 +43,13 @@ void test('without live data it never says up, whatever the last data was', () =
 		assert.equal(kind(statuses, { live: false, lostMs: 30_000 }), 'disconnected');
 		assert.equal(kind(statuses, { live: false, paused: true, lostMs: 90_000 }), 'paused');
 	}
+});
+
+void test('a paused tab whose fetches fail has lost the server', () => {
+	const paused = { live: false, paused: true, failed: true };
+	assert.equal(kind(['up'], { ...paused, lostMs: 29_999 }), 'reconnecting');
+	assert.equal(kind(['up'], { ...paused, lostMs: 30_000 }), 'disconnected');
+	assert.equal(kind(['up'], { ...paused, healthy: false, lostMs: 30_000 }), 'disconnected');
 });
 
 void test('the first connection is not a reconnection', () => {

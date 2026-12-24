@@ -45,6 +45,7 @@ class MonitorStore {
 		liveKind({
 			live: this.live,
 			paused: this.#paused,
+			failed: this.failed,
 			first: this.updatedAt === null,
 			healthy: this.#healthy,
 			lostMs: this.#now - this.#lostAt,
@@ -103,7 +104,7 @@ class MonitorStore {
 						() => undefined
 					)
 				]);
-				this.failed = !data;
+				this.failed = !data || !health;
 				if (health) this.#healthy = health.ok;
 				if (data) {
 					this.items = data.items;
@@ -111,8 +112,11 @@ class MonitorStore {
 					this.updatedAt = Date.now();
 				}
 				if (data && health) {
-					if (opened && opened === this.#opened) this.live = true;
-				} else if (this.#opened) {
+					if (opened && opened === this.#opened) {
+						this.live = true;
+						this.#paused = false;
+					}
+				} else if (this.#opened || this.#paused) {
 					this.#lost();
 					clearTimeout(this.#retry);
 					this.#retry = setTimeout(() => void this.refetch(), RETRY_MS);
@@ -225,15 +229,15 @@ class MonitorStore {
 		this.#source = es;
 		this.#heardAt = Date.now();
 		es.onopen = () => {
-			this.#waiting = this.#paused = false;
+			this.#waiting = false; // #paused ends with the fetch, so that nothing shows in between
 			this.#heard();
 			this.#opened = {};
 			void this.refetch();
 		};
 		es.onerror = () => {
-			this.#waiting = this.#paused = false;
 			this.#opened = null;
 			this.#lost();
+			this.#waiting = this.#paused = false;
 			this.failed = true;
 			// The browser retries by itself unless the response was not 200 (e.g. 401 after
 			// the session expired); then it gives up, so try again later.
@@ -255,7 +259,7 @@ class MonitorStore {
 	}
 
 	#lost() {
-		if (this.live) this.#lostAt = this.#now = Date.now();
+		if (this.live || (this.#paused && !this.failed)) this.#lostAt = this.#now = Date.now();
 		this.live = false;
 	}
 
