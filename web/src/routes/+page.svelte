@@ -151,7 +151,7 @@
 	</span>
 {/snippet}
 
-<main>
+<main class="page">
 	<PageHeader title={L.title}>
 		{#snippet meta()}
 			{#if monitors.loaded}
@@ -170,14 +170,14 @@
 	</PageHeader>
 
 	{#if noMonitors}
-		<section aria-labelledby="start" class="border-b bg-card">
-			<h2 id="start" class="px-4 py-4 font-semibold sm:px-6">{L.start.title}</h2>
+		<section aria-labelledby="start" class="overflow-hidden panel">
+			<h2 id="start" class="px-4 py-4 font-semibold sm:px-4.5">{L.start.title}</h2>
 			<ol>
 				{#each steps as step, i (step.href)}
 					<li class="border-t">
 						<a
 							href={step.href}
-							class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 hover:bg-accent/50 sm:px-6"
+							class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 						>
 							<span class="min-w-0 flex-[1_1_16rem]">
 								<span class="block font-semibold">{i + 1}. {step.title}</span>
@@ -203,7 +203,7 @@
 
 	<!-- First on the page: what is wrong, why, and since when. One line when nothing is. -->
 	{#if !noMonitors || problems}
-		<section aria-labelledby="attention" class="border-b bg-card">
+		<section aria-labelledby="attention" class="overflow-hidden panel">
 			{#if !monitors.loaded && monitors.failed}
 				<h2 id="attention" class="sr-only">{L.attention}</h2>
 				<LoadFailed
@@ -212,18 +212,18 @@
 					onretry={() => monitors.refetch()}
 				/>
 			{:else if !monitors.loaded}
-				<h2 id="attention" class="px-4 py-4 font-semibold sm:px-6">{L.attention}</h2>
-				<p class="px-4 pb-4 text-sm text-muted-foreground sm:px-6">{t.home.loading}</p>
+				<h2 id="attention" class="px-4 py-4 font-semibold sm:px-4.5">{L.attention}</h2>
+				<p class="px-4 pb-4 text-sm text-muted-foreground sm:px-4.5">{t.home.loading}</p>
 			{:else if problems === 0 && !monitors.connected}
 				<h2 id="attention" class="sr-only">{L.attention}</h2>
-				<p class="px-4 py-4 sm:px-6">{@render warn(t.home.stale)}</p>
+				<p class="px-4 py-4 sm:px-4.5">{@render warn(t.home.stale)}</p>
 			{:else if problems === 0}
 				<h2 id="attention" class="sr-only">{L.attention}</h2>
-				<p class="flex items-center gap-2 px-4 py-4 text-sm sm:px-6">
+				<p class="flex items-center gap-2 px-4 py-4 text-sm sm:px-4.5">
 					<CircleCheck class="size-4 text-status-up" aria-hidden="true" />{L.allGood}
 				</p>
 			{:else}
-				<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-6">
+				<div class="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-4.5">
 					<h2 id="attention" class="font-semibold">
 						{L.attention}
 						<span class="font-normal text-muted-foreground">
@@ -245,7 +245,7 @@
 						<li class="border-t">
 							<a
 								href={monitorUrl(m.id)}
-								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-accent/50 sm:px-6"
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 							>
 								<span class="w-24 shrink-0"><StatusBadge status={m.status} /></span>
 								<span class="min-w-0 flex-[1_1_18rem]">
@@ -284,7 +284,7 @@
 						<li class="border-t">
 							<a
 								href={resolve('/notifications')}
-								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-accent/50 sm:px-6"
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 							>
 								<span class="w-24 shrink-0"><StatusBadge status="warning" /></span>
 								<span class="min-w-0 flex-[1_1_18rem]">
@@ -301,7 +301,7 @@
 						<li class="border-t">
 							<a
 								href={resolve('/containers/[name]', { name: c.name })}
-								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-accent/50 sm:px-6"
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 							>
 								<span class="w-24 shrink-0"><StatusBadge status="warning" /></span>
 								<span class="min-w-0 flex-[1_1_18rem]">
@@ -339,8 +339,8 @@
 		</section>
 	{/if}
 
-	<div class="grid grid-cols-1 border-b max-sm:divide-y sm:grid-cols-3 sm:divide-x">
-		<section class="px-4 py-[1.125rem] sm:px-6">
+	<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+		<section class="panel p-4">
 			<h2 class="text-[0.8125rem] text-muted-foreground">{L.monitors}</h2>
 			{#if !monitors.loaded}
 				<p class="mt-2 text-sm text-muted-foreground">{t.home.loading}</p>
@@ -368,7 +368,7 @@
 			{/if}
 		</section>
 
-		<section class="px-4 py-[1.125rem] sm:px-6">
+		<section class="panel p-4">
 			<h2 class="text-[0.8125rem] text-muted-foreground">{t.memory.host}</h2>
 			{#if host}
 				<a href={resolve('/memory')} class="mt-1 block text-3xl tabular-nums hover:underline">
@@ -388,7 +388,7 @@
 			{/if}
 		</section>
 
-		<section class="px-4 py-[1.125rem] sm:px-6">
+		<section class="panel p-4">
 			<h2 class="text-[0.8125rem] text-muted-foreground">{L.outages}</h2>
 			{#if recent === null}
 				<p class="mt-2 text-sm text-muted-foreground">
@@ -427,16 +427,16 @@
 		</section>
 	</div>
 
-	<div class="grid grid-cols-1 border-b max-lg:divide-y lg:grid-cols-[3fr_2fr] lg:divide-x">
-		<section class="px-4 py-5 sm:px-6">
-			<h2 class="mb-2 font-medium">{L.events}</h2>
+	<div class="grid grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]">
+		<section class="panel p-4 sm:p-4.5">
+			<h2 class="mb-2 font-semibold">{L.events}</h2>
 			{#if recent?.length}
 				<ul class="text-sm">
 					{#each recent as c, i (i)}
 						<li class="border-t first:border-t-0">
 							<a
 								href={monitorUrl(c.monitorId)}
-								class="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2.5 hover:bg-accent/50"
+								class="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2.5 hover:bg-muted"
 							>
 								<time
 									datetime={c.time}
@@ -470,9 +470,9 @@
 			{/if}
 		</section>
 
-		<section class="px-4 py-5 sm:px-6">
+		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-2 flex items-center justify-between gap-3">
-				<h2 class="font-medium">{L.top}</h2>
+				<h2 class="font-semibold">{L.top}</h2>
 				<a href={resolve('/memory')} class="text-[0.8125rem] text-link hover:underline">
 					{L.seeAll}
 				</a>
@@ -483,11 +483,11 @@
 						<li class="border-t first:border-t-0">
 							<a
 								href={resolve('/containers/[name]', { name: c.name })}
-								class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-2.5 hover:bg-accent/50"
+								class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-2.5 hover:bg-muted"
 							>
 								<span class="truncate font-mono text-[0.8125rem]">{c.name}</span>
 								<span class="tabular-nums">{formatBytes(c.usedBytes)}</span>
-								<span class="col-span-2 h-1.5 rounded-xs bg-muted" aria-hidden="true">
+								<span class="col-span-2 h-1.5 rounded-xs bg-accent" aria-hidden="true">
 									<span
 										class="block h-full rounded-xs {nearLimit(c)
 											? 'bg-status-pending'

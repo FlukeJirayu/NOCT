@@ -130,7 +130,7 @@
 			aria-pressed={slot >= 0}
 			disabled={slot < 0 && picked.length === slots.length}
 			onclick={() => toggle(c.name)}
-			class="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-4 py-2.5 text-left -outline-offset-2 enabled:hover:bg-muted/50 disabled:cursor-not-allowed aria-pressed:bg-muted sm:px-6"
+			class="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-4 py-2.5 text-left -outline-offset-2 enabled:hover:bg-muted/50 disabled:cursor-not-allowed aria-pressed:bg-muted sm:px-4.5"
 		>
 			<span class="flex min-w-0 items-center gap-2">
 				<span
@@ -159,7 +159,7 @@
 	</li>
 {/snippet}
 
-<main>
+<main class="page">
 	<PageHeader title={L.title}>
 		{#if memory}
 			<p class="text-sm text-muted-foreground max-sm:order-last max-sm:w-full">
@@ -178,7 +178,7 @@
 	</PageHeader>
 
 	{#if !memory}
-		<div class="grid justify-items-center gap-3 px-4 py-16 text-center">
+		<div class="grid justify-items-center gap-3 panel px-4 py-16 text-center">
 			<p role="alert" class="text-destructive">{L.loadFailed}</p>
 			<Button variant="outline" onclick={() => invalidate('app:memory')}>
 				{t.containers.retry}
@@ -186,7 +186,7 @@
 		</div>
 	{:else}
 		{#if memory.docker !== 'ok'}
-			<p role="status" class="border-b px-4 py-3 text-sm text-status-pending sm:px-6">
+			<p role="status" class="panel px-4 py-3 text-sm text-status-pending">
 				{memory.docker === 'off' ? L.dockerOff : L.dockerError}
 				{#if memory.docker === 'off'}
 					<a href={resolve('/containers')} class="underline">{L.dockerHow}</a>
@@ -194,11 +194,11 @@
 			</p>
 		{/if}
 
-		<div class="grid grid-cols-1 border-b max-lg:divide-y lg:grid-cols-3 lg:divide-x">
-			<section class="px-4 py-5 sm:px-6">
+		<div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+			<section class="panel p-4 sm:p-4.5">
 				<h2 class="text-sm text-muted-foreground">{L.host}</h2>
 				{#if host}
-					<p class="mt-1 text-3xl tabular-nums">
+					<p class="mt-1 text-[1.625rem] leading-[2.125rem] font-semibold tabular-nums">
 						{formatBytes(host.usedBytes)}
 						<span class="text-base text-muted-foreground">
 							{L.of(formatBytes(host.totalBytes))}
@@ -224,9 +224,9 @@
 				{/if}
 			</section>
 
-			<section class="px-4 py-5 sm:px-6">
+			<section class="panel p-4 sm:p-4.5">
 				<h2 class="text-sm text-muted-foreground">{L.containers}</h2>
-				<p class="mt-1 text-3xl tabular-nums">
+				<p class="mt-1 text-[1.625rem] leading-[2.125rem] font-semibold tabular-nums">
 					{formatBytes(total)}
 					<span class="text-base text-muted-foreground">{L.running(containers.length)}</span>
 				</p>
@@ -243,9 +243,9 @@
 				{/if}
 			</section>
 
-			<section class="px-4 py-5 sm:px-6">
+			<section class="panel p-4 sm:p-4.5">
 				<h2 class="text-sm text-muted-foreground">{L.check}</h2>
-				<p class="mt-1 text-3xl tabular-nums">
+				<p class="mt-1 text-[1.625rem] leading-[2.125rem] font-semibold tabular-nums">
 					{growing.length + near.length}
 					<span class="text-base text-muted-foreground">{L.checkUnit}</span>
 				</p>
@@ -302,9 +302,9 @@
 			</section>
 		</div>
 
-		<section class="border-b px-4 py-5 sm:px-6">
+		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-				<h2 class="font-medium">{picked.length ? L.chartCompare : L.chartHost}</h2>
+				<h2 class="font-semibold">{picked.length ? L.chartCompare : L.chartHost}</h2>
 				<RangePicker {ranges} bind:value={range} />
 			</div>
 			{#if picked.length}
@@ -336,9 +336,9 @@
 			<MemoryChart {...chart} />
 		</section>
 
-		<section class="border-b">
-			<div class="flex flex-wrap items-center justify-between gap-2 px-4 pt-5 pb-3 sm:px-6">
-				<h2 class="font-medium">{L.ranking}</h2>
+		<section class="overflow-hidden panel">
+			<div class="flex flex-wrap items-center justify-between gap-2 px-4 pt-5 pb-3 sm:px-4.5">
+				<h2 class="font-semibold">{L.ranking}</h2>
 				<div class="flex gap-1" role="group" aria-label={t.containers.view}>
 					<Button
 						size="sm"
@@ -373,7 +373,7 @@
 								type="button"
 								aria-expanded={!!opened[g.project]}
 								onclick={() => (opened[g.project] = !opened[g.project])}
-								class="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-4 py-2.5 text-left -outline-offset-2 hover:bg-muted/50 sm:px-6"
+								class="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-4 py-2.5 text-left -outline-offset-2 hover:bg-muted/50 sm:px-4.5"
 							>
 								<span class="flex min-w-0 items-center gap-2">
 									<ChevronRight

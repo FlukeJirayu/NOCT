@@ -7,7 +7,7 @@
 	let { text, detail, onretry }: Props = $props();
 </script>
 
-<div class="flex flex-wrap items-center gap-3 border-b px-4 py-6 sm:px-6">
+<div class="flex flex-wrap items-center gap-3 px-4 py-6 sm:px-4.5">
 	<TriangleAlert class="size-5 shrink-0 text-status-pending" aria-hidden="true" />
 	<div class="grid min-w-0 flex-1 gap-0.5" role="alert">
 		<p class="font-medium">{text}</p>

@@ -83,7 +83,7 @@
 	}
 </script>
 
-<main>
+<main class="page">
 	<PageHeader
 		title={t.home.title}
 		subtitle={monitors.loaded && monitors.items.length
@@ -97,37 +97,36 @@
 	</PageHeader>
 
 	{#if actionError}
-		<p
-			role="alert"
-			class="sticky top-0 z-10 border-b bg-card px-4 py-3 text-sm break-words text-destructive sm:px-6"
-		>
+		<p role="alert" class="sticky top-2 z-10 panel px-4 py-3 text-sm break-words text-destructive">
 			{actionError}
 		</p>
 	{/if}
 
 	{#if !monitors.loaded && monitors.failed}
-		<LoadFailed
-			text={t.home.loadFailed}
-			detail={t.errors.pageFailedBody}
-			onretry={() => monitors.refetch()}
-		/>
+		<div class="panel">
+			<LoadFailed
+				text={t.home.loadFailed}
+				detail={t.errors.pageFailedBody}
+				onretry={() => monitors.refetch()}
+			/>
+		</div>
 	{:else if !monitors.loaded}
-		<div class="divide-y border-b" aria-busy="true" aria-label={t.home.loading}>
+		<div class="divide-y overflow-hidden panel" aria-busy="true" aria-label={t.home.loading}>
 			{#each { length: 6 }, i (i)}
-				<div class="flex items-center gap-4 px-4 py-4 sm:px-6">
+				<div class="flex items-center gap-4 px-4 py-4 sm:px-4.5">
 					<Skeleton class="h-4 w-48" /><Skeleton class="h-4 w-16" /><Skeleton class="h-6 flex-1" />
 				</div>
 			{/each}
 		</div>
 	{:else if monitors.items.length === 0}
-		<div class="px-4 py-20 text-center">
+		<div class="panel px-4 py-20 text-center">
 			<p class="mb-4 text-muted-foreground">{t.dashboard.emptyHint}</p>
 			<Button variant="outline" href={resolve('/monitors/new')}>
 				<Plus />{t.dashboard.addFirst}
 			</Button>
 		</div>
 	{:else}
-		<div class="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-6">
+		<div class="flex flex-wrap items-center gap-2">
 			<div class="relative w-full sm:w-64">
 				<Search
 					class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -189,12 +188,12 @@
 		</div>
 
 		{#if visible.length === 0}
-			<div class="px-4 py-16 text-center">
+			<div class="panel px-4 py-16 text-center">
 				<p class="mb-3 text-muted-foreground">{t.dashboard.noMatch}</p>
 				<Button variant="outline" onclick={clear}>{t.dashboard.clearFilters}</Button>
 			</div>
 		{:else}
-			<ul class="divide-y border-b">
+			<ul class="divide-y overflow-hidden panel">
 				{#each visible as m (m.id)}
 					<MonitorRow
 						{m}

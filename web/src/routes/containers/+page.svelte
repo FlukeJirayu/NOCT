@@ -85,7 +85,7 @@
 {/snippet}
 
 {#snippet row(c: Container)}
-	<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 sm:px-6">
+	<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 sm:px-4.5">
 		<div class="grid min-w-48 flex-1 gap-0.5">
 			<p class="truncate font-mono text-sm font-medium">{c.name}</p>
 			<p class="truncate text-xs text-muted-foreground" title={c.image}>{c.image}</p>
@@ -115,11 +115,11 @@
 	</li>
 {/snippet}
 
-<main>
+<main class="page">
 	<PageHeader title={L.title} />
 
 	{#if data.off}
-		<div class="grid max-w-3xl gap-3 px-4 py-6 sm:px-6">
+		<div class="grid gap-3 panel p-4 sm:p-4.5">
 			<h2 class="font-semibold">{L.offTitle}</h2>
 			<p class="text-sm text-muted-foreground">{L.offBody}</p>
 			<pre class="overflow-x-auto rounded-md bg-muted p-3 text-xs">{dockerHostExample}</pre>
@@ -132,9 +132,11 @@
 			</Button>
 		</div>
 	{:else if data.error !== null}
-		<LoadFailed text={L.error} detail={data.error} onretry={() => invalidate('app:containers')} />
+		<div class="panel">
+			<LoadFailed text={L.error} detail={data.error} onretry={() => invalidate('app:containers')} />
+		</div>
 	{:else}
-		<div class="flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:px-6">
+		<div class="flex flex-wrap items-center gap-3">
 			<Input
 				type="search"
 				bind:value={q}
@@ -165,7 +167,7 @@
 			</p>
 		</div>
 		{#if shown.length === 0}
-			<div class="px-4 py-16 text-center">
+			<div class="panel px-4 py-16 text-center">
 				{#if data.containers.length}
 					<p class="mb-3 text-muted-foreground">{L.noSearchMatch}</p>
 					<Button variant="outline" onclick={() => (q = '')}>{L.clearSearch}</Button>
@@ -176,10 +178,10 @@
 			</div>
 		{:else}
 			{#if grouped}
-				<div>
+				<div class="grid gap-4">
 					{#each groups as g (g.project)}
-						<section class="border-b" aria-label={g.project || L.noProject}>
-							<div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 sm:px-6">
+						<section class="overflow-hidden panel" aria-label={g.project || L.noProject}>
+							<div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 sm:px-4.5">
 								<h2 class="min-w-48 flex-1">
 									<button
 										type="button"
@@ -218,7 +220,7 @@
 					{/each}
 				</div>
 			{:else}
-				<ul class="divide-y border-b">
+				<ul class="divide-y overflow-hidden panel">
 					{#each shown as c (c.name)}{@render row(c)}{/each}
 				</ul>
 			{/if}

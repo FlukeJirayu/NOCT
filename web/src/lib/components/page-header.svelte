@@ -13,7 +13,10 @@
 	let { title, subtitle, meta, back, children }: Props = $props();
 </script>
 
-<div class="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 sm:px-6">
+<!-- Sits in a `page`; the negative margin takes the bar back to the page edges. -->
+<div
+	class="-mx-4 mb-1 flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 sm:-mx-6 sm:px-6"
+>
 	{#if back}
 		<Button
 			variant="ghost"
