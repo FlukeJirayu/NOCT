@@ -234,7 +234,7 @@
 					{#each data.monitor.docker.containers as name (name)}
 						<a
 							href={resolve('/containers/[name]', { name })}
-							class="font-mono text-[0.8125rem] break-all text-primary hover:underline"
+							class="font-mono text-[0.8125rem] break-all text-link hover:underline"
 						>
 							{name}
 						</a>
@@ -357,7 +357,7 @@
 	<section class="border-b px-4 py-5 sm:px-6">
 		<div class="mb-3 flex items-center justify-between gap-3">
 			<h2 class="font-medium">{L.settings}</h2>
-			<a href={editUrl} class="text-[0.8125rem] text-primary hover:underline">
+			<a href={editUrl} class="text-[0.8125rem] text-link hover:underline">
 				{t.monitor.edit}
 			</a>
 		</div>
