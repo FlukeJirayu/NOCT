@@ -35,7 +35,7 @@
 		type SortKey
 	} from '#lib/monitor-list.js';
 	import { deleteMonitor, monitors, setPaused } from '#lib/monitors.svelte.js';
-	import { look } from '#lib/status-look.js';
+	import { statusLook } from '#lib/status-look.js';
 	import { locale, t } from '#lib/strings.js';
 
 	let deleting = $state<{ id: number; name: string } | null>(null);
@@ -236,14 +236,14 @@
 					{t.dashboard.all} <span class="tabular-nums">{monitors.items.length}</span>
 				</Button>
 				{#each statuses.filter((s) => counts[s] || status === s) as s (s)}
-					{const Icon = look[s].icon}
+					{const Icon = statusLook[s].icon}
 					<Button
 						size="sm"
 						variant={status === s ? 'secondary' : 'ghost'}
 						aria-pressed={status === s}
 						onclick={() => show({ status: status === s ? null : s })}
 					>
-						<Icon class={look[s].cls} aria-hidden="true" />
+						<Icon class={statusLook[s].cls} aria-hidden="true" />
 						{t.status[s]} <span class="tabular-nums">{counts[s]?.length ?? 0}</span>
 					</Button>
 				{/each}

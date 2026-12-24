@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { components } from '#lib/api/schema.js';
-	import { look } from '#lib/status-look.js';
+	import { statusLook } from '#lib/status-look.js';
 	import { t } from '#lib/strings.js';
 
 	// text replaces the status word, e.g. "Down for 12 min". 'warning' is not a monitor
@@ -8,14 +8,14 @@
 	type Props = { status: components['schemas']['MonitorStatus'] | 'warning'; text?: string };
 	let { status, text }: Props = $props();
 
-	const Icon = $derived(look[status].icon);
+	const Icon = $derived(statusLook[status].icon);
 </script>
 
 <span
-	class="status-chip inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-sm font-medium whitespace-nowrap {look[
+	class="status-chip inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-sm font-medium whitespace-nowrap {statusLook[
 		status
 	].cls}"
-	style="--chip: {look[status].color}"
+	style="--chip: {statusLook[status].color}"
 >
 	<Icon class="size-4" aria-hidden="true" />{text ??
 		(status === 'warning' ? t.overview.warn : t.status[status])}

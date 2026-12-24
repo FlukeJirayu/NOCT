@@ -18,6 +18,7 @@
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import MetricCard from '#lib/components/metric-card.svelte';
+	import RamBar from '#lib/components/ram-bar.svelte';
 	import Sparkline from '#lib/components/sparkline.svelte';
 	import StatTile from '#lib/components/stat-tile.svelte';
 	import StatusGrid from '#lib/components/status-grid.svelte';
@@ -26,7 +27,10 @@
 	import { containerKind } from '#lib/containers.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
+	import { keepSlots, ramSegments, TOP } from '#lib/ram-bar.js';
+	import { shortTime } from '#lib/short-time.js';
 	import type { Cell } from '#lib/status-grid.js';
+	import { statusLook } from '#lib/status-look.js';
 	import {
 		outageTrend,
 		ramTrend,
@@ -84,6 +88,23 @@
 		outages = down.data.items;
 		end = now;
 	}
+
+	// One clock for every time in the list of events.
+	let now = $state(Date.now());
+	$effect(() => {
+		const timer = setInterval(() => (now = Date.now()), 10_000);
+		return () => clearInterval(timer);
+	});
+	const fullTime = new Intl.DateTimeFormat(locale, { dateStyle: 'full', timeStyle: 'medium' });
+	// Events have no id. The number at the end keeps the key unique should two be identical.
+	const eventId = (c: Change) => `${c.monitorId} ${c.time} ${c.previousStatus} ${c.status}`;
+	const events = $derived(
+		(recent ?? []).map((c, i, all) => ({
+			...c,
+			key: `${eventId(c)} ${all.slice(0, i).filter((o) => eventId(o) === eventId(c)).length}`,
+			ago: shortTime(c.time, now)
+		}))
+	);
 
 	let overview = $state<Overview | null>(null); // kept when a later request fails
 	let overviewFailed = $state(false);
@@ -299,6 +320,36 @@
 
 	const pct = (n: number, of: number) => (of > 0 ? (n / of) * 100 : 0);
 	const hostPct = $derived(host ? Math.round(pct(host.usedBytes, host.totalBytes)) : 0);
+	// Not reactive: only the next reading needs to know which colours were in use.
+	let ramSlots: string[] = [];
+	const ramBar = $derived.by(() => {
+		ramSlots = keepSlots(ramSlots, containers);
+		return ramSegments(containers, host, ramSlots);
+	});
+	const ramNote = $derived(
+		!host ? L.ram.onlyContainers : ramBar.approximate ? L.ram.approximate : undefined
+	);
+	const ramParts = $derived(
+		ramBar.parts.map((s) => {
+			const label =
+				s.kind === 'container'
+					? s.name
+					: s.kind === 'others'
+						? L.ram.others(containers.length - TOP)
+						: s.kind === 'outside'
+							? t.memory.other
+							: L.ram.free;
+			const size = formatBytes(s.bytes);
+			const percent = host && L.ram.percent(pct(s.bytes, host.totalBytes));
+			return {
+				...s,
+				label,
+				size,
+				percent,
+				title: [label, size, percent].filter(Boolean).join(' · ')
+			};
+		})
+	);
 	const monitorUrl = (id: number) => resolve('/monitors/[id]', { id: String(id) });
 </script>
 
@@ -740,33 +791,42 @@
 		</MetricCard>
 	</div>
 
-	<div class="grid grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]">
+	<div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 		<section class="panel p-4 sm:p-4.5">
 			<h2 class="mb-2 font-semibold">{L.events}</h2>
-			{#if recent?.length}
+			{#if events.length}
 				<ul class="text-sm">
-					{#each recent as c, i (i)}
+					{#each events as c (c.key)}
+						{const look = $derived(statusLook[c.status])}
 						<li class="border-t first:border-t-0">
 							<a
 								href={monitorUrl(c.monitorId)}
-								class="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2.5 hover:bg-muted"
+								class="flex items-start gap-2.5 py-2.5 hover:bg-muted"
 							>
-								<time
-									datetime={c.time}
-									title={dayClock.format(new Date(c.time))}
-									class="w-11 shrink-0 text-[0.8125rem] text-muted-foreground tabular-nums"
-								>
-									{clock.format(new Date(c.time))}
-								</time>
-								<span class="w-[5.5rem] shrink-0 self-center">
-									<StatusBadge status={c.status} />
-								</span>
-								<span class="min-w-0 flex-[1_1_12rem] break-words">
-									<span class="font-medium">{c.monitorName}</span>
-									{#if c.message}<span class="text-muted-foreground">
-											{causeText(c.message)}
-										</span>{/if}
-								</span>
+								<look.icon class="mt-0.5 size-4 shrink-0 {look.cls}" aria-hidden="true" />
+								<div class="min-w-0 flex-1">
+									<span class="block truncate font-medium" title={c.monitorName}>
+										{c.monitorName}
+									</span>
+									<!-- Two lines on a phone, where a title cannot be opened. -->
+									<div class="max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate">
+										<span class="mr-1 font-medium {look.cls}">{t.status[c.status]}</span>
+										{#if c.message}
+											<span class="text-muted-foreground" title={causeText(c.message)}>
+												{causeText(c.message)}
+											</span>
+										{/if}
+									</div>
+								</div>
+								{#if c.ago}
+									<time
+										datetime={c.time}
+										title={fullTime.format(new Date(c.time))}
+										class="shrink-0 text-[0.8125rem] leading-5 whitespace-nowrap text-muted-foreground tabular-nums"
+									>
+										{t.ago[c.ago.unit](c.ago.n)}
+									</time>
+								{/if}
 							</a>
 						</li>
 					{/each}
@@ -785,29 +845,38 @@
 
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-2 flex items-center justify-between gap-3">
-				<h2 class="font-semibold">{L.top}</h2>
+				<h2 class="font-semibold">{L.ram.title}</h2>
 				<a href={resolve('/memory')} class="text-[0.8125rem] text-link hover:underline">
 					{L.seeAll}
 				</a>
 			</div>
-			{#if containers.length}
+			{#if containers.length && ramParts.length}
+				<RamBar parts={ramParts} />
+				{#if ramNote}<p class="mb-2 text-xs text-muted-foreground">{ramNote}</p>{/if}
 				<ul class="text-sm">
-					{#each containers.slice(0, 6) as c (c.name)}
-						<li class="border-t first:border-t-0">
+					{#each ramParts as p (p.color)}
+						<li>
 							<a
-								href={resolve('/containers/[name]', { name: c.name })}
-								class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 py-2.5 hover:bg-muted"
+								href={p.kind === 'container'
+									? resolve('/containers/[name]', { name: p.name })
+									: resolve('/memory')}
+								class="flex items-center gap-2 py-1.5 hover:bg-muted"
 							>
-								<span class="truncate font-mono text-[0.8125rem]">{c.name}</span>
-								<span class="tabular-nums">{formatBytes(c.usedBytes)}</span>
-								<span class="col-span-2 h-1.5 rounded-xs bg-accent" aria-hidden="true">
-									<span
-										class="block h-full rounded-xs {nearLimit(c)
-											? 'bg-status-pending'
-											: 'bg-primary'}"
-										style="width: {pct(c.usedBytes, c.limitBytes ?? containers[0].usedBytes)}%"
-									></span>
+								<span class="size-2 shrink-0 rounded-full {p.color}" aria-hidden="true"></span>
+								<span
+									class="min-w-0 flex-1 truncate {p.kind === 'container'
+										? 'font-mono text-[0.8125rem]'
+										: 'text-muted-foreground'}"
+									title={p.label}
+								>
+									{p.label}
 								</span>
+								<span class="tabular-nums">{p.size}</span>
+								{#if p.percent}
+									<span class="w-10 text-right text-muted-foreground tabular-nums">
+										{p.percent}
+									</span>
+								{/if}
 							</a>
 						</li>
 					{/each}
@@ -818,7 +887,9 @@
 						? t.memory.loadFailed
 						: memory.docker === 'off'
 							? t.memory.dockerOff
-							: t.memory.nothing}
+							: memory.docker === 'error'
+								? t.memory.dockerError
+								: t.memory.nothing}
 				</p>
 				{#if !memory}
 					<Button variant="outline" size="sm" class="mt-3" onclick={() => invalidate('app:memory')}>
