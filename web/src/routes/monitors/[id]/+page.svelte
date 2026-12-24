@@ -9,7 +9,7 @@
 	import Play from '@lucide/svelte/icons/play';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { api } from '#lib/api/client.js';
-	import { certDaysLeft } from '#lib/certs.js';
+	import { CERT_WARN_DAYS, certDaysLeft, certText } from '#lib/certs.js';
 	import { CONTAINER_GONE, causeText, spanText } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import DeleteMonitorDialog from '#lib/components/delete-monitor-dialog.svelte';
@@ -340,11 +340,11 @@
 			<div class="panel px-4 py-3.5 max-sm:last:odd:col-span-2">
 				<dt class="text-[0.8125rem] text-muted-foreground">{L.cert}</dt>
 				<dd
-					class="mt-1 text-2xl font-semibold tabular-nums {certDays < 14
+					class="mt-1 text-2xl font-semibold tabular-nums {certDays <= CERT_WARN_DAYS
 						? 'text-status-pending'
 						: ''}"
 				>
-					{L.certDays(certDays)}
+					{certText(certDays, L.expiry)}
 				</dd>
 			</div>
 		{/if}
@@ -365,9 +365,9 @@
 							: ''}"
 					>
 						{phase === 'left'
-							? L.domainDays(domain.daysLeft)
+							? L.expiry.left(domain.daysLeft)
 							: phase === 'expired'
-								? L.domainExpired(daysAgo(domain.daysLeft))
+								? L.expiry.expired(daysAgo(domain.daysLeft))
 								: L.domainPassed}
 					</dd>
 				{/if}

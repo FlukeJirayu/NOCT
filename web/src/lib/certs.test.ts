@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { expiringCerts } from './certs.ts';
+import { certDaysLeft, certText, expiringCerts } from './certs.ts';
 
 const now = Date.parse('2026-06-15T12:00:00Z');
 const HOUR = 3_600_000;
@@ -27,4 +27,32 @@ void test('the soonest is first; no certificate and paused monitors are left out
 		[-2, 2, 9]
 	);
 	assert.deepEqual(days(), []);
+});
+
+void test('the age of an expired certificate counts full days', async () => {
+	const texts = async (lang: string) => {
+		Object.assign(globalThis, { document: { documentElement: { lang } } }); // strings.ts reads it
+		const path = `./strings.ts?${lang}`;
+		const { t } = (await import(path)) as typeof import('./strings.ts');
+		return [-1 / 60, -23, -25, -49, 23, 25].map((hours) => {
+			const days = certDaysLeft(cert(hours).certExpiresAt!, now);
+			return [certText(days, t.overview.cert), certText(days, t.detail.expiry)];
+		});
+	};
+	assert.deepEqual(await texts('en'), [
+		['Certificate expired today', 'Expired today'],
+		['Certificate expired today', 'Expired today'],
+		['Certificate expired 1 day ago', 'Expired 1 day ago'],
+		['Certificate expired 2 days ago', 'Expired 2 days ago'],
+		['Certificate expires in under a day', 'in under a day'],
+		['Certificate expires in 1 day', 'in 1 day']
+	]);
+	assert.deepEqual(await texts('th'), [
+		['cert หมดอายุแล้ววันนี้', 'หมดอายุแล้ววันนี้'],
+		['cert หมดอายุแล้ววันนี้', 'หมดอายุแล้ววันนี้'],
+		['cert หมดอายุแล้ว 1 วัน', 'หมดอายุแล้ว 1 วัน'],
+		['cert หมดอายุแล้ว 2 วัน', 'หมดอายุแล้ว 2 วัน'],
+		['cert จะหมดอายุภายใน 24 ชั่วโมง', 'ภายใน 24 ชั่วโมง'],
+		['cert จะหมดอายุในอีก 1 วัน', 'อีก 1 วัน']
+	]);
 });

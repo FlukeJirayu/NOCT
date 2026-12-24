@@ -91,14 +91,13 @@ const th = {
 			worse: 'แย่ลง',
 			sameMonitors: (span: string) => `เทียบกับ ${span} ก่อนหน้า นับเฉพาะ monitor ที่มีข้อมูลทั้งสองช่วง`
 		},
-		cert: (d: number) =>
-			d < 0
-				? `cert หมดอายุแล้ว ${-d} วัน`
-				: d === 0
-					? 'cert จะหมดอายุภายใน 24 ชั่วโมง'
-					: `cert จะหมดอายุในอีก ${d} วัน`,
-		certDate: (date: string) => `วันหมดอายุ ${date}`,
-		moreCerts: (n: number) => `cert ใกล้หมดอายุหรือหมดอายุแล้วอีก ${n} รายการ`,
+		cert: {
+			left: (d: number) => (d === 0 ? 'cert จะหมดอายุภายใน 24 ชั่วโมง' : `cert จะหมดอายุในอีก ${d} วัน`),
+			expired: (ago: number) => (ago === 0 ? 'cert หมดอายุแล้ววันนี้' : `cert หมดอายุแล้ว ${ago} วัน`)
+		},
+		moreCerts: (n: number) => `แสดง cert อีก ${n} รายการ`,
+		fewerCerts: 'แสดง cert น้อยลง',
+		expiry: 'ต่ออายุ',
 		groups: { status: 'สถานะตอนนี้', rest: 'Service และเซิร์ฟเวอร์ตอนนี้' },
 		metrics: {
 			titled: (name: string, span: string) => `${name} ${span}`,
@@ -193,7 +192,7 @@ const th = {
 			ago === 0 ? 'โดเมนหมดอายุแล้ววันนี้ ควรต่ออายุทันที' : `โดเมนหมดอายุแล้ว ${ago} วัน ควรต่ออายุทันที`,
 		domainChecking: 'เลยวันหมดอายุของโดเมนแล้ว กำลังเช็คกับทะเบียน',
 		domainMissing: 'ทะเบียนไม่มีโดเมนนี้แล้ว ควรตรวจกับผู้ให้บริการจดโดเมน',
-		domainDate: (at: string) => `วันหมดอายุ ${at}`,
+		expiryDate: (at: string) => `วันหมดอายุ ${at}`,
 		domainLastDate: (at: string) => `วันหมดอายุที่ทราบล่าสุด ${at}`,
 		seeMonitor: 'ดู monitor',
 		start: {
@@ -492,10 +491,11 @@ const th = {
 		uptime: (r: string) => `uptime ${r}`,
 		avgResponse: 'response เฉลี่ย 24 ชม.',
 		cert: 'cert หมดอายุ',
-		certDays: (d: number) => (d < 0 ? `หมดอายุแล้ว ${-d} วัน` : `อีก ${d} วัน`),
 		domain: 'โดเมนหมดอายุ',
-		domainDays: (d: number) => (d === 0 ? 'ภายใน 24 ชั่วโมง' : `อีก ${d} วัน`),
-		domainExpired: (ago: number) => (ago === 0 ? 'หมดอายุแล้ววันนี้' : `หมดอายุแล้ว ${ago} วัน`),
+		expiry: {
+			left: (d: number) => (d === 0 ? 'ภายใน 24 ชั่วโมง' : `อีก ${d} วัน`),
+			expired: (ago: number) => (ago === 0 ? 'หมดอายุแล้ววันนี้' : `หมดอายุแล้ว ${ago} วัน`)
+		},
 		domainPassed: 'เลยวันหมดอายุแล้ว',
 		domainChecking: 'กำลังเช็คกับทะเบียน',
 		domainMissing: 'ทะเบียนไม่มีโดเมนนี้แล้ว',
@@ -995,14 +995,19 @@ const en: typeof th = {
 			sameMonitors: (span: string) =>
 				`compared with the ${span} before, only monitors with data in both`
 		},
-		cert: (d: number) => {
-			const days = `${Math.abs(d)} ${Math.abs(d) === 1 ? 'day' : 'days'}`;
-			if (d < 0) return `Certificate expired ${days} ago`;
-			return d ? `Certificate expires in ${days}` : 'Certificate expires in under a day';
+		cert: {
+			left: (d: number) =>
+				d === 0
+					? 'Certificate expires in under a day'
+					: `Certificate expires in ${d} ${d === 1 ? 'day' : 'days'}`,
+			expired: (ago: number) =>
+				ago === 0
+					? 'Certificate expired today'
+					: `Certificate expired ${ago} ${ago === 1 ? 'day' : 'days'} ago`
 		},
-		certDate: (date: string) => `Expiry date ${date}`,
-		moreCerts: (n: number) =>
-			`${n} more ${n === 1 ? 'certificate expires' : 'certificates expire'} soon or ${n === 1 ? 'has' : 'have'} expired`,
+		moreCerts: (n: number) => `Show ${n} more ${n === 1 ? 'certificate' : 'certificates'}`,
+		fewerCerts: 'Show fewer certificates',
+		expiry: 'Expiry',
 		groups: { status: 'Status now', rest: 'Services and server now' },
 		metrics: {
 			titled: (name: string, span: string) => `${name}, ${span}`,
@@ -1106,7 +1111,7 @@ const en: typeof th = {
 				: `The domain expired ${ago} ${ago === 1 ? 'day' : 'days'} ago. Renew it now`,
 		domainChecking: 'The domain’s expiry date passed. Checking with the registry',
 		domainMissing: 'The registry no longer lists this domain. Check with your registrar',
-		domainDate: (at: string) => `Expiry date ${at}`,
+		expiryDate: (at: string) => `Expiry date ${at}`,
 		domainLastDate: (at: string) => `Last known expiry date ${at}`,
 		seeMonitor: 'See monitor',
 		start: {
@@ -1413,16 +1418,12 @@ const en: typeof th = {
 		uptime: (r: string) => `Uptime ${r}`,
 		avgResponse: 'Average response, 24 h',
 		cert: 'Certificate expires',
-		certDays: (d: number) =>
-			d < 0
-				? `${-d} ${d === -1 ? 'day' : 'days'} ago`
-				: d === 0
-					? 'in under a day'
-					: `in ${d} ${d === 1 ? 'day' : 'days'}`,
 		domain: 'Domain expires',
-		domainDays: (d: number) => (d === 0 ? 'in under a day' : `in ${d} ${d === 1 ? 'day' : 'days'}`),
-		domainExpired: (ago: number) =>
-			ago === 0 ? 'Expired today' : `Expired ${ago} ${ago === 1 ? 'day' : 'days'} ago`,
+		expiry: {
+			left: (d: number) => (d === 0 ? 'in under a day' : `in ${d} ${d === 1 ? 'day' : 'days'}`),
+			expired: (ago: number) =>
+				ago === 0 ? 'Expired today' : `Expired ${ago} ${ago === 1 ? 'day' : 'days'} ago`
+		},
 		domainPassed: 'Expiry date passed',
 		domainChecking: 'Checking with the registry',
 		domainMissing: 'The registry no longer lists this domain',
