@@ -23,6 +23,10 @@ const (
 // DB, so a client that refetches on the event sees the same state.
 func (s *Server) PublishBeats(beats []stats.Beat) {
 	for _, b := range beats {
+		if b.StatusOnly {
+			s.publishMonitor(context.Background(), b.MonitorID)
+			continue
+		}
 		// Millisecond time, as stored and as GET /monitors returns it, so clients can compare.
 		e := HeartbeatEvent{MonitorId: b.MonitorID, Time: time.UnixMilli(b.Time.UnixMilli()).UTC(), Status: MonitorStatus(b.Status), ResponseMs: b.ResponseMs}
 		if b.Message != "" {
@@ -35,6 +39,10 @@ func (s *Server) PublishBeats(beats []stats.Beat) {
 		}
 	}
 }
+
+// PublishMonitors is the runner's OnMaintenance hook: the row says whether the monitor is in
+// maintenance, also when its status stays the same.
+func (s *Server) PublishMonitors(ids []int64) { s.publishMonitor(context.Background(), ids...) }
 
 // publishMonitor sends the current dashboard row of each monitor. Errors only cost a stale
 // row until the client's next refetch, so they are logged.

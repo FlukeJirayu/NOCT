@@ -46,6 +46,13 @@ type Beat struct {
 	// CertAlert, may queue a cert.expiring alert.
 	Cert      *check.Cert
 	CertAlert bool
+	// Maintenance: a maintenance window covers the check, so it counts as neither up nor down,
+	// whatever its result. Each check counts by itself, so a bucket that is partly in a window
+	// has the uptime of its checks outside the window.
+	Maintenance bool
+	// StatusOnly: no check, only the new Status of a monitor whose maintenance window started
+	// or ended. It takes this way so that it lands in order with the beats around it.
+	StatusOnly bool
 }
 
 // ErrPending: the database is failing and beats are still waiting to be written.
@@ -184,13 +191,22 @@ func (w *Writer) trim(beats []Beat, limit int) []Beat {
 func write(q *store.Queries, beats []Beat) error {
 	ctx := context.Background()
 	for _, b := range beats {
+		if b.StatusOnly {
+			if err := q.SetMonitorStatus(ctx, store.SetMonitorStatusParams{Status: string(b.Status), ID: b.MonitorID}); err != nil {
+				return err
+			}
+			if err := q.ClearLatestCounters(ctx, b.MonitorID); err != nil {
+				return err
+			}
+			continue
+		}
 		at := b.Time.UnixMilli()
 		var ms *int64
 		var msF *float64
 		if b.ResponseMs != nil {
 			v := int64(*b.ResponseMs)
 			ms = &v
-			if b.Status == monitor.Up { // response stats come from up beats only
+			if b.Status == monitor.Up && !b.Maintenance { // response stats come from beats that count as up
 				f := float64(v)
 				msF = &f
 			}
@@ -207,6 +223,9 @@ func write(q *store.Queries, beats []Beat) error {
 		}
 
 		up, down, maint := counts(b.Status)
+		if b.Maintenance {
+			up, down, maint = 0, 0, 1
+		}
 		// Additive upserts: a restart mid-bucket adds to the stored row instead of replacing it.
 		if err := q.UpsertRollup10m(ctx, store.UpsertRollup10mParams{
 			MonitorID: b.MonitorID, Bucket: floor(at, bucket10m), Up: up, Down: down, Maintenance: maint, Ms: msF,

@@ -148,6 +148,7 @@ func main() {
 	go writer.Run()
 	server.Writer = writer
 	server.Runner = runner.New(ctx, st, writer, check.NewChecker(dc, server.Memory.Latest).Probe, log)
+	server.Runner.OnMaintenance = server.PublishMonitors
 	if err := server.Runner.Start(); err != nil {
 		log.Error("load monitors", "err", err)
 		os.Exit(1)
