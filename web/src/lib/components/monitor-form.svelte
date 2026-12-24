@@ -121,7 +121,8 @@
 		| 'threshold'
 		| 'packets',
 	label: string,
-	step?: 'any'
+	step?: 'any',
+	hint?: string // id of a hint shown elsewhere
 )}
 	<div class="grid gap-2">
 		<Label for={key}>{label}</Label>
@@ -131,7 +132,8 @@
 			{step}
 			bind:value={f[key]}
 			aria-invalid={!!errors[key]}
-			aria-describedby={errors[key] ? `${key}-error` : undefined}
+			aria-describedby={[hint, errors[key] && `${key}-error`].filter(Boolean).join(' ') ||
+				undefined}
 		/>
 		{@render err(key)}
 	</div>
@@ -246,16 +248,16 @@
 					{/if}
 					<div class="grid gap-2">
 						<div class="grid grid-cols-2 gap-4">
-							{@render num('threshold', L.threshold)}
+							{@render num('threshold', L.threshold, undefined, 'threshold-hint')}
 							<div class="grid content-start gap-2">
 								<Label for="unit">{L.unit}</Label>
-								<NativeSelect.Root id="unit" bind:value={f.unit}>
+								<NativeSelect.Root id="unit" bind:value={f.unit} aria-describedby="threshold-hint">
 									<NativeSelect.Option value="percent">%</NativeSelect.Option>
 									<NativeSelect.Option value="mb">MB</NativeSelect.Option>
 								</NativeSelect.Root>
 							</div>
 						</div>
-						<p class="text-xs text-muted-foreground">
+						<p id="threshold-hint" class="text-xs text-muted-foreground">
 							{f.unit === 'mb'
 								? L.thresholdMbHint
 								: f.memoryOf === 'host'
@@ -339,7 +341,7 @@
 									class="w-full"
 									bind:value={f.op}
 									aria-invalid={!!errors.op}
-									aria-describedby={errors.op ? 'op-error' : undefined}
+									aria-describedby="threshold-hint{errors.op ? ' op-error' : ''}"
 								>
 									{#each ['gt', 'lt'] as const as op (op)}
 										<NativeSelect.Option value={op}>{L.ops[op]}</NativeSelect.Option>
@@ -347,9 +349,9 @@
 								</NativeSelect.Root>
 								{@render err('op')}
 							</div>
-							{@render num('threshold', L.limit, 'any')}
+							{@render num('threshold', L.limit, 'any', 'threshold-hint')}
 						</div>
-						<p class="text-xs text-muted-foreground">{L.limitHint}</p>
+						<p id="threshold-hint" class="text-xs text-muted-foreground">{L.limitHint}</p>
 					</div>
 					<div class="grid gap-2">
 						<Label for="aggregate">{L.aggregate}</Label>
