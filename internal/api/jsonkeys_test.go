@@ -61,6 +61,11 @@ var channelBodies = []string{
 	`{"name":"c","type":"ntfy","ntfy":{"serverUrl":"http://127.0.0.1:1","topic":"t","auth":"basic","username":"u","password":"p"}}`,
 }
 
+var maintenanceBodies = []string{
+	`{"name":"w","note":"n","target":{"type":"monitors","monitorIds":[1]},"schedule":{"type":"once","startsAt":"2990-01-01T00:00:00Z","endsAt":"2990-01-01T01:00:00Z"}}`,
+	`{"name":"w","target":{"type":"tag","tag":"a"},"schedule":{"type":"weekly","days":["sun"],"startTime":"02:00","durationMinutes":60,"timeZone":"Asia/Bangkok","endDate":"2990-12-31"}}`,
+}
+
 // validBodies has bodies that each operation with a request body accepts.
 var validBodies = map[string][]string{
 	"Setup":              {`{"username":"admin","password":"correct horse","setupToken":"` + testSetupToken + `"}`},
@@ -74,7 +79,10 @@ var validBodies = map[string][]string{
 	"ImportConfiguration": {importBody(
 		slices.Concat(monitorBodies, []string{`{"name":"p","type":"push","push":{},"paused":true,"channels":[{"type":"webhook","name":"c"}],"pushToken":"` + strings.Repeat("a", 32) + `","secrets":[]}`}),
 		slices.Concat(channelBodies, []string{`{"name":"s","type":"webhook","webhook":{"url":"http://127.0.0.1:1"},"secrets":["webhook.secret"]}`}))},
-	"CreateApiKey": {`{"name":"k","expiresAt":"2999-01-01T00:00:00Z","scope":"read"}`},
+	"CreateMaintenance": maintenanceBodies,
+	"UpdateMaintenance": maintenanceBodies,
+	"StartMaintenance":  {`{"monitorIds":[1],"minutes":15,"name":"w","note":"n"}`},
+	"CreateApiKey":      {`{"name":"k","expiresAt":"2999-01-01T00:00:00Z","scope":"read"}`},
 }
 
 // refusedBodies has the properties that no valid body can have, by operation: a read-only one and
