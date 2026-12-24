@@ -114,7 +114,7 @@
 </script>
 
 {#snippet err(key: keyof FormState)}
-	{#if errors[key]}<p id="{key}-error" class="text-sm text-destructive">
+	{#if errors[key]}<p id="{key}-error" class="text-sm wrap-anywhere text-destructive">
 			{errors[key]}
 		</p>{/if}
 {/snippet}
