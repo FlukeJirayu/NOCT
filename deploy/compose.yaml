@@ -12,6 +12,7 @@ services:
     environment:
       TZ: Etc/UTC # time zone for times in alert messages
       # Behind a reverse proxy, see "Reverse proxy and HTTPS" in the README:
+      # With an https PUBLIC_URL, login works only through a proxy listed in TRUSTED_PROXIES.
       # PUBLIC_URL: https://status.example.com
       # TRUSTED_PROXIES: 192.0.2.1
       # Optional Docker monitoring, part 1 of 2. Uncomment both parts.

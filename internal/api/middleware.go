@@ -3,10 +3,15 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"mime"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
@@ -54,9 +59,37 @@ func csrf(next http.Handler) http.Handler {
 	})
 }
 
+// httpsRequired is the problem type of a refusal by needsHTTPS. The web UI matches on it.
+const httpsRequired = "urn:noct:https-required"
+
+// needsHTTPS lists the operations that carry a password, the setup token or a new API key.
+// With an https PUBLIC_URL they are refused over plain http. oapi-codegen capitalizes the ids.
+var needsHTTPS = map[string]bool{"Setup": true, "Login": true, "ChangePassword": true, "CreateApiKey": true}
+
+// refusalLog limits the log lines about refusals, which anyone can cause: one a minute for each
+// peer, so a scanner does not hide the reverse proxy, and maxRefusalPeers a minute in all.
+type refusalLog struct {
+	mu   sync.Mutex
+	last map[netip.Addr]time.Time
+}
+
+const maxRefusalPeers = 64
+
+func (l *refusalLog) allow(peer netip.Addr, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	maps.DeleteFunc(l.last, func(_ netip.Addr, t time.Time) bool { return now.Sub(t) >= time.Minute })
+	if _, seen := l.last[peer]; seen || len(l.last) >= maxRefusalPeers {
+		return false
+	}
+	l.last[peer] = now
+	return true
+}
+
 // contract finds the operation in openapi.yaml, enforces its security requirement and
 // validates the request against the schema, so handlers receive in-range input.
 func (s *Server) contract(router routers.Router, next http.Handler) http.Handler {
+	refusals := refusalLog{last: map[netip.Addr]time.Time{}}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), keyClientIP, s.Sessions.Config.ClientIP(r))
 		ctx = context.WithValue(ctx, keyBaseURL, baseURL(s.Sessions.Config, r))
@@ -73,6 +106,25 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 			} else {
 				writeProblem(w, http.StatusNotFound, "Not found", "")
 			}
+			return
+		}
+
+		// Before authentication, so a refusal says nothing about the credentials and does not
+		// count toward the login rate limit.
+		if cfg := s.Sessions.Config; needsHTTPS[route.Operation.OperationID] && cfg.Secure() && !cfg.OverHTTPS(r) {
+			if peer := auth.Peer(r); refusals.allow(peer, time.Now()) {
+				trusted := cfg.Trusted(peer)
+				msg := "refused a password or key over plain http: the peer is not in TRUSTED_PROXIES; if it is your reverse proxy, add its address"
+				if trusted {
+					msg = "refused a password or key over plain http: the trusted proxy did not send X-Forwarded-Proto: https"
+				}
+				s.Log.Warn(msg, "peer", peer.String(), "trusted", trusted,
+					"x_forwarded_proto", fmt.Sprintf("%.32s", strings.Join(r.Header.Values("X-Forwarded-Proto"), ", ")))
+			}
+			typ := httpsRequired
+			detail := "PUBLIC_URL is https, so this request must arrive over https. Open the https address. " +
+				"If you did, make the reverse proxy send X-Forwarded-Proto: https, set TRUSTED_PROXIES to its address and restart Noct."
+			writeProblemValue(w, Problem{Type: &typ, Title: "HTTPS required", Status: http.StatusForbidden, Detail: &detail})
 			return
 		}
 

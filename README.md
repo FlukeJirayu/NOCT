@@ -180,6 +180,15 @@ docker run --rm -v noct-data:/data:ro busybox sh -c 'ls -lh /data; df -h /data'
 The automatic backup is in the same volume as the database. To have a copy elsewhere, make
 [a backup](#backup) before you go on.
 
+**When `PUBLIC_URL` is `https`:** this version and later refuse a login that did not arrive
+over `https`. That includes `http://localhost`, an SSH tunnel to the port of Noct, and scripts
+that log in over `http`: use the `https` address, or an existing API key in scripts. Before you upgrade, check that the reverse proxy sends
+`X-Forwarded-Proto: https` (nginx and Apache do not do so by themselves) and that
+`TRUSTED_PROXIES` has its address. Otherwise nobody can log in after the upgrade, although
+browsers that are logged in stay so. Steps 3 and 4 of
+[Reverse proxy and HTTPS](#reverse-proxy-and-https) show how, and what to do if you are
+locked out. With an `http` or unset `PUBLIC_URL`, nothing changes.
+
 With `docker run`, pull the new image, then replace the container. Use the same volume and
 the same options as before:
 
@@ -352,8 +361,8 @@ have a command-line flag, which overrides the variable: `-addr` for `ADDR` and `
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PUBLIC_URL` | unset | The URL users open, e.g. `https://status.example.com`. Used to build push URLs and the links in alerts, which have no link when it is unset. When it is `https`, it also sets the `Secure` cookie flag. Set it behind a reverse proxy. It may have a path, e.g. `https://example.com/noct`: see [Serving under a sub-path](#serving-under-a-sub-path). |
-| `TRUSTED_PROXIES` | unset | Comma-separated IPs or CIDRs of proxies whose `X-Forwarded-For` header is trusted. The login rate limit uses that header. |
+| `PUBLIC_URL` | unset | The URL users open, e.g. `https://status.example.com`. Used to build push URLs and the links in alerts, which have no link when it is unset. When it is `https`, it also sets the `Secure` cookie flag, and Noct refuses a login over plain `http`: see [Reverse proxy and HTTPS](#reverse-proxy-and-https). Set it behind a reverse proxy. It may have a path, e.g. `https://example.com/noct`: see [Serving under a sub-path](#serving-under-a-sub-path). |
+| `TRUSTED_PROXIES` | unset | Comma-separated IPs or CIDRs of proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` headers are trusted. The login rate limit uses the first. The second tells Noct that a request came over `https`, which logging in needs when `PUBLIC_URL` is `https`. |
 | `TZ` | `Asia/Bangkok` | Time zone for times in alert messages. |
 | `ADDR` | `:8080` | Listen address. |
 | `DATA_DIR` | `/data` in the image, `./data` otherwise | Directory of `monitor.db`. Noct creates the database with mode `0600`. |
@@ -370,11 +379,24 @@ certificate in front of it:
 
 1. Set `PUBLIC_URL` to the address that users open, for example
    `https://status.example.com`.
-2. Make the proxy redirect `http` to `https`. With an `https` `PUBLIC_URL`, the session
-   cookie is `Secure`, so browsers do not keep a login made over plain `http`, including one
-   at `http://SERVER:8080`.
-3. Make the proxy send `X-Forwarded-For`, and set `TRUSTED_PROXIES` to the address from which
-   the proxy connects to Noct. Otherwise all clients share one login rate limit. For a proxy
+2. Make the proxy redirect `http` to `https`. Noct does not redirect. The `http` site must
+   only redirect and never pass requests on to Noct: it could pass on an `X-Forwarded-Proto`
+   header that the client made up.
+3. Make the proxy send `X-Forwarded-For` and `X-Forwarded-Proto`. Put this in the `https`
+   site only:
+
+   | Proxy | Setting |
+   |---|---|
+   | Caddy | None: `reverse_proxy` sends both. |
+   | nginx | `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and `proxy_set_header X-Forwarded-Proto $scheme;` |
+   | Apache | `RequestHeader set X-Forwarded-Proto "https"` (needs `mod_headers`). `ProxyPass` sends the other. |
+
+   If TLS ends before this proxy, for example at a CDN that connects to it over `http`, these
+   settings are not enough: nginx's `$scheme` is then `http`. Make the last proxy pass on the
+   header of the outer one, or set it to `https`, but only for requests that really reached
+   the outer one over `https`.
+
+4. Set `TRUSTED_PROXIES` to the address from which the proxy connects to Noct. For a proxy
    that runs on the Docker host itself, that address is normally the gateway of the
    container's network:
 
@@ -382,21 +404,66 @@ certificate in front of it:
    docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' noct
    ```
 
-4. If the proxy runs on the same host, publish the port only there, with
+   For a proxy in a container, use the subnet of the network it shares with Noct, for example
+   `172.28.0.0/24`, and do not publish the port of Noct. Compose can choose another subnet
+   when it creates the network again, and then nobody can log in. Pin it in `compose.yaml`:
+
+   ```yaml
+   networks:
+     default:
+       ipam:
+         config: [{ subnet: 172.28.0.0/24 }]
+   ```
+
+5. If the proxy runs on the same host, publish the port only there, with
    `-p 127.0.0.1:8080:8080` (or that value under `ports` in Compose), so that nobody can go
    around the proxy.
 
 Recreate the container to apply the changes.
 
+With an `https` `PUBLIC_URL`, Noct refuses these requests with `403` unless they arrived over
+`https`, because they carry a password or a key: login, creating the admin account, changing
+the password and creating an API key. A request counts as `https` when it comes from an
+address in `TRUSTED_PROXIES` and `X-Forwarded-Proto` is `https`. If the header has several
+values, each must be `https`. From any other address the header is ignored, also from
+`localhost`.
+
+Everything else, such as `/metrics` and `/api/v1/healthz`, still answers over plain `http`.
+Those requests can carry secrets too: the session or API key itself, and the passwords and
+tokens in a monitor or a notification channel. Use `https` for them on any network that you
+do not trust. A refusal also comes too late for the password in that request, which has
+already crossed the network: if that network is not trusted, change the password.
+
+If you cannot log in after setting `PUBLIC_URL`, the proxy does not send the header, or its
+address is not in `TRUSTED_PROXIES`. The log has a line for a refused login, at most one a
+minute for each address:
+
+```bash
+docker logs noct 2>&1 | grep 'refused a password'
+```
+
+`peer` is the address that the request came from. With `"trusted":false`, add it to
+`TRUSTED_PROXIES` if it is your proxy. With `"trusted":true`, the proxy is known but sent the
+wrong header: `x_forwarded_proto` is what it sent, empty if nothing.
+
+Fix the proxy or `TRUSTED_PROXIES` and recreate the container. To get in before that, change
+`https` to `http` in `PUBLIC_URL` and recreate the container. Noct then accepts a login over
+plain `http` again, so change it back as soon as the proxy is right. No data is affected, and
+checks and alerts go on in either case.
+
 ### Serving under a sub-path
 
 To serve Noct at `https://example.com/noct`, set `PUBLIC_URL` to that URL and point the
 reverse proxy's `/noct` at Noct. The proxy may strip the prefix or pass it through; Noct
-accepts both. For Apache:
+accepts both. For Apache, in the `https` site only, because the header says that the request
+came over `https`:
 
 ```apache
 ProxyPass        /noct http://127.0.0.1:8080
 ProxyPassReverse /noct http://127.0.0.1:8080
+<Location "/noct">
+    RequestHeader set X-Forwarded-Proto "https"
+</Location>
 ```
 
 The session cookie is then limited to `/noct/`, so the browser does not send it to other

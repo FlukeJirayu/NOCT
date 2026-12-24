@@ -204,3 +204,52 @@ func TestBaseURL(t *testing.T) {
 		}
 	}
 }
+
+// An IPv4-mapped entry means the IPv4 address, which is how peers are compared.
+func TestTrustedProxiesIPv4Mapped(t *testing.T) {
+	for _, entry := range []string{"::ffff:127.0.0.1", "::ffff:127.0.0.0/104", "127.0.0.1"} {
+		cfg, err := ParseConfig("", entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, remote := range []string{"127.0.0.1:1", "[::ffff:127.0.0.1]:1"} {
+			if r := (&http.Request{RemoteAddr: remote}); !cfg.Trusted(Peer(r)) {
+				t.Errorf("%s does not match %s", entry, remote)
+			}
+		}
+		if cfg.Trusted(netip.MustParseAddr("128.0.0.1")) {
+			t.Errorf("%s matches 128.0.0.1", entry)
+		}
+	}
+}
+
+func TestOverHTTPS(t *testing.T) {
+	cfg, err := ParseConfig("https://status.example.com", "10.0.0.0/8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, remote string
+		proto        []string
+		want         bool
+	}{
+		{"no header", "10.0.0.1:1", nil, false},
+		{"trusted peer", "10.0.0.1:1", []string{"https"}, true},
+		{"trusted peer, IPv4-mapped", "[::ffff:10.0.0.1]:1", []string{"https"}, true},
+		{"untrusted peer", "203.0.113.5:1", []string{"https"}, false},
+		{"plain http", "10.0.0.1:1", []string{"http"}, false},
+		{"mixed case", "10.0.0.1:1", []string{" HttpS "}, true},
+		{"empty", "10.0.0.1:1", []string{""}, false},
+		{"client's value kept by an appending proxy", "10.0.0.1:1", []string{"https, http"}, false},
+		{"the same as two headers", "10.0.0.1:1", []string{"https", "http"}, false},
+		{"plain http to the outer proxy", "10.0.0.1:1", []string{"http, https"}, false},
+		{"https on every hop", "10.0.0.1:1", []string{"https, https"}, true},
+	} {
+		r := httptest.NewRequest("POST", "/", nil)
+		r.RemoteAddr = c.remote
+		r.Header["X-Forwarded-Proto"] = c.proto
+		if got := cfg.OverHTTPS(r); got != c.want {
+			t.Errorf("%s: OverHTTPS = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

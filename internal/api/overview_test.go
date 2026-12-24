@@ -111,6 +111,45 @@ func TestOverviewTinyChange(t *testing.T) {
 	wantJSON(t, "change", d.get().Change, `{"avgResponseMs":0,"uptime":0}`)
 }
 
+// One failed check among many monitors must not round up to 100, nor one success down to 0.
+func TestOverviewKeepsFailuresVisible(t *testing.T) {
+	for _, c := range []struct {
+		name                             string
+		oddUp, oddDown, restUp, restDown int
+		want                             string
+	}{
+		{"one failure", 1439, 1, 1440, 0, "99.99"},
+		{"one success", 1, 1439, 0, 1440, "0.01"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newOverviewDB(t)
+			at := overviewNow.Add(-2 * time.Hour)
+			for i := range 20 {
+				up, down := c.restUp, c.restDown
+				if i == 0 {
+					up, down = c.oddUp, c.oddDown
+				}
+				id := d.monitor("web", "tcp")
+				d.beats(id, at, up, down, nil)
+				d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, ?, ?, 0, NULL, NULL, NULL)", id, floorMs(at, time.Hour), up, down)
+			}
+			o := d.get()
+			for what, got := range map[string]*float32{"current": o.Current.Uptime, "point": o.Points[21].Uptime, "30 d": o.Uptime30d} {
+				wantJSON(t, what, got, c.want)
+			}
+		})
+	}
+}
+
+// A change has no floor: +0.004 points is 0, not 0.01.
+func TestOverviewTinyGain(t *testing.T) {
+	d := newOverviewDB(t)
+	id := d.monitor("web", "tcp")
+	d.beats(id, overviewNow.Add(-2*time.Hour), 100_000, 0, nil)
+	d.beats(id, overviewNow.Add(-30*time.Hour), 99_996, 4, nil)
+	wantJSON(t, "change", d.get().Change, `{"avgResponseMs":null,"uptime":0}`)
+}
+
 func TestOverviewSlowestTie(t *testing.T) {
 	d := newOverviewDB(t)
 	for _, name := range []string{"first", "second"} {
