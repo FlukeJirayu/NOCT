@@ -616,8 +616,9 @@ With `DOCKER_HOST` set, Noct adds:
 - **Overview.** One card per Compose project shows the state of its containers and its RAM
   as a share of the server's. A stopped container is grey, not red, because a job that
   finished is not an outage. Up to 6 projects are shown, those with a problem first.
-  **24 h**, **7 days** and **30 days** at the top set the range of the average response time,
-  uptime, slowest monitor and outages, each with its change from the same length of time before.
+  **24 h**, **7 days** and **30 days** above the cards for the average response time, uptime,
+  slowest monitor and outages set their range. Each card shows the change from the same length
+  of time before.
   Everything else on the page shows the present. A monitor that is newer than the range counts
   only for the time it has existed: one that was added 3 days ago shows its uptime over 3 days.
   The cards then say from when there is data. The changes count only monitors that were already

@@ -447,10 +447,6 @@
 		title={L.title}
 		subtitle={lastChecked ? L.lastChecked(seconds.format(lastChecked)) : undefined}
 	>
-		<!-- On its own line on a phone, where the title would have no room. -->
-		<div class="max-sm:order-last max-sm:flex max-sm:w-full">
-			<RangePicker {ranges} bind:value={() => range, setRange} />
-		</div>
 		<Button href={resolve('/monitors/new')}><Plus />{t.monitor.add}</Button>
 	</PageHeader>
 
@@ -695,9 +691,15 @@
 		{/if}
 	{/snippet}
 	<section aria-labelledby="range" aria-busy={switching}>
-		<h2 id="range" class="mb-3 text-sm font-semibold text-muted-foreground">
-			{t.incidents.ranges[shown]}
-		</h2>
+		<!-- Stacked on the narrowest phones, where only some of the headings fit beside it. -->
+		<div
+			class="mb-3 flex items-center justify-between gap-x-3 gap-y-2 max-[22rem]:flex-col max-[22rem]:items-start"
+		>
+			<h2 id="range" class="text-sm font-semibold text-muted-foreground">
+				{t.incidents.ranges[shown]}
+			</h2>
+			<RangePicker {ranges} bind:value={() => range, setRange} />
+		</div>
 		<!-- The delay keeps a quick answer from flashing. -->
 		<div
 			class="grid grid-cols-1 gap-3 transition-opacity md:grid-cols-2 min-[110rem]:grid-cols-4 {switching
