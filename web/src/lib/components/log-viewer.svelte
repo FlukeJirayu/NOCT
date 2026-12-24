@@ -51,6 +51,7 @@
 	let range = $state<LogRange>('');
 	let cut = $state<string[]>([]); // containers with more lines in the range than were sent
 	let cleared = $state(false);
+	let settling = $state(false); // just opened: the first lines may still be on their way
 	let filter = $state('');
 	let only = $state(''); // one container of a merged log; '' shows all
 	let minLevel = $state<'all' | 'warn' | 'error'>('all');
@@ -136,12 +137,17 @@
 		gone = [];
 		cut = [];
 		cleared = false;
+		settling = false;
 		lastTop = 0;
 		lastAt = {};
 		status = 'connecting';
 		const es = new EventSource(`${apiBase}/containers/logs?${logsQuery(list, tail, range)}`);
 		source = es;
-		es.onopen = () => (status = 'live');
+		es.onopen = () => {
+			status = 'live';
+			settling = true;
+			setTimeout(() => es === source && (settling = false), 1000);
+		};
 		es.addEventListener('line', (e) => {
 			const l = JSON.parse(e.data as string) as components['schemas']['ContainerLogLine'];
 			// A line without a time stays right after the one before it.
@@ -209,7 +215,7 @@
 	});
 	const emptyText = $derived.by(() => {
 		if (lines.length) return L.noMatch;
-		if (status === 'connecting') return L.loading;
+		if (status === 'connecting' || (status === 'live' && settling && !cleared)) return L.loading;
 		return range && !cleared && status !== 'lost' ? L.noLinesInRange : L.noLines;
 	});
 	const statusText = $derived(
