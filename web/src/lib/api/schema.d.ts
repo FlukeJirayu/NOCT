@@ -1181,6 +1181,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description PUBLIC_URL is https, but the request did not arrive over https. `type` is `urn:noct:https-required`. Behind a reverse proxy, the request counts as https when the proxy is in TRUSTED_PROXIES and every value of `X-Forwarded-Proto` is `https`. The password or key in the request is not checked. */
+        HttpsRequired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Not found (also wrong push token or paused push monitor) */
         NotFound: {
             headers: {
@@ -1293,7 +1302,7 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
-            /** @description Wrong setup token */
+            /** @description Wrong setup token, or the request did not arrive over https: then `type` is `urn:noct:https-required`, see the `HttpsRequired` response. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1339,6 +1348,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["HttpsRequired"];
             429: components["responses"]["TooManyRequests"];
         };
     };
@@ -1409,6 +1419,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["HttpsRequired"];
             422: components["responses"]["ValidationError"];
             429: components["responses"]["TooManyRequests"];
         };
@@ -1939,6 +1950,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["HttpsRequired"];
             422: components["responses"]["ValidationError"];
         };
     };

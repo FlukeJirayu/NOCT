@@ -91,7 +91,9 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "403":
-          description: Wrong setup token
+          description: >
+            Wrong setup token, or the request did not arrive over https: then `type` is
+            `urn:noct:https-required`, see the `HttpsRequired` response.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -122,6 +124,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/HttpsRequired" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
   /auth/logout:
@@ -167,6 +170,7 @@ paths:
       responses:
         "204": { description: Changed }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/HttpsRequired" }
         "422": { $ref: "#/components/responses/ValidationError" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
@@ -581,6 +585,7 @@ paths:
                     properties:
                       token: { type: string }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/HttpsRequired" }
         "422": { $ref: "#/components/responses/ValidationError" }
 
   /api-keys/{apiKeyId}:
@@ -847,6 +852,15 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
     Unauthorized:
       description: Not logged in or bad API key
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    HttpsRequired:
+      description: >
+        PUBLIC_URL is https, but the request did not arrive over https. `type` is
+        `urn:noct:https-required`. Behind a reverse proxy, the request counts as https when
+        the proxy is in TRUSTED_PROXIES and every value of `X-Forwarded-Proto` is `https`.
+        The password or key in the request is not checked.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
