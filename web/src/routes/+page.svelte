@@ -271,9 +271,7 @@
 										)}
 									{/if}
 								</span>
-								<span
-									class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary"
-								>
+								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
 									{L.seeCause}<ArrowRight class="size-3.5" aria-hidden="true" />
 								</span>
 							</a>
@@ -290,9 +288,7 @@
 									<span class="block font-semibold">{L.noChannel}</span>
 									<span class="block text-status-pending">{L.noChannelBody}</span>
 								</span>
-								<span
-									class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary"
-								>
+								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
 									{t.notify.add}<ArrowRight class="size-3.5" aria-hidden="true" />
 								</span>
 							</a>
@@ -329,9 +325,7 @@
 								<span class="flex-[0_1_14rem] text-[0.8125rem] text-muted-foreground">
 									{#if c.growth}{L.growingSince(length(c.growth.since))}{/if}
 								</span>
-								<span
-									class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-primary"
-								>
+								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
 									{L.seeContainer}<ArrowRight class="size-3.5" aria-hidden="true" />
 								</span>
 							</a>
@@ -476,7 +470,7 @@
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-2 flex items-center justify-between gap-3">
 				<h2 class="font-medium">{L.top}</h2>
-				<a href={resolve('/memory')} class="text-[0.8125rem] text-primary hover:underline">
+				<a href={resolve('/memory')} class="text-[0.8125rem] text-link hover:underline">
 					{L.seeAll}
 				</a>
 			</div>
