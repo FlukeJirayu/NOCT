@@ -132,11 +132,19 @@ func setNotifications(ctx context.Context, q *store.Queries, monitorID int64, id
 }
 
 func (s *Server) CreateMonitor(ctx context.Context, req CreateMonitorRequestObject) (CreateMonitorResponseObject, error) {
-	return s.createMonitor(ctx, req, nil)
+	return s.createMonitor(ctx, req, createOptions{})
 }
 
-// createMonitor is POST /monitors; auto is the row's auto_containers.
-func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObject, auto []string) (CreateMonitorResponseObject, error) {
+// createOptions is what POST /monitors has no field for.
+type createOptions struct {
+	auto      []string // auto_containers of the row
+	paused    bool
+	pushToken string // "" makes a new one
+	spread    bool   // one of many: the first check is not at once
+}
+
+// createMonitor is POST /monitors.
+func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObject, opt createOptions) (CreateMonitorResponseObject, error) {
 	notifs, err := store.New(s.Store.R).ListNotificationRefs(ctx)
 	if err != nil {
 		return nil, err
@@ -157,10 +165,16 @@ func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObje
 	now := time.Now().UnixMilli()
 	var pushToken *string
 	if f.typ == Push {
-		b := make([]byte, 24)
-		_, _ = rand.Read(b)
-		t := base64.RawURLEncoding.EncodeToString(b) // 32 characters
-		pushToken = &t
+		if opt.pushToken == "" {
+			b := make([]byte, 24)
+			_, _ = rand.Read(b)
+			opt.pushToken = base64.RawURLEncoding.EncodeToString(b) // 32 characters
+		}
+		pushToken = &opt.pushToken
+	}
+	status := Pending
+	if opt.paused {
+		status = Paused
 	}
 	var row store.Monitor
 	err = s.Store.Tx(ctx, func(q *store.Queries) error {
@@ -168,8 +182,8 @@ func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObje
 		row, err = q.CreateMonitor(ctx, store.CreateMonitorParams{
 			PushToken: pushToken,
 			Name:      f.name, Type: string(f.typ), IntervalS: f.interval, RetryIntervalS: f.retryInterval, TimeoutS: f.timeout,
-			Retries: f.retries, ResendEvery: f.resendEvery, UpsideDown: f.upsideDown, Status: string(Pending),
-			Tags: f.tags, Config: f.config, CreatedAt: now, UpdatedAt: now, AutoContainers: autoJSON(auto),
+			Retries: f.retries, ResendEvery: f.resendEvery, UpsideDown: f.upsideDown, Status: string(status),
+			Tags: f.tags, Config: f.config, CreatedAt: now, UpdatedAt: now, AutoContainers: autoJSON(opt.auto),
 		})
 		if err != nil {
 			return err
@@ -180,7 +194,11 @@ func (s *Server) createMonitor(ctx context.Context, req CreateMonitorRequestObje
 		return nil, err
 	}
 	s.publishMonitor(ctx, row.ID) // before the first check, so its beat cannot be published first
-	if err := s.Runner.Added(row); err != nil {
+	var within time.Duration
+	if opt.spread {
+		within = min(time.Duration(row.IntervalS)*time.Second, time.Minute)
+	}
+	if err := s.Runner.AddedWithin(row, within); err != nil {
 		return nil, err
 	}
 	m, err := s.toMonitor(ctx, row)

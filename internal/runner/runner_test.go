@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -118,4 +119,47 @@ func TestPauseRefusedWhileBeatPending(t *testing.T) {
 	if _, err := st.LatestHeartbeat(ctx, row.ID); err != nil {
 		t.Errorf("pending beat lost: %v", err)
 	}
+}
+
+// Imported monitors are first checked over a while, not all at the same moment.
+func TestAddedWithinSpreadsFirstChecks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		st, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		log := slog.New(slog.NewTextHandler(io.Discard, nil))
+		w := stats.NewWriter(st, log, nil)
+		go w.Run()
+		var checks atomic.Int32
+		r := New(ctx, st, w, func(context.Context, check.Config, time.Duration) check.Result {
+			checks.Add(1)
+			return check.Result{OK: true}
+		}, log)
+		if err := r.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { cancel(); r.Wait(); w.Close(); _ = st.Close() }()
+		const n = 200
+		for range n {
+			row, err := st.CreateMonitor(ctx, store.CreateMonitorParams{Name: "x", Type: "http", IntervalS: 3600, TimeoutS: 10, Status: "pending", Tags: "[]", Config: `{"url":"http://x"}`})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := r.AddedWithin(row, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		if got := checks.Load(); got < n/4 || got > n*3/4 {
+			t.Errorf("%d of %d checked after half the time", got, n)
+		}
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		if got := checks.Load(); got != n {
+			t.Errorf("%d of %d checked after a minute", got, n)
+		}
+	})
 }
