@@ -206,6 +206,13 @@
 	);
 </script>
 
+<!-- A page kept in the back/forward cache would keep its stream open, and a browser allows
+     only about six connections per server. -->
+<svelte:window
+	onpagehide={() => source?.close()}
+	onpageshow={(e: PageTransitionEvent) => e.persisted && connect()}
+/>
+
 <div class="flex h-full min-h-0 flex-col gap-3">
 	<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
 		<p class="flex items-center gap-1.5 text-sm text-muted-foreground" aria-live="polite">
