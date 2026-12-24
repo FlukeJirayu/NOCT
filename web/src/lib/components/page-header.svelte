@@ -27,7 +27,7 @@
 		</Button>
 	{/if}
 	<div class="min-w-0 flex-1">
-		<h1 class="truncate text-lg font-semibold" {title}>{title}</h1>
+		<h1 class="text-lg font-semibold wrap-anywhere sm:truncate" {title}>{title}</h1>
 		{#if meta}
 			<div class="text-[0.8125rem] text-muted-foreground">{@render meta()}</div>
 		{:else if subtitle}<p class="truncate text-sm text-muted-foreground" title={subtitle}>
