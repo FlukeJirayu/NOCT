@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { goto, invalidateAll } from '$app/navigation';
-	import { resolve } from '$app/paths';
+	import { invalidateAll } from '$app/navigation';
 	import { api } from '#lib/api/client.js';
 	import { credentialErrors } from '#lib/api/errors.js';
 	import CredentialsForm from '#lib/components/credentials-form.svelte';
@@ -9,8 +8,7 @@
 	async function login(username: string, password: string) {
 		const { error, response } = await api.POST('/auth/login', { body: { username, password } });
 		if (!response.ok) return credentialErrors(response, error);
-		await invalidateAll();
-		await goto(resolve('/'));
+		await invalidateAll(); // the layout guard leaves /login for the page that was asked for
 		return null;
 	}
 </script>
