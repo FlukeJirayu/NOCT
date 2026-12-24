@@ -38,7 +38,8 @@ func everyMonitor() []MonitorInput {
 	return list
 }
 
-// everyChannel is everyMonitor for channels. Line cannot be created yet.
+// everyChannel is everyMonitor for channels. Line cannot be created yet, and ntfy needs two:
+// it has either a token or a password.
 func everyChannel(t *testing.T) []NotificationInput {
 	t.Helper()
 	var list []NotificationInput
@@ -46,7 +47,9 @@ func everyChannel(t *testing.T) []NotificationInput {
 		{"name":"ops","type":"webhook","isDefault":true,"webhook":{"url":"http://127.0.0.1:1/SECRET?k=SECRET","secret":"SECRET"}},
 		{"name":"ops","type":"telegram","isDefault":true,"telegram":{"botToken":"1:SECRET","chatId":"-100"}},
 		{"name":"chat","type":"discord","isDefault":true,"discord":{"webhookUrl":"https://discord.com/api/webhooks/1/SECRET"}},
-		{"name":"mail","type":"email","isDefault":true,"email":{"smtpHost":"127.0.0.1","smtpPort":1,"security":"none","username":"u","password":"SECRET","from":"a@example.com","to":["b@example.com","c@example.com"]}}
+		{"name":"mail","type":"email","isDefault":true,"email":{"smtpHost":"127.0.0.1","smtpPort":1,"security":"none","username":"u","password":"SECRET","from":"a@example.com","to":["b@example.com","c@example.com"]}},
+		{"name":"phone","type":"ntfy","isDefault":true,"ntfy":{"serverUrl":"http://127.0.0.1:1","topic":"SECRET","auth":"token","token":"SECRET","priority":5}},
+		{"name":"tablet","type":"ntfy","isDefault":true,"ntfy":{"serverUrl":"http://127.0.0.1:1","topic":"SECRET","auth":"basic","username":"u","password":"SECRET","priority":2}}
 	]`, "SECRET", secret)), &list)
 	if err != nil {
 		t.Fatal(err)
@@ -77,24 +80,28 @@ func unset(v reflect.Value, path string) (paths []string) {
 // A field added to MonitorInput or NotificationInput fails here until the seeds above set it;
 // TestExportImportEverything then proves that the file carries it.
 func TestSeedsSetEveryField(t *testing.T) {
-	configs := []string{"Http", "Tcp", "Ping", "Dns", "Push", "Docker", "Memory", "Metric", "Disk", "Discord", "Telegram", "Email", "Webhook", "Line"}
+	configs := []string{"Http", "Tcp", "Ping", "Dns", "Push", "Docker", "Memory", "Metric", "Disk", "Discord", "Telegram", "Email", "Webhook", "Ntfy", "Line"}
+	seeds, zero := map[string]int{}, map[[2]string]int{} // per type, and per type and field
 	check := func(typ string, v any) {
+		seeds[typ]++
 		for _, path := range unset(reflect.ValueOf(v), "") {
 			field := strings.TrimPrefix(path, ".")
 			other := slices.Contains(configs, field) && !strings.EqualFold(field, typ)
 			if !other && field != "Push.Token" && field != "Push.Url" { // read-only
-				t.Errorf("the %s seed does not set %s", typ, field)
+				zero[[2]string{typ, field}]++
 			}
 		}
 	}
-	types := map[string]bool{}
 	for _, m := range everyMonitor() {
-		types[string(m.Type)] = true
 		check(string(m.Type), m)
 	}
 	for _, n := range everyChannel(t) {
-		types[string(n.Type)] = true
 		check(string(n.Type), n)
+	}
+	for k, n := range zero {
+		if n == seeds[k[0]] {
+			t.Errorf("no %s seed sets %s", k[0], k[1])
+		}
 	}
 	spec, err := GetSwagger()
 	if err != nil {
@@ -102,7 +109,7 @@ func TestSeedsSetEveryField(t *testing.T) {
 	}
 	for _, name := range []string{"MonitorType", "NotificationType"} {
 		for _, typ := range spec.Components.Schemas[name].Value.Enum {
-			if !types[typ.(string)] && typ != "line" {
+			if seeds[typ.(string)] == 0 && typ != "line" {
 				t.Errorf("no seed for type %s", typ)
 			}
 		}
@@ -241,7 +248,7 @@ func TestExportImportEverything(t *testing.T) {
 		b := dockerClient(t)
 		file := a.export("?secrets=true")
 		r := b.importFile("", file)
-		if r.Created != (ImportCount{9, 4}) || len(r.Failed)+len(r.Skipped)+len(r.NeedsSecrets)+len(r.Unlinked) != 0 {
+		if r.Created != (ImportCount{9, 6}) || len(r.Failed)+len(r.Skipped)+len(r.NeedsSecrets)+len(r.Unlinked) != 0 {
 			t.Fatalf("import = %+v", r)
 		}
 		sameSettings(t, a.settings(), b.settings())
@@ -260,7 +267,7 @@ func TestExportImportEverything(t *testing.T) {
 			t.Fatalf("a dry run wrote %s", got)
 		}
 		r := b.importFile("", file)
-		if r.Created != (ImportCount{9, 4}) || len(r.Failed)+len(r.Skipped)+len(r.Unlinked) != 0 {
+		if r.Created != (ImportCount{9, 6}) || len(r.Failed)+len(r.Skipped)+len(r.Unlinked) != 0 {
 			t.Fatalf("import = %+v", r)
 		}
 		needs := map[string][]string{}
@@ -273,7 +280,8 @@ func TestExportImportEverything(t *testing.T) {
 		}
 		if want := map[string][]string{
 			"ops0false": {"webhook.secret", "webhook.url"}, "ops1false": {"telegram.botToken"}, "chat2false": {"discord.webhookUrl"}, "mail3false": {"email.password"},
-			"web4true": {"http.body", "http.headers.X-Key", "http.headers.X.Dotted.Key", "http.url.fragment", "http.url.query", "http.url.userinfo"}, "cron5false": {"pushToken"},
+			"phone4false": {"ntfy.token", "ntfy.topic"}, "tablet5false": {"ntfy.password", "ntfy.topic"},
+			"web6true": {"http.body", "http.headers.X-Key", "http.headers.X.Dotted.Key", "http.url.fragment", "http.url.query", "http.url.userinfo"}, "cron7false": {"pushToken"},
 		}; !reflect.DeepEqual(needs, want) {
 			t.Errorf("needsSecrets = %v, want %v", needs, want)
 		}
@@ -305,16 +313,16 @@ func TestExportImportEverything(t *testing.T) {
 		}
 		sameSettings(t, want, got)
 
-		for id := range 3 { // webhook, telegram, discord: nothing is sent without the secret
+		for _, id := range []int64{1, 2, 3, 5, 6} { // all but email: nothing is sent without the secret
 			var p Problem
-			if res := b.do("POST", "/notifications/"+itoa(int64(id+1))+"/test", nil, &p); res.StatusCode != 502 || p.Detail == nil || !strings.Contains(*p.Detail, "secret is missing") {
-				t.Errorf("test of channel %d without its secret = %d %+v", id+1, res.StatusCode, p)
+			if res := b.do("POST", "/notifications/"+itoa(id)+"/test", nil, &p); res.StatusCode != 502 || p.Detail == nil || !strings.Contains(*p.Detail, "secret is missing") {
+				t.Errorf("test of channel %d without its secret = %d %+v", id, res.StatusCode, p)
 			}
 		}
 
 		before := b.config()
 		r = b.importFile("", file)
-		if len(r.Skipped) != 13 || r.Created != (ImportCount{}) || len(r.Failed)+len(r.NeedsSecrets) != 0 {
+		if len(r.Skipped) != 15 || r.Created != (ImportCount{}) || len(r.Failed)+len(r.NeedsSecrets) != 0 {
 			t.Errorf("second import = %+v", r)
 		}
 		if after := b.config(); after != before {
@@ -347,6 +355,7 @@ func TestImportItemFailures(t *testing.T) {
 		{"name": "no config", "type": "webhook", "secrets": []string{"webhook", "type"}},
 		{"name": "no chat", "type": "telegram", "telegram": tree{"botToken": "", "chatId": ""}, "secrets": []string{"telegram.botToken", "telegram.chatId"}},
 		{"name": "no host", "type": "email", "email": tree{"smtpHost": "", "smtpPort": 1, "security": "none", "from": "", "to": []string{"b@example.com"}}, "secrets": []string{"email.smtpHost", "email.from"}},
+		{"name": "no server", "type": "ntfy", "ntfy": tree{"serverUrl": "", "topic": "", "auth": "basic"}, "secrets": []string{"ntfy.serverUrl", "ntfy.topic", "ntfy.username", "ntfy.password"}},
 	}, "monitors": []tree{
 		tcp("defaults", tree{"notificationIds": []int64{1}, "unknown": 1}), tcp("twice", nil), tcp("twice", nil), tcp("twice", nil), tcp("twice here", nil),
 		tcp("bad host", tree{"tcp": tree{"host": "http://x", "port": 1}}),
@@ -368,7 +377,7 @@ func TestImportItemFailures(t *testing.T) {
 		}
 		failed = append(failed, s)
 	}
-	if want := []string{"bad: invalid webhook.url", "no token: invalid telegram.botToken", "no config: invalid webhook", "no chat: invalid telegram.chatId", "no host: invalid email.smtpHost email.from", "twice: duplicate_in_file", "twice here: duplicate_here", "bad host: invalid tcp.host",
+	if want := []string{"bad: invalid webhook.url", "no token: invalid telegram.botToken", "no config: invalid webhook", "no chat: invalid telegram.chatId", "no host: invalid email.smtpHost email.from", "no server: invalid ntfy.serverUrl ntfy.username", "twice: duplicate_in_file", "twice here: duplicate_here", "bad host: invalid tcp.host",
 		"too slow: invalid timeoutSeconds", "no docker: invalid docker.containers", "taken: push_token_in_use", "second: push_token_in_use"}; !slices.Equal(failed, want) {
 		t.Errorf("failed = %q\nwant %q", failed, want)
 	}

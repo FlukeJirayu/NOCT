@@ -162,7 +162,9 @@ func notificationConfig(in NotificationInput, stored string, missing ...string) 
 		cfg = c
 	case Ntfy:
 		c, bad := ntfyConfig(in, stored)
-		errs = append(errs, bad...)
+		for _, e := range bad {
+			add(e.Field, e.Message)
+		}
 		cfg = c
 	}
 	if errs != nil {

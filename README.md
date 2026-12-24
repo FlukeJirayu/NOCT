@@ -409,7 +409,8 @@ with the same settings, or for adding them to a Noct that already has others.
 - the values of request headers (their names stay) and the body of an `http` monitor, and the
   token of a `push` monitor
 - everything in the URL of a webhook channel except the scheme, host and port
-- Discord webhook URLs, Telegram bot tokens, SMTP passwords and webhook signing secrets
+- Discord webhook URLs, Telegram bot tokens, SMTP passwords, webhook signing secrets, and ntfy
+  topics, tokens and passwords
 
 A [read-only API key](#api-metrics-and-automation) gets less: only the scheme, host and port of
 every URL, as in its other answers.

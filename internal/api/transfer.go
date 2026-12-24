@@ -387,7 +387,7 @@ func (r *importRun) notifications(ctx context.Context, items []ConfigurationNoti
 		}
 		// The file chooses what is in missing, so only these fields may be empty because of it.
 		empty := slices.DeleteFunc(slices.Clone(missing), func(f string) bool {
-			return f != "discord.webhookUrl" && f != "telegram.botToken" && f != "webhook.url"
+			return !slices.Contains([]string{"discord.webhookUrl", "telegram.botToken", "webhook.url", "ntfy.topic", "ntfy.token", "ntfy.password"}, f)
 		})
 		config, errs := notificationConfig(input, "", empty...)
 		if errs != nil {
