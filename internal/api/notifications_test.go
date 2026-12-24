@@ -105,7 +105,7 @@ func TestNotificationLifecycle(t *testing.T) {
 
 	resetDiscord(401, `{"message": "Invalid Webhook Token", "code": 50027}`)
 	var p Problem
-	if res := c.do("POST", "/notifications/"+id+"/test", nil, &p); res.StatusCode != 502 || p.Detail == nil || *p.Detail != "Unauthorized: Invalid Webhook Token" {
+	if res := c.do("POST", "/notifications/"+id+"/test", nil, &p); res.StatusCode != 502 || p.Detail == nil || *p.Detail != "401 Unauthorized: Invalid Webhook Token" {
 		t.Errorf("rejected test = %d %+v", res.StatusCode, p.Detail)
 	}
 
