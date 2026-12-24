@@ -33,6 +33,7 @@ or a signed webhook.
 - [Upgrade](#upgrade)
 - [Roll back](#roll-back)
 - [Backup](#backup)
+- [Move Noct to another machine](#move-noct-to-another-machine)
 - [Configuration](#configuration)
 - [Monitor types](#monitor-types)
 - [How a check becomes an alert](#how-a-check-becomes-an-alert)
@@ -379,6 +380,75 @@ database /data/monitor.db was written by a newer Noct version: its schema versio
 Run the newer version again, or restore a backup from before the upgrade as under
 [Roll back](#roll-back).
 
+## Move Noct to another machine
+
+Settings has a card that writes all monitors and notification channels to a JSON file and reads
+such a file on another Noct.
+
+1. On the old machine, open Settings and press **Export to a file**. Tick **Include passwords
+   and tokens** to move everything. Without them, monitors that need a password, token or
+   address that is not in the file are not imported: create them again on the new machine.
+2. Install Noct on the new machine and create the admin account.
+3. There, open Settings and choose the file under **Import from a file**. Noct first shows what
+   it would create, skip and refuse, and changes nothing until you press **Import**.
+4. Follow the links in the result to enter what the file did not have.
+
+To move everything, history and account included, move the database instead: make a
+[backup](#backup) and [restore](#restore) it on the new machine. An export is for a fresh start
+with the same settings, or for adding them to a Noct that already has others.
+
+| In the file | Not in the file |
+|---|---|
+| Monitors of every type with all their settings, tags and paused state | Check history, status changes and uptime |
+| Notification channels, and which monitor uses which | The admin account, sessions and API keys |
+| | Settings from environment variables, such as `PUBLIC_URL` |
+| | Which container made Noct create a `docker` monitor by itself. The import makes it a normal monitor, as if you had added it |
+
+**Secrets.** Without the option, these are left out, and `secrets` of each item lists them:
+- URLs are kept without passwords and query strings: the URL of an `http` or `metric` monitor
+  keeps its scheme, host, port and path, and loses the user, password, query string and
+  fragment. A token inside a URL path stays in the file, except in these well-known addresses,
+  which are cut to the scheme, host and port: Noct push URLs (`/api/v1/push/...`, also
+  `/api/push/...`), Telegram bot (`/bot<id>:...`), Discord webhook (`/api/webhooks/...`) and
+  Slack webhook (`hooks.slack.com/services/...`).
+- the values of request headers (their names stay) and the body of an `http` monitor, and the
+  token of a `push` monitor
+- everything in the URL of a webhook channel except the scheme, host and port
+- Discord webhook URLs, Telegram bot tokens, SMTP passwords, webhook signing secrets, and ntfy
+  topics, tokens and passwords
+
+A [read-only API key](#api-metrics-and-automation) gets less: only the scheme, host and port of
+every URL, as in its other answers.
+
+With the option, the file has all of them in plain text. Keep it in a safe place and delete it
+after the import.
+
+**What an import does with a missing secret:**
+- A monitor that lacks a part of its URL, a header value or the body is not created, because it
+  would check something else and could show **Up**. The result lists it with the missing parts.
+  Create it yourself, or export again with passwords and tokens. You can also write the values
+  into the file and import it again. All other monitors are created.
+- A channel is created and linked, but shows an error and cannot send until you enter the
+  missing value. Then send a test message, which clears the error. Without only its signing
+  secret, a webhook still sends, unsigned.
+- A `push` monitor gets a new token, so its push URL changes: update the program that sends the
+  signal. With secrets in the file it keeps its token, but the host in the URL is the new one.
+
+**Importing twice** creates nothing twice. Monitors are matched by name, and channels by type
+and name; one that exists is skipped. A name that occurs twice, in the file or in Noct, is
+reported and not imported, so rename one first. An import never changes or deletes what is
+already there: updating existing monitors and channels from a file is not supported.
+
+**After the import** the monitors start without a restart. Their first checks are spread over a
+minute, so that many monitors of one host do not reach it together. A monitor that is down on the
+new machine sends a normal alert after its retries. Stop the old Noct first if you do not want
+alerts from both.
+
+A `docker` monitor needs `DOCKER_HOST` on the new machine and is refused without it. A file can
+have at most 1 MiB and 1000 monitors; move a larger installation with a database backup.
+
+The same is in the API, see [Export and import](#api-metrics-and-automation).
+
 ## Configuration
 
 Configuration is through environment variables. There is no config file. Two settings also
@@ -450,8 +520,8 @@ certificate in front of it:
 Recreate the container to apply the changes.
 
 With an `https` `PUBLIC_URL`, Noct refuses these requests with `403` unless they arrived over
-`https`, because they carry a password or a key: login, creating the admin account, changing
-the password and creating an API key. A request counts as `https` when it comes from an
+`https`, because they can carry passwords or keys: login, creating the admin account, changing
+the password, creating an API key, and exporting or importing settings. A request counts as `https` when it comes from an
 address in `TRUSTED_PROXIES` and `X-Forwarded-Proto` is `https`. If the header has several
 values, each must be `https`. From any other address the header is ignored, also from
 `localhost`.
@@ -557,6 +627,10 @@ down    ──(passes)───────────────────�
   the order stays as it is while the pointer or the keyboard focus is in the list.
 - **The address keeps the filters and the order**, for example
   `?q=shop&tag=prod&sort=uptime&dir=asc`, so Back, a reload and a shared link show the same list.
+- **Search from any page.** Press Ctrl+K (⌘K on a Mac) or `/`, or use the search button in the
+  header, to find a monitor by name, address, tag or type, a container by name, project or
+  image, or a page. Several words must all match, in any order. The search field of the monitor
+  list finds the same monitors. With an empty field, the monitors with a problem are listed.
 - **One action for several monitors.** Tick monitors in the list, or tick **Select all shown**
   to take every monitor that matches the filters, and then pause, resume, delete or attach
   channels to all of them. For example, filter by **Alerts reach nobody**, select all shown and
@@ -614,6 +688,14 @@ With `DOCKER_HOST` set, Noct adds:
 - **Overview.** One card per Compose project shows the state of its containers and its RAM
   as a share of the server's. A stopped container is grey, not red, because a job that
   finished is not an outage. Up to 6 projects are shown, those with a problem first.
+  **24 h**, **7 days** and **30 days** above the cards for the average response time, uptime,
+  slowest monitor and outages set their range. Each card shows the change from the same length
+  of time before.
+  Everything else on the page shows the present. A monitor that is newer than the range counts
+  only for the time it has existed: one that was added 3 days ago shows its uptime over 3 days.
+  The cards then say from when there is data. The changes count only monitors that were already
+  checked at the start of the length of time before, so with **30 days** the first ones appear
+  after 60 days. A dashed end of a line is a period that is not full, such as today.
 - **Live log viewer.** The server streams the log over SSE. The viewer has a line
   filter and a level filter (all, warnings and errors, errors only), colours lines by log
   level and keeps up to 5000 lines. It opens on the live tail; **Time** loads the last 15
@@ -870,6 +952,7 @@ that you link after an alert was sent gets the next one. The monitor's page show
   (`http.domainExpiryAlert` in the API). It is on for a new `http` monitor. It stays off for
   monitors from before the upgrade to the version that added it, until you turn it on. The
   check does not read this option, so changing it keeps the monitor's status and open incident.
+  An import from an older export leaves it off too.
 - **Which domain.** The part of the host that somebody registered: `example.co.th` for
   `https://www.example.co.th/`. Monitors on the same domain share one lookup and one alert. The
   alert names up to five of them, opens the first, and goes once to each channel that any of them
@@ -971,6 +1054,26 @@ One monitor that fails does not stop the others, so check `failed` also when the
 `200`. `reason` is `not_found` or `error`; for `error` the log has the cause. Invalid input,
 such as an unknown channel, is a `422` and changes nothing.
 
+**Export and import.** `GET /api/v1/export` returns the file described under
+[Move Noct to another machine](#move-noct-to-another-machine). `?secrets=true` includes the
+secrets and needs a key with full access. `POST /api/v1/import` takes the file:
+
+```bash
+curl -H 'Authorization: Bearer noct_...' -o noct.json 'https://old.example.com/api/v1/export?secrets=true'
+curl -X POST 'https://new.example.com/api/v1/import?dryRun=true' \
+  -H 'Authorization: Bearer noct_...' -H 'Content-Type: application/json' -d @noct.json
+```
+
+- `secrets=true` with a session cookie instead of an API key also needs the header
+  `X-Requested-With: fetch`, as every write does.
+- `dryRun=true` answers what would happen and writes nothing.
+- The answer has `created` (counts), `skipped`, `failed` (with a `reason`), `needsSecrets` and
+  `unlinked` (channels that could not be linked). One item that fails does not stop the others,
+  so check `failed` also when the answer is `200`. A `422` means that the file itself is invalid
+  and nothing was changed.
+- Unknown fields in the file are ignored. A file with an unknown `noct.format` is refused.
+- When `PUBLIC_URL` is https, both requests must arrive over https, as a login must.
+
 **Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
 newest first. Filter with `since` and `status`, for example `?status=down` for outages.
 
@@ -998,18 +1101,28 @@ the incident is ongoing, and when it ended before Noct recorded this.
 `notified` lists the channels of the first down alert, not of reminders. An empty list means that the monitor had no
 channel, and null that the incident is from before Noct recorded this.
 
-**Overview.** `GET /api/v1/overview` returns the uptime and average response time of all
-monitors together. Every monitor weighs the same however often it is checked, and response time
-counts `http` monitors only.
-- `current` counts every monitor with data in the last 24 hours. The window starts on a
-  10-minute edge, so it covers up to 24 h 10 min.
-- `change` is the difference from the 24 hours before, and counts only monitors with data in
-  both windows.
-- `points` has one entry per UTC clock hour. The last is the hour in progress, and the start of
-  the window can fall in no point.
-- `uptime30d` reads hourly data from a full hour, so it can differ slightly from a monitor's
-  own page.
-- `slowest` is the `http` monitor with the highest 24-hour average. The lowest id wins a tie.
+**Overview.** `GET /api/v1/overview?range=24h` returns the uptime, average response time and
+outages of all monitors together. `range` is `24h` (the default), `7d` or `30d`. Every monitor
+weighs the same however often it is checked, and response time counts `http` monitors only.
+- `current` counts every monitor with data in the range, each over the time it has data in, which
+  starts at `dataFrom` for the oldest.
+  `24h` reads 10-minute data and the others hourly data, and the window starts on an edge of
+  those, so it covers up to 10 minutes or an hour more than the range.
+- `previous` is the window of the same length before that. `change` is the difference, and counts
+  only monitors with data in both windows that reaches back to the first `bucketSeconds` of
+  `previous`, so it can differ from `current` minus `previous`. It is null for a monitor that is
+  younger than that: 48 hours for `24h`, 60 days for `30d`.
+- `points` has one entry per `bucketSeconds`, aligned to UTC: an hour for `24h`, 6 hours for `7d`
+  and a day for `30d`. The last is the one in progress. For `7d` and `30d` the first counts only
+  its part inside the window. `partial` marks both. For `24h` the start of the window can fall in
+  no point. `current` weighs every monitor the same over the whole range, and a point only those
+  with data in it, so `current` can be higher or lower than every point.
+- `outages` counts the incidents that were going on at some time in the range, also those that
+  started before it. `longestSeconds` counts only the time inside the range. `comparable` has the
+  count in the range and in the window before, over the monitors that `change` counts.
+- `uptime30d` is over 30 days whatever the range. It reads hourly data from a full hour, so it can
+  differ slightly from a monitor's own page.
+- `slowest` is the `http` monitor with the highest average in the range. The lowest id wins a tie.
 
 **Health check.** `GET /api/v1/healthz` needs no login. It answers `200` while Noct works,
 and `503` when it does not. The `detail` field of the `503` body gives the reason, and the
@@ -1115,8 +1228,8 @@ Send these alerts by a route that does not go through Noct.
 - **Secrets on disk.** Notification secrets (bot tokens, SMTP passwords, webhook keys,
   ntfy topics, tokens and passwords)
   are stored in plaintext in `monitor.db`, so protect that file, which is created with
-  mode `0600`. The API never returns these after they are saved, and hides other secrets, such
-  as push tokens, from a read-only API key.
+  mode `0600`. The API returns these after they are saved only in an export with
+  `secrets=true`, and hides other secrets, such as push tokens, from a read-only API key.
 - **Private targets are allowed.** Monitors may point at private and loopback addresses,
   since checking the LAN is the point of self-hosting. Anyone with the admin login can
   make the server probe its own network.

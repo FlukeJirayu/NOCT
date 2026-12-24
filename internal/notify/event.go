@@ -2,11 +2,16 @@
 package notify
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
+
+// ErrSecretMissing is why a channel cannot send: an import creates it without the secret when
+// the file does not have it.
+var ErrSecretMissing = errors.New("a secret is missing: edit this channel, enter it and send a test message")
 
 // Event is what a job carries: a snapshot taken when the alert fired, so later edits or
 // deletes of the monitor do not change the message. It is also the webhook payload.

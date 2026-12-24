@@ -259,8 +259,8 @@ func (s *Server) ListNotifications(ctx context.Context, _ ListNotificationsReque
 	items := make([]Notification, len(rows))
 	for i, r := range rows {
 		items[i] = toNotification(r)
-		if w := items[i].Webhook; w != nil && readOnlyFrom(ctx) {
-			w.Url = maskURL(w.Url)
+		if readOnlyFrom(ctx) {
+			maskNotification(&items[i])
 		}
 	}
 	return ListNotifications200JSONResponse{Items: items}, nil

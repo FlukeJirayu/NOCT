@@ -84,6 +84,8 @@ func TestSecretsNeedHTTPS(t *testing.T) {
 				{"POST", "/auth/setup", admin, 201},
 				{"POST", "/auth/login", admin, 200},
 				{"POST", "/api-keys", map[string]string{"name": "ci"}, 201},
+				{"GET", "/export?secrets=true", nil, 200},
+				{"POST", "/import", map[string]any{"noct": map[string]int{"format": 1}, "monitors": []any{}, "notifications": []any{}}, 200},
 				{"PUT", "/auth/password", map[string]string{"currentPassword": admin["password"], "newPassword": "new password 1"}, 204},
 			} {
 				got, body := c.send(op.method, op.path, tc.proto, op.body)

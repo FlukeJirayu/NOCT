@@ -56,6 +56,15 @@ func TestDomainOptionDefault(t *testing.T) {
 	put(body(true), true)
 }
 
+// A file from before the option existed must not make Noct contact a registry.
+func TestImportWithoutDomainOption(t *testing.T) {
+	c := loggedIn(t)
+	c.importFile("", json.RawMessage(`{"noct":{"format":1},"notifications":[],"monitors":[{"name":"a","type":"http","http":{"url":"http://127.0.0.1:1/"}}]}`))
+	if m, _ := c.monitor(1); m.Http == nil || *m.Http.DomainExpiryAlert {
+		t.Errorf("imported = %+v, want the option off", m.Http)
+	}
+}
+
 // The check does not read the option, so changing it is no reason to start over.
 func TestDomainOptionKeepsOutage(t *testing.T) {
 	c := loggedIn(t)

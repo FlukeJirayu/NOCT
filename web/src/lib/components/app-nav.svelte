@@ -1,13 +1,6 @@
 <script lang="ts">
-	import Activity from '@lucide/svelte/icons/activity';
-	import Bell from '@lucide/svelte/icons/bell';
 	import CircleQuestionMark from '@lucide/svelte/icons/circle-question-mark';
-	import Container from '@lucide/svelte/icons/container';
-	import History from '@lucide/svelte/icons/history';
-	import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
-	import MemoryStick from '@lucide/svelte/icons/memory-stick';
 	import LogOut from '@lucide/svelte/icons/log-out';
-	import Settings from '@lucide/svelte/icons/settings';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import AppLogo from '#lib/components/app-logo.svelte';
@@ -16,51 +9,13 @@
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { monitors } from '#lib/monitors.svelte.js';
+	import { navGroups } from '#lib/nav.js';
 	import { t } from '#lib/strings.js';
 
 	// onnavigate closes the drawer on small screens.
 	type Props = { username: string; onlogout: () => void; onnavigate?: () => void };
 	let { username, onlogout, onnavigate }: Props = $props();
 
-	const groups = [
-		{
-			label: t.nav.watch,
-			links: [
-				{ href: resolve('/'), under: null, label: t.nav.overview, icon: LayoutDashboard },
-				{
-					href: resolve('/monitors'),
-					under: '/monitors/',
-					label: t.nav.monitors,
-					icon: Activity
-				},
-				{
-					href: resolve('/incidents'),
-					under: '/incidents/',
-					label: t.nav.incidents,
-					icon: History
-				},
-				{
-					href: resolve('/containers'),
-					under: '/containers/',
-					label: t.nav.containers,
-					icon: Container
-				},
-				{ href: resolve('/memory'), under: '/memory/', label: t.nav.memory, icon: MemoryStick }
-			]
-		},
-		{
-			label: t.nav.system,
-			links: [
-				{
-					href: resolve('/notifications'),
-					under: '/notifications/',
-					label: t.nav.notifications,
-					icon: Bell
-				},
-				{ href: resolve('/settings'), under: '/settings/', label: t.nav.settings, icon: Settings }
-			]
-		}
-	];
 	const path = $derived(page.url.pathname);
 	// While the statuses are old: their count without a colour, or a question mark for "all up".
 	const old = $derived(monitors.old && monitors.items.length > 0);
@@ -79,7 +34,7 @@
 		<AppLogo />
 	</a>
 	<nav aria-label={t.nav.main} class="grid gap-5 overflow-y-auto px-3">
-		{#each groups as g (g.label)}
+		{#each navGroups as g (g.label)}
 			<div>
 				<p class="px-2.5 pb-1.5 text-xs text-muted-foreground">{g.label}</p>
 				<ul class="grid gap-0.5">

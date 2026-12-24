@@ -87,20 +87,32 @@ SELECT CAST(coalesce(sum(up), 0) AS INTEGER) AS up, CAST(coalesce(sum(down), 0) 
 FROM heartbeats_1h WHERE monitor_id = ? AND bucket >= ?;
 
 -- name: OverviewTotals10m :many
--- MonitorTotals10mSince for every monitor, per hour. The hour that holds @split gives two
+-- MonitorTotals10mSince for every monitor, per @step ms. The step that holds @split gives two
 -- rows, one on each side. CROSS JOIN makes SQLite start from monitors: that uses the primary
 -- key of the rollup and skips deleted monitors that wait for the purge job.
 SELECT m.id, m.name, m.type,
-       CAST(h.bucket / 3600000 AS INTEGER) * 3600000 AS hour,
-       CAST(h.bucket >= @split AS INTEGER) AS is_current,
+       CAST(h.bucket / CAST(@step AS INTEGER) AS INTEGER) * CAST(@step AS INTEGER) AS point,
+       CAST(h.bucket >= @split AS INTEGER) AS is_current, CAST(min(h.bucket) AS INTEGER) AS first_bucket,
        CAST(sum(h.up) AS INTEGER) AS up, CAST(sum(h.down) AS INTEGER) AS down,
        CAST(coalesce(sum(h.avg_ms * h.up), 0) AS REAL) AS ms_sum,
        CAST(coalesce(sum(CASE WHEN h.avg_ms IS NOT NULL THEN h.up END), 0) AS INTEGER) AS ms_n
 FROM monitors m CROSS JOIN heartbeats_10m h ON h.monitor_id = m.id
 WHERE h.bucket >= @since
-GROUP BY m.id, hour, is_current ORDER BY m.id, hour, is_current;
+GROUP BY m.id, point, is_current ORDER BY m.id, point, is_current;
 
 -- name: OverviewTotals1h :many
+-- Same as OverviewTotals10m for the 1h table.
+SELECT m.id, m.name, m.type,
+       CAST(h.bucket / CAST(@step AS INTEGER) AS INTEGER) * CAST(@step AS INTEGER) AS point,
+       CAST(h.bucket >= @split AS INTEGER) AS is_current, CAST(min(h.bucket) AS INTEGER) AS first_bucket,
+       CAST(sum(h.up) AS INTEGER) AS up, CAST(sum(h.down) AS INTEGER) AS down,
+       CAST(coalesce(sum(h.avg_ms * h.up), 0) AS REAL) AS ms_sum,
+       CAST(coalesce(sum(CASE WHEN h.avg_ms IS NOT NULL THEN h.up END), 0) AS INTEGER) AS ms_n
+FROM monitors m CROSS JOIN heartbeats_1h h ON h.monitor_id = m.id
+WHERE h.bucket >= @since
+GROUP BY m.id, point, is_current ORDER BY m.id, point, is_current;
+
+-- name: OverviewUptime1h :many
 SELECT CAST(sum(h.up) AS INTEGER) AS up, CAST(sum(h.down) AS INTEGER) AS down
 FROM monitors m CROSS JOIN heartbeats_1h h ON h.monitor_id = m.id
 WHERE h.bucket >= @since GROUP BY m.id;

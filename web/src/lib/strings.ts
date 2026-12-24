@@ -38,6 +38,23 @@ const th = {
 		lastKnown: (what: string) => `ข้อมูลล่าสุดที่มี: ${what}`,
 		updated: (at: string) => `อัปเดตล่าสุด ${at}`
 	},
+	// The search box, opened from the header of every page.
+	search: {
+		open: 'ค้นหา',
+		short: 'ค้นหา…',
+		placeholder: 'ค้นหา monitor, container หรือหน้า',
+		list: 'ผลการค้นหา',
+		pages: 'หน้าและคำสั่ง',
+		down: 'Monitor ที่ล่ม',
+		results: (n: number) => `พบ ${n} รายการ`,
+		none: (q: string) => `ไม่พบอะไรที่ตรงกับ “${q}”`,
+		containersFailed: 'โหลดรายการ container ไม่สำเร็จ เปิดค้นหาอีกครั้งเพื่อลองใหม่',
+		inMonitors: (q: string) => `ค้นหา “${q}” ในหน้า Monitor`,
+		allMonitors: (n: number) => `ดูทั้ง ${n} ตัวในหน้า Monitor`,
+		moreMonitors: (shown: number, n: number) => `แสดง ${shown} จาก ${n} ตัว · ไปที่หน้า Monitor`,
+		moreContainers: (shown: number, n: number) =>
+			`แสดง ${shown} จาก ${n} container · ไปที่หน้า Container`
+	},
 	loggedInAs: (name: string) => `เข้าสู่ระบบในชื่อ ${name}`,
 	setup: {
 		title: 'สร้างบัญชีผู้ดูแล',
@@ -65,32 +82,36 @@ const th = {
 		delta: {
 			points: (n: number) => `${n > 0 ? '+' : ''}${n} จุด`,
 			count: (n: number) => `${n > 0 ? '+' : ''}${n}`,
-			vsDayBefore: 'เทียบกับ 24 ชม. ก่อนหน้า',
-			basis: 'เทียบ 24 ชม. ก่อน',
+			vsBefore: (span: string) => `เทียบกับ ${span} ก่อนหน้า`,
+			basis: (span: string) => `เทียบ ${span} ก่อนหน้า`,
 			faster: (ms: string) => `เร็วขึ้น ${ms}`,
 			slower: (ms: string) => `ช้าลง ${ms}`,
 			none: 'ไม่เปลี่ยน',
 			better: 'ดีขึ้น',
 			worse: 'แย่ลง',
-			sameMonitors: 'เทียบกับ 24 ชม. ก่อนหน้า นับเฉพาะ monitor ที่มีข้อมูลทั้งสองช่วง'
+			sameMonitors: (span: string) => `เทียบกับ ${span} ก่อนหน้า นับเฉพาะ monitor ที่มีข้อมูลทั้งสองช่วง`
 		},
+		groups: { status: 'สถานะตอนนี้', rest: 'Service และเซิร์ฟเวอร์ตอนนี้' },
 		metrics: {
+			titled: (name: string, span: string) => `${name} ${span}`,
 			response: 'Response เฉลี่ย',
-			uptime: 'Uptime 24\u00a0ชม.',
-			uptime30d: 'Uptime 30 วัน',
 			slowest: 'Monitor ที่ช้าสุด',
-			httpOnly: 'เฉพาะ monitor แบบ HTTP · 24 ชม. ที่ผ่านมา',
-			allTypes: 'monitor ทุกชนิด · 24 ชม. ที่ผ่านมา',
-			tileScope: 'monitor ทุกชนิด',
-			tileFailed: 'โหลดไม่สำเร็จ',
+			httpOnly: 'เฉพาะ monitor แบบ HTTP',
+			failed: 'โหลดตัวเลขไม่สำเร็จ',
 			stale: 'อัปเดตไม่สำเร็จ กำลังแสดงตัวเลขล่าสุดที่มี',
-			range: (min: string, max: string) => `ต่ำสุด ${min} · สูงสุด ${max}`,
+			otherRange: (span: string) => `โหลดไม่สำเร็จ ยังแสดงตัวเลขของช่วง ${span}`,
+			httpAverage: 'monitor แบบ HTTP เฉลี่ยรายตัว',
+			allAverage: 'monitor ทุกชนิด เฉลี่ยรายตัว',
+			since: (text: string, date: string) => `${text} · มีข้อมูลตั้งแต่ ${date}`,
+			range: (per: string, min: string, max: string) => `${per}: ต่ำสุด ${min} · สูงสุด ${max}`,
+			partial: 'เส้นประคือช่วงที่ยังไม่ครบ จึงไม่นับในค่าต่ำสุดและสูงสุด',
 			noHttp: 'ยังไม่มี monitor แบบ HTTP',
-			noResults: 'ไม่มีผลการเช็คใน 24 ชม. ที่ผ่านมา',
-			noResponse: 'ไม่มีการเช็ค HTTP ที่สำเร็จใน 24 ชม. ที่ผ่านมา',
-			uptimeLine: 'Uptime',
-			hourly: (what: string, min: string, max: string) =>
-				`${what} รายชั่วโมง ใน 24 ชม. ที่ผ่านมา ต่ำสุด ${min} สูงสุด ${max}`
+			noResults: 'ไม่มีผลการเช็คในช่วงนี้',
+			noResponse: 'ไม่มีการเช็ค HTTP ที่สำเร็จในช่วงนี้',
+			uptime: 'Uptime',
+			per: (hours: number) =>
+				hours === 1 ? 'รายชั่วโมง' : hours === 24 ? 'รายวัน' : `ทุก ${hours} ชั่วโมง`,
+			line: (what: string, per: string) => `กราฟ ${what} ${per}`
 		},
 		health: {
 			title: 'สุขภาพ service',
@@ -134,14 +155,21 @@ const th = {
 			nothing: 'ไม่มี',
 			more: (n: number) => `และอีก ${n}`
 		},
-		outages: 'ล่มใน 24 ชม.',
-		times: 'ครั้ง',
-		atLeast: (n: number) => `${n}+`,
-		hourly: (n: number) => `จำนวนครั้งที่ล่มรายชั่วโมง ใน 24 ชม. ที่ผ่านมา รวม ${n} ครั้ง`,
-		hour: (from: string, to: string, n: number) => `${from}–${to} ล่ม ${n} ครั้ง`,
-		ago24h: '24 ชม. ก่อน',
+		outages: {
+			title: 'การล่ม',
+			times: 'ครั้ง',
+			none: 'ไม่มี monitor ล่มในช่วงนี้',
+			sub: (monitors: number, longest: string) => `${monitors} monitor · นานสุด ${longest}`,
+			ongoing: (n: number) => `ยังล่มอยู่ ${n}`,
+			see: 'ดูรายการล่ม',
+			chart: (per: string) => `กราฟจำนวนการล่ม${per}`,
+			bar: (when: string, n: number) => `${when} มีการล่มในช่วงนี้ ${n} ครั้ง`,
+			barNoData: (when: string) => `${when} ไม่มีข้อมูล`,
+			soFar: (when: string) => `${when} (ยังไม่จบช่วง)`,
+			cut: (when: string) => `${when} (นับเฉพาะส่วนที่อยู่ในช่วงที่เลือก)`,
+			start: (span: string) => `${span} ก่อน`
+		},
 		now: 'ตอนนี้',
-		noOutages: 'ไม่มี monitor ล่ม',
 		attention: 'ต้องดูตอนนี้',
 		items: (n: number) => `${n} รายการ`,
 		allGood: 'ทุกอย่างปกติ',
@@ -218,7 +246,7 @@ const th = {
 		summary: (n: number, parts: string) => `ผล ${n} ครั้งล่าสุด: ${parts}`
 	},
 	dashboard: {
-		search: 'ค้นหาชื่อหรือ URL',
+		search: 'ค้นหาชื่อ URL tag ประเภท',
 		all: 'ทั้งหมด',
 		statusFilter: 'กรองตามสถานะ',
 		typeFilter: 'กรองตามประเภท',
@@ -789,6 +817,57 @@ const th = {
 		wrongPassword: 'รหัสผ่านปัจจุบันไม่ถูกต้อง',
 		passwordChanged: 'เปลี่ยนรหัสผ่านแล้ว'
 	},
+	transfer: {
+		title: 'ย้ายหรือสำรองการตั้งค่า',
+		hint: 'ย้าย monitor และช่องทางแจ้งเตือนไป Noct เครื่องอื่นด้วยไฟล์ JSON ไฟล์นี้ไม่มีประวัติการเช็ค บัญชีผู้ใช้ และ API key',
+		exportTitle: 'Export',
+		export: 'Export เป็นไฟล์',
+		includeSecrets: 'รวมรหัสผ่านและ token',
+		withoutSecrets:
+			'ไฟล์จะไม่มีรหัสผ่าน, token, ค่าของ header และ body ส่วน URL จะถูกเก็บไว้โดยไม่มีรหัสผ่านและ query string แต่ token ที่อยู่ใน path ของ URL ยังอยู่ในไฟล์ monitor ที่ขาดส่วนเหล่านี้จะ import ไม่ได้ ถ้าต้องการย้ายให้ครบให้เลือกตัวเลือกนี้',
+		withSecrets: 'ไฟล์จะมีรหัสผ่านและ token ทั้งหมดแบบอ่านได้ ใครมีไฟล์นี้ก็ใช้ได้',
+		confirmTitle: 'Export รหัสผ่านและ token ด้วย?',
+		confirmBody:
+			'ไฟล์ไม่ได้เข้ารหัส ใครเปิดไฟล์นี้ได้จะเห็นรหัสผ่านและ token ทั้งหมด เก็บไว้ในที่ปลอดภัย และลบทิ้งเมื่อ import เสร็จ',
+		confirmExport: 'Export พร้อมรหัสผ่าน',
+		importTitle: 'Import จากไฟล์',
+		importHint: 'เลือกไฟล์แล้วจะเห็นสรุปก่อน ยังไม่มีอะไรเปลี่ยนจนกว่าจะกด Import ไฟล์ใหญ่ได้ไม่เกิน 1 MiB',
+		import: 'Import',
+		nothing: 'ไม่มีอะไรให้สร้าง',
+		busy: 'กำลังอ่านไฟล์…',
+		summary: 'สรุปก่อน import',
+		done: 'Import เสร็จแล้ว',
+		willCreate: (m: number, c: number) => `จะสร้าง ${m} monitor และ ${c} ช่องทางแจ้งเตือน`,
+		starts: 'monitor ที่ไม่ได้หยุดไว้จะเริ่มเช็คภายใน 1 นาที และแจ้งเตือนตามปกติถ้าใช้งานไม่ได้',
+		created: (m: number, c: number) => `สร้างแล้ว ${m} monitor และ ${c} ช่องทางแจ้งเตือน`,
+		willSkip: (n: number) => `จะข้าม ${n} รายการที่มีชื่อนี้อยู่แล้ว`,
+		skipped: (n: number) => `ข้าม ${n} รายการที่มีชื่อนี้อยู่แล้ว`,
+		willFail: (n: number) => `${n} รายการ import ไม่ได้`,
+		failed: (n: number) => `${n} รายการ import ไม่สำเร็จ`,
+		notImported: (n: number) =>
+			`${n} monitor import ไม่ได้ เพราะต้องใช้รหัสผ่าน, token หรือที่อยู่ที่ไม่มีในไฟล์ ให้สร้างใหม่เอง หรือ export พร้อมรหัสผ่านและ token`,
+		needsSecrets: (n: number) => `${n} รายการต้องกรอกหรือแก้ต่อหลัง import`,
+		newPushUrl: 'push URL ใหม่ ต้องแก้ในโปรแกรมที่ส่งสัญญาณ',
+		details: 'รายละเอียดของการ import',
+		unlinked: 'ผูกช่องทางแจ้งเตือนไม่ได้',
+		kinds: { monitor: 'monitor', notification: 'ช่องทางแจ้งเตือน' },
+		reasons: {
+			duplicate_in_file: 'ชื่อนี้ซ้ำกันในไฟล์',
+			duplicate_here: 'มีชื่อนี้มากกว่าหนึ่งรายการใน Noct เครื่องนี้',
+			needs_secrets: 'ไม่มีในไฟล์:',
+			push_token_in_use: 'push token นี้มี monitor อื่นใช้อยู่',
+			invalid: 'ค่าไม่ถูกต้อง:',
+			error: 'server ทำไม่สำเร็จ ดูสาเหตุใน log ของ server'
+		},
+		invalidFile: 'ไฟล์นี้มีค่าที่ไม่ถูกต้อง ยังไม่มีอะไรเปลี่ยน:',
+		moreErrors: (n: number) => `และอีก ${n} จุด`,
+		fileProblems: {
+			tooLarge: 'ไฟล์ใหญ่เกินไป รับได้ไม่เกิน 1 MiB',
+			notJson: 'ไฟล์นี้ไม่ใช่ JSON ให้เลือกไฟล์ที่ export จาก Noct',
+			notExport: 'ไฟล์นี้ไม่ใช่ไฟล์ที่ export จาก Noct',
+			format: 'ไฟล์นี้มาจาก Noct รุ่นที่ใหม่กว่า ให้อัปเกรด Noct เครื่องนี้ก่อน'
+		}
+	},
 	copyManual: 'เลือกข้อความแล้ว กด Ctrl+C (Mac: ⌘+C) เพื่อคัดลอก',
 	errors: {
 		invalidCredentials: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',
@@ -850,6 +929,22 @@ const en: typeof th = {
 		lastKnown: (what: string) => `last known: ${what}`,
 		updated: (at: string) => `last update ${at}`
 	},
+	search: {
+		open: 'Search',
+		short: 'Search…',
+		placeholder: 'Monitors, containers, pages',
+		list: 'Search results',
+		pages: 'Pages and actions',
+		down: 'Monitors that are down',
+		results: (n: number) => `${n} ${n === 1 ? 'result' : 'results'}`,
+		none: (q: string) => `No results for “${q}”`,
+		containersFailed: 'Containers could not be loaded. Open the search again to retry.',
+		inMonitors: (q: string) => `Search the monitor list for “${q}”`,
+		allMonitors: (n: number) => `Show all ${n} in Monitors`,
+		moreMonitors: (shown: number, n: number) => `${shown} of ${n} shown. Open Monitors`,
+		moreContainers: (shown: number, n: number) =>
+			`${shown} of ${n} containers shown. Open Containers`
+	},
 	loggedInAs: (name: string) => `Logged in as ${name}`,
 	setup: {
 		title: 'Create the admin account',
@@ -877,32 +972,38 @@ const en: typeof th = {
 		delta: {
 			points: (n: number) => `${n > 0 ? '+' : ''}${n} pts`,
 			count: (n: number) => `${n > 0 ? '+' : ''}${n}`,
-			vsDayBefore: 'compared with the 24 h before',
-			basis: 'vs previous 24 h',
+			vsBefore: (span: string) => `compared with the ${span} before`,
+			basis: (span: string) => `vs previous ${span}`,
 			faster: (ms: string) => `${ms} faster`,
 			slower: (ms: string) => `${ms} slower`,
 			none: 'No change',
 			better: 'better',
 			worse: 'worse',
-			sameMonitors: 'compared with the 24 h before, only monitors with data in both'
+			sameMonitors: (span: string) =>
+				`compared with the ${span} before, only monitors with data in both`
 		},
+		groups: { status: 'Status now', rest: 'Services and server now' },
 		metrics: {
+			titled: (name: string, span: string) => `${name}, ${span}`,
 			response: 'Average response',
-			uptime: 'Uptime 24 h',
-			uptime30d: 'Uptime 30 d',
 			slowest: 'Slowest monitor',
-			httpOnly: 'HTTP monitors only · last 24 h',
-			allTypes: 'All monitor types · last 24 h',
-			tileScope: 'All monitor types',
-			tileFailed: 'Failed to load',
+			httpOnly: 'HTTP monitors only',
+			failed: 'Could not load the numbers',
 			stale: 'Could not refresh, showing the last numbers',
-			range: (min: string, max: string) => `Low ${min} · High ${max}`,
+			otherRange: (span: string) => `Could not load, still showing the last ${span}`,
+			httpAverage: 'HTTP monitors, average per monitor',
+			allAverage: 'All monitor types, average per monitor',
+			since: (text: string, date: string) => `${text} · data since ${date}`,
+			range: (per: string, min: string, max: string) =>
+				`${per[0].toUpperCase()}${per.slice(1)}: low ${min} · high ${max}`,
+			partial: 'Dashed: not a full period, so left out of low and high',
 			noHttp: 'No HTTP monitors yet',
-			noResults: 'No check results in the last 24 h',
-			noResponse: 'No successful HTTP check in the last 24 h',
-			uptimeLine: 'Uptime',
-			hourly: (what: string, min: string, max: string) =>
-				`${what} per hour in the last 24 h, lowest ${min}, highest ${max}`
+			noResults: 'No check results in this range',
+			noResponse: 'No successful HTTP check in this range',
+			uptime: 'Uptime',
+			per: (hours: number) =>
+				hours === 1 ? 'per hour' : hours === 24 ? 'per day' : `per ${hours} hours`,
+			line: (what: string, per: string) => `Chart of ${what} ${per}`
 		},
 		health: {
 			title: 'Service health',
@@ -948,15 +1049,23 @@ const en: typeof th = {
 			nothing: 'None',
 			more: (n: number) => `and ${n} more`
 		},
-		outages: 'Outages in the last 24 h',
-		times: 'total',
-		atLeast: (n: number) => `${n}+`,
-		hourly: (n: number) => `Outages per hour in the last 24 h, ${n} in total`,
-		hour: (from: string, to: string, n: number) =>
-			`${from}–${to}: ${n} ${n === 1 ? 'outage' : 'outages'}`,
-		ago24h: '24 h ago',
+		outages: {
+			title: 'Outages',
+			times: 'total',
+			none: 'No monitor was down in this range',
+			sub: (monitors: number, longest: string) =>
+				`${monitors} ${monitors === 1 ? 'monitor' : 'monitors'} · longest ${longest}`,
+			ongoing: (n: number) => `${n} ongoing`,
+			see: 'See incidents',
+			chart: (per: string) => `Chart of outages ${per}`,
+			bar: (when: string, n: number) =>
+				`${when}: ${n} ${n === 1 ? 'outage' : 'outages'} going on in this period`,
+			barNoData: (when: string) => `${when}: no data`,
+			soFar: (when: string) => `${when} (so far)`,
+			cut: (when: string) => `${when} (only the part in the chosen range)`,
+			start: (span: string) => `${span} ago`
+		},
 		now: 'Now',
-		noOutages: 'No monitor is down',
 		attention: 'Needs attention',
 		items: (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`,
 		allGood: 'Everything is up',
@@ -1039,7 +1148,7 @@ const en: typeof th = {
 		summary: (n: number, parts: string) => `Last ${n} results: ${parts}`
 	},
 	dashboard: {
-		search: 'Search name or URL',
+		search: 'Name, URL, tag or type',
 		all: 'All',
 		statusFilter: 'Filter by status',
 		typeFilter: 'Filter by type',
@@ -1635,6 +1744,64 @@ const en: typeof th = {
 		changePassword: 'Change password',
 		wrongPassword: 'The current password is wrong',
 		passwordChanged: 'Password changed'
+	},
+	transfer: {
+		title: 'Move or back up settings',
+		hint: 'Move the monitors and notification channels to another Noct in a JSON file. The file has no check history, user account or API keys.',
+		exportTitle: 'Export',
+		export: 'Export to a file',
+		includeSecrets: 'Include passwords and tokens',
+		withoutSecrets:
+			'The file has no passwords, tokens, header values or bodies. URLs are kept without passwords and query strings; a token inside a URL path stays in the file. A monitor that lacks one of these parts cannot be imported: tick this to move everything.',
+		withSecrets:
+			'The file has every password and token in readable form. Anyone who has it can use them.',
+		confirmTitle: 'Export passwords and tokens too?',
+		confirmBody:
+			'The file is not encrypted. Anyone who can open it sees every password and token. Keep it in a safe place, and delete it after the import.',
+		confirmExport: 'Export with passwords',
+		importTitle: 'Import from a file',
+		importHint:
+			'You see a summary first. Nothing changes until you press Import. The file can have at most 1 MiB.',
+		import: 'Import',
+		nothing: 'Nothing to create',
+		busy: 'Reading the file…',
+		summary: 'Before the import',
+		done: 'Import finished',
+		willCreate: (m: number, c: number) =>
+			`Will create ${m} ${m === 1 ? 'monitor' : 'monitors'} and ${c} notification ${c === 1 ? 'channel' : 'channels'}`,
+		starts:
+			'Monitors that are not paused start within a minute and alert as usual if they are down.',
+		created: (m: number, c: number) =>
+			`Created ${m} ${m === 1 ? 'monitor' : 'monitors'} and ${c} notification ${c === 1 ? 'channel' : 'channels'}`,
+		willSkip: (n: number) =>
+			`Will skip ${n} ${n === 1 ? 'item' : 'items'} whose name exists already`,
+		skipped: (n: number) => `Skipped ${n} ${n === 1 ? 'item' : 'items'} whose name exists already`,
+		willFail: (n: number) => `${n} ${n === 1 ? 'item' : 'items'} cannot be imported`,
+		failed: (n: number) => `${n} ${n === 1 ? 'item was' : 'items were'} not imported`,
+		notImported: (n: number) =>
+			`${n} ${n === 1 ? 'monitor cannot' : 'monitors cannot'} be imported, because ${n === 1 ? 'it needs' : 'they need'} a password, token or address that is not in the file. Create ${n === 1 ? 'it' : 'them'} again yourself, or export with passwords and tokens.`,
+		needsSecrets: (n: number) =>
+			`${n} ${n === 1 ? 'item needs' : 'items need'} your input after the import`,
+		newPushUrl: 'new push URL: change it in the program that sends the signal',
+		details: 'Details of the import',
+		unlinked: 'Channels that cannot be linked',
+		kinds: { monitor: 'monitor', notification: 'notification channel' },
+		reasons: {
+			duplicate_in_file: 'This name is in the file more than once.',
+			duplicate_here: 'More than one item here has this name.',
+			needs_secrets: 'Not in the file:',
+			push_token_in_use: 'Another monitor uses this push token.',
+			invalid: 'Invalid value:',
+			error: 'The server could not do it. The server log has the cause.'
+		},
+		invalidFile: 'The file has invalid values. Nothing was changed.',
+		moreErrors: (n: number) => `and ${n} more`,
+		fileProblems: {
+			tooLarge: 'The file is too large. The limit is 1 MiB.',
+			notJson: 'This file is not JSON. Choose a file that Noct exported.',
+			notExport: 'This file was not exported by Noct.',
+			format: 'This file is from a newer Noct. Upgrade this Noct first.'
+		}
 	},
 	copyManual: 'Select the text and press Ctrl+C (Mac: ⌘+C) to copy',
 	errors: {

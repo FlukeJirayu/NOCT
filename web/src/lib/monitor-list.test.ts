@@ -63,6 +63,8 @@ void test('filterMonitors combines search, status, tag and not alerting', () => 
 	assert.deepEqual(names({ type: 'http', status: 'down' }), ['API']);
 	assert.deepEqual(names({ notAlerting: true, q: ' BLOG.test ' }), ['Blog']);
 	assert.deepEqual(names({ notAlerting: true, q: 'shop' }), []);
+	assert.deepEqual(names({ q: 'web api' }), ['API']); // a tag and a name
+	assert.deepEqual(names({ q: 'tcp' }), ['DB']);
 	assert.deepEqual(names({ notAlerting: true, status: 'paused' }), []);
 });
 

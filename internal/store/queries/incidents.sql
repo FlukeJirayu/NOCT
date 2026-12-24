@@ -54,6 +54,12 @@ WHERE (i.ended_at >= CAST(@since AS INTEGER) OR (CAST(@any_state AS INTEGER) = 1
     AND i.started_at <= @before_at AND (i.started_at < @before_at OR i.id < @before_id)
 ORDER BY i.started_at DESC, i.id DESC LIMIT @max;
 
+-- name: OverviewIncidents :many
+-- Every incident that was going on at or after since. Joins monitors as the lists above do.
+SELECT i.monitor_id, i.started_at, i.ended_at
+FROM incidents i INDEXED BY incidents_ended CROSS JOIN monitors m ON m.id = i.monitor_id
+WHERE i.ended_at >= CAST(@since AS INTEGER) OR i.ended_at IS NULL;
+
 -- name: ListIncidentNotifications :many
 SELECT a.incident_id, a.notification_id, a.name, a.type,
     CAST(coalesce(a.outcome, CASE WHEN j.id IS NULL THEN 'failed' ELSE 'pending' END) AS TEXT) AS outcome

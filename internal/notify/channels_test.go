@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -158,6 +159,21 @@ func TestEmail(t *testing.T) {
 		t.Errorf("rejected rcpt = %v, want the 550", err)
 	}
 
+	// Without the password of its user it does not even connect.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	cfg.SMTPPort, cfg.Username = ln.Addr().(*net.TCPAddr).Port, "u"
+	if err := sendEmail(ctx, cfg, "x"); !errors.Is(err, ErrSecretMissing) {
+		t.Errorf("without a password = %v, want ErrSecretMissing", err)
+	}
+	_ = ln.(*net.TCPListener).SetDeadline(time.Now().Add(100 * time.Millisecond))
+	if conn, err := ln.Accept(); err == nil {
+		_ = conn.Close()
+		t.Error("connected without a password")
+	}
 }
 
 // roundTrip answers every request with 200 and keeps the last body.

@@ -397,38 +397,40 @@ func (q *Queries) MonitorTotals1hSince(ctx context.Context, arg MonitorTotals1hS
 
 const overviewTotals10m = `-- name: OverviewTotals10m :many
 SELECT m.id, m.name, m.type,
-       CAST(h.bucket / 3600000 AS INTEGER) * 3600000 AS hour,
-       CAST(h.bucket >= ?1 AS INTEGER) AS is_current,
+       CAST(h.bucket / CAST(?1 AS INTEGER) AS INTEGER) * CAST(?1 AS INTEGER) AS point,
+       CAST(h.bucket >= ?2 AS INTEGER) AS is_current, CAST(min(h.bucket) AS INTEGER) AS first_bucket,
        CAST(sum(h.up) AS INTEGER) AS up, CAST(sum(h.down) AS INTEGER) AS down,
        CAST(coalesce(sum(h.avg_ms * h.up), 0) AS REAL) AS ms_sum,
        CAST(coalesce(sum(CASE WHEN h.avg_ms IS NOT NULL THEN h.up END), 0) AS INTEGER) AS ms_n
 FROM monitors m CROSS JOIN heartbeats_10m h ON h.monitor_id = m.id
-WHERE h.bucket >= ?2
-GROUP BY m.id, hour, is_current ORDER BY m.id, hour, is_current
+WHERE h.bucket >= ?3
+GROUP BY m.id, point, is_current ORDER BY m.id, point, is_current
 `
 
 type OverviewTotals10mParams struct {
+	Step  int64
 	Split int64
 	Since int64
 }
 
 type OverviewTotals10mRow struct {
-	ID        int64
-	Name      string
-	Type      string
-	Hour      int64
-	IsCurrent int64
-	Up        int64
-	Down      int64
-	MsSum     float64
-	MsN       int64
+	ID          int64
+	Name        string
+	Type        string
+	Point       int64
+	IsCurrent   int64
+	FirstBucket int64
+	Up          int64
+	Down        int64
+	MsSum       float64
+	MsN         int64
 }
 
-// MonitorTotals10mSince for every monitor, per hour. The hour that holds @split gives two
+// MonitorTotals10mSince for every monitor, per @step ms. The step that holds @split gives two
 // rows, one on each side. CROSS JOIN makes SQLite start from monitors: that uses the primary
 // key of the rollup and skips deleted monitors that wait for the purge job.
 func (q *Queries) OverviewTotals10m(ctx context.Context, arg OverviewTotals10mParams) ([]OverviewTotals10mRow, error) {
-	rows, err := q.db.QueryContext(ctx, overviewTotals10m, arg.Split, arg.Since)
+	rows, err := q.db.QueryContext(ctx, overviewTotals10m, arg.Step, arg.Split, arg.Since)
 	if err != nil {
 		return nil, err
 	}
@@ -440,8 +442,9 @@ func (q *Queries) OverviewTotals10m(ctx context.Context, arg OverviewTotals10mPa
 			&i.ID,
 			&i.Name,
 			&i.Type,
-			&i.Hour,
+			&i.Point,
 			&i.IsCurrent,
+			&i.FirstBucket,
 			&i.Up,
 			&i.Down,
 			&i.MsSum,
@@ -461,18 +464,39 @@ func (q *Queries) OverviewTotals10m(ctx context.Context, arg OverviewTotals10mPa
 }
 
 const overviewTotals1h = `-- name: OverviewTotals1h :many
-SELECT CAST(sum(h.up) AS INTEGER) AS up, CAST(sum(h.down) AS INTEGER) AS down
+SELECT m.id, m.name, m.type,
+       CAST(h.bucket / CAST(?1 AS INTEGER) AS INTEGER) * CAST(?1 AS INTEGER) AS point,
+       CAST(h.bucket >= ?2 AS INTEGER) AS is_current, CAST(min(h.bucket) AS INTEGER) AS first_bucket,
+       CAST(sum(h.up) AS INTEGER) AS up, CAST(sum(h.down) AS INTEGER) AS down,
+       CAST(coalesce(sum(h.avg_ms * h.up), 0) AS REAL) AS ms_sum,
+       CAST(coalesce(sum(CASE WHEN h.avg_ms IS NOT NULL THEN h.up END), 0) AS INTEGER) AS ms_n
 FROM monitors m CROSS JOIN heartbeats_1h h ON h.monitor_id = m.id
-WHERE h.bucket >= ?1 GROUP BY m.id
+WHERE h.bucket >= ?3
+GROUP BY m.id, point, is_current ORDER BY m.id, point, is_current
 `
 
-type OverviewTotals1hRow struct {
-	Up   int64
-	Down int64
+type OverviewTotals1hParams struct {
+	Step  int64
+	Split int64
+	Since int64
 }
 
-func (q *Queries) OverviewTotals1h(ctx context.Context, since int64) ([]OverviewTotals1hRow, error) {
-	rows, err := q.db.QueryContext(ctx, overviewTotals1h, since)
+type OverviewTotals1hRow struct {
+	ID          int64
+	Name        string
+	Type        string
+	Point       int64
+	IsCurrent   int64
+	FirstBucket int64
+	Up          int64
+	Down        int64
+	MsSum       float64
+	MsN         int64
+}
+
+// Same as OverviewTotals10m for the 1h table.
+func (q *Queries) OverviewTotals1h(ctx context.Context, arg OverviewTotals1hParams) ([]OverviewTotals1hRow, error) {
+	rows, err := q.db.QueryContext(ctx, overviewTotals1h, arg.Step, arg.Split, arg.Since)
 	if err != nil {
 		return nil, err
 	}
@@ -480,6 +504,51 @@ func (q *Queries) OverviewTotals1h(ctx context.Context, since int64) ([]Overview
 	var items []OverviewTotals1hRow
 	for rows.Next() {
 		var i OverviewTotals1hRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Type,
+			&i.Point,
+			&i.IsCurrent,
+			&i.FirstBucket,
+			&i.Up,
+			&i.Down,
+			&i.MsSum,
+			&i.MsN,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const overviewUptime1h = `-- name: OverviewUptime1h :many
+SELECT CAST(sum(h.up) AS INTEGER) AS up, CAST(sum(h.down) AS INTEGER) AS down
+FROM monitors m CROSS JOIN heartbeats_1h h ON h.monitor_id = m.id
+WHERE h.bucket >= ?1 GROUP BY m.id
+`
+
+type OverviewUptime1hRow struct {
+	Up   int64
+	Down int64
+}
+
+func (q *Queries) OverviewUptime1h(ctx context.Context, since int64) ([]OverviewUptime1hRow, error) {
+	rows, err := q.db.QueryContext(ctx, overviewUptime1h, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OverviewUptime1hRow
+	for rows.Next() {
+		var i OverviewUptime1hRow
 		if err := rows.Scan(&i.Up, &i.Down); err != nil {
 			return nil, err
 		}

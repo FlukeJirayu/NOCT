@@ -31,6 +31,9 @@ const (
 // As for a webhook, any host is allowed, LAN included, so redirects are not followed and the
 // error carries only the HTTP status, never the reply.
 func sendNtfy(ctx context.Context, c *http.Client, cfg NtfyConfig, e Event) error {
+	if cfg.Topic == "" || cfg.Auth == "token" && cfg.Token == "" || cfg.Auth == "basic" && cfg.Password == "" {
+		return ErrSecretMissing
+	}
 	priority, tag, title := ntfyDefaultPriority, "bell", e.Monitor.Name
 	switch e.Event {
 	case "monitor.down", "monitor.still_down":

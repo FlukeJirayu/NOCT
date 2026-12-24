@@ -7,13 +7,13 @@
 </script>
 
 <script lang="ts">
-	import { invalidate } from '$app/navigation';
+	import { goto, invalidate } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Circle from '@lucide/svelte/icons/circle';
 	import Activity from '@lucide/svelte/icons/activity';
-	import CalendarCheck from '@lucide/svelte/icons/calendar-check';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CirclePause from '@lucide/svelte/icons/circle-pause';
 	import CircleX from '@lucide/svelte/icons/circle-x';
@@ -28,6 +28,7 @@
 	import MetricCard from '#lib/components/metric-card.svelte';
 	import ProjectCards from '#lib/components/project-cards.svelte';
 	import RamBar from '#lib/components/ram-bar.svelte';
+	import RangePicker from '#lib/components/range-picker.svelte';
 	import Sparkline from '#lib/components/sparkline.svelte';
 	import StatTile from '#lib/components/stat-tile.svelte';
 	import StatusGrid from '#lib/components/status-grid.svelte';
@@ -36,6 +37,7 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { containerKind } from '#lib/containers.js';
 	import { daysAgo, expiringDomains } from '#lib/domains.js';
+	import { durationParts } from '#lib/incidents.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { keepSlots, ramSegments, TOP } from '#lib/ram-bar.js';
@@ -43,10 +45,10 @@
 	import type { Cell } from '#lib/status-grid.js';
 	import { statusLook } from '#lib/status-look.js';
 	import {
-		outageTrend,
 		ramTrend,
 		responseScale,
 		sparkRange,
+		splitPartial,
 		uptimeScale,
 		verdict
 	} from '#lib/trend.js';
@@ -78,9 +80,6 @@
 	const dockerContainers = $derived(docker?.items ?? null);
 	const L = t.overview;
 	const MINUTE = 60_000;
-	const HOUR = 60 * MINUTE;
-	const MAX_OUTAGES = 1000; // the API's page limit
-	const clock = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
 	const dayClock = new Intl.DateTimeFormat(locale, {
 		day: 'numeric',
 		month: 'short',
@@ -96,24 +95,20 @@
 	);
 
 	let recent = $state<Change[] | null>(null);
-	let outages = $state<Change[]>([]);
-	let end = $state(Date.now()); // of the 24 hours in the chart
+	let end = $state(Date.now()); // the time of that answer, for how long a problem has lasted
 	let changesFailed = $state(false);
 	let changesRequest = 0;
 
 	async function loadChanges() {
 		const mine = ++changesRequest;
 		const now = Date.now();
-		const since = new Date(now - 48 * HOUR).toISOString(); // a day to show, a day to compare
-		const [latest, down] = await Promise.all([
-			api.GET('/changes', { params: { query: { limit: 8 } } }),
-			api.GET('/changes', { params: { query: { since, status: 'down', limit: MAX_OUTAGES } } })
-		]).catch(() => [{ data: undefined }, { data: undefined }]);
+		const { data: latest } = await api
+			.GET('/changes', { params: { query: { limit: 8 } } })
+			.catch(() => ({ data: undefined }));
 		if (mine !== changesRequest) return;
-		changesFailed = !latest.data || !down.data;
-		if (!latest.data || !down.data) return;
-		recent = latest.data.items;
-		outages = down.data.items;
+		changesFailed = !latest;
+		if (!latest) return;
+		recent = latest.items;
 		end = now;
 	}
 
@@ -134,17 +129,38 @@
 		}))
 	);
 
+	// The range lives in the URL. A value it cannot have counts as not set.
+	const ranges: Overview['range'][] = ['24h', '7d', '30d'];
+	const range = $derived(ranges.find((r) => r === page.url.searchParams.get('range')) ?? '24h');
+	const setRange = (r: Overview['range']) =>
+		void goto(resolve(r === '24h' ? '/' : `/?range=${r}`), { replace: true, reset: false });
+
 	let overview = $state<Overview | null>(null); // kept when a later request fails
 	let overviewFailed = $state(false);
+	let overviewBusy = $state(false);
 	let overviewRequest = 0;
 
 	async function loadOverview() {
 		const mine = ++overviewRequest;
-		const { data: latest } = await api.GET('/overview').catch(() => ({ data: undefined }));
+		overviewBusy = true;
+		const { data: latest } = await api
+			.GET('/overview', { params: { query: { range } } })
+			.catch(() => ({ data: undefined }));
 		if (mine !== overviewRequest) return;
+		overviewBusy = false;
 		overviewFailed = !latest;
 		if (latest) overview = latest;
 	}
+	$effect(() => {
+		void range;
+		untrack(() => void loadOverview());
+	});
+	// Take a value that is not a choice, or is the default, out of the address.
+	$effect(() => {
+		const given = page.url.searchParams.getAll('range');
+		if (page.route.id === '/' && given.length && (range === '24h' || given.length > 1))
+			setRange(range);
+	});
 
 	function refresh() {
 		void loadChanges();
@@ -159,7 +175,7 @@
 		void statuses;
 		if (first) {
 			first = false;
-			refresh();
+			void loadChanges();
 			return;
 		}
 		const timer = setTimeout(refresh, 1000);
@@ -173,18 +189,6 @@
 		}, MINUTE);
 		return () => clearInterval(timer);
 	});
-
-	const outageStats = $derived(
-		outageTrend(
-			outages.map((o) => Date.parse(o.time)),
-			end,
-			outages.length < MAX_OUTAGES,
-			// RAM readings start when Noct does, so the oldest one tells how long it has run.
-			Math.min(...data.ramHistory.map((p) => Date.parse(p.time)))
-		)
-	);
-	const hours = $derived(outageStats.hours);
-	const busiest = $derived(Math.max(4, ...hours)); // one outage alone is a short bar
 
 	const causes = new Causes();
 	const troubledKey = $derived(troubled.map((m) => `${m.id}:${m.status}`).join());
@@ -212,13 +216,33 @@
 	const warnCount = $derived(problems - downCount);
 
 	const M = L.metrics;
+	// The cards name the range of the numbers on screen: after a new choice that is the old one
+	// until the answer is here.
+	const shown = $derived(overview?.range ?? range);
+	const span = $derived(t.detail.ranges[shown]);
+	const switching = $derived(overviewBusy && shown !== range);
+	const per = $derived(M.per((overview?.bucketSeconds ?? 0) / 3600));
 	const overviewLoading = $derived(!overview && !overviewFailed);
-	const overviewStale = $derived(overview !== null && overviewFailed);
+	const overviewError = $derived(
+		!overviewFailed || switching
+			? ''
+			: !overview
+				? M.failed
+				: shown !== range
+					? M.otherRange(span)
+					: M.stale
+	);
 	const overviewMessage = $derived(!overview && overviewFailed ? t.detail.loadFailed : undefined);
 	const response = $derived(overview?.points.map((p) => p.avgResponseMs) ?? []);
-	const responseRange = $derived(sparkRange(response));
 	const uptime = $derived(overview?.points.map((p) => p.uptime) ?? []);
-	const uptimeRange = $derived(sparkRange(uptime));
+	const partial = $derived(overview?.points.map((p) => p.partial) ?? []);
+	// Under a number that covers less than the range: when Noct has no data from the first point.
+	const sinceText = $derived.by(() => {
+		const from = Date.parse(overview?.dataFrom ?? '');
+		return overview && from >= Date.parse(overview.points[1].time)
+			? (text: string) => M.since(text, dayClock.format(from))
+			: (text: string) => text;
+	});
 	const responseDelta = $derived.by(() => {
 		const n = overview?.change.avgResponseMs ?? null;
 		if (n === null) return null;
@@ -227,7 +251,8 @@
 		return {
 			n,
 			text: v === 'same' ? L.delta.none : v === 'better' ? L.delta.faster(ms) : L.delta.slower(ms),
-			label: L.delta.sameMonitors
+			basis: L.delta.basis(span),
+			label: L.delta.sameMonitors(span)
 		};
 	});
 	const uptimeDelta = $derived.by(() => {
@@ -237,7 +262,8 @@
 		return {
 			n,
 			text: v === 'same' ? L.delta.none : L.delta.points(n),
-			label: v === 'same' ? L.delta.sameMonitors : `${L.delta[v]}, ${L.delta.sameMonitors}`
+			basis: L.delta.basis(span),
+			label: `${v === 'same' ? '' : `${L.delta[v]}, `}${L.delta.sameMonitors(span)}`
 		};
 	});
 	// Why there is a dash in place of a number.
@@ -249,6 +275,36 @@
 				? M.noHttp
 				: M.noResponse
 	);
+
+	const O = L.outages;
+	const outages = $derived(overview?.outages);
+	const outageDelta = $derived.by(() => {
+		if (!outages?.comparable) return null;
+		const n = outages.comparable.count - outages.comparable.previousCount;
+		return {
+			n,
+			text: n ? L.delta.count(n) : L.delta.none,
+			basis: L.delta.basis(span),
+			label: L.delta.sameMonitors(span)
+		};
+	});
+	const outageBars = $derived.by(() => {
+		if (!overview) return [];
+		const { points, bucketSeconds } = overview;
+		const busiest = Math.max(4, ...points.map((p) => p.outages)); // one alone is a short bar
+		return points.map((p) => {
+			const from = Date.parse(p.time);
+			const time = dayClock.formatRange(from, from + bucketSeconds * 1000);
+			const when = !p.partial ? time : p === points[0] ? O.cut(time) : O.soFar(time);
+			const empty = p.uptime === null && !p.outages; // no checks, so no news is not good news
+			return {
+				title: empty ? O.barNoData(when) : O.bar(when, p.outages),
+				height: p.outages ? Math.max(20, pct(p.outages, busiest)) : 0,
+				empty,
+				partial: p.partial
+			};
+		});
+	});
 
 	const T = L.tiles;
 
@@ -603,7 +659,10 @@
 	{/if}
 
 	{#if !noMonitors}
-		<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+		<h2 class="mt-2 text-sm font-semibold text-muted-foreground">{L.groups.status}</h2>
+		<div
+			class="grid grid-cols-2 gap-3 max-sm:*:last:col-span-2 sm:max-xl:grid-cols-6 sm:max-xl:*:col-span-2 sm:max-xl:*:nth-[n+4]:col-span-3 xl:grid-cols-5"
+		>
 			<StatTile
 				label={T.health}
 				value={health === null ? '–' : `${health}%`}
@@ -647,21 +706,131 @@
 				tone="down"
 				strong={downCount > 0}
 			/>
-			<StatTile
-				label={M.uptime30d}
-				value={overview?.uptime30d == null ? '–' : `${overview.uptime30d}%`}
-				sub={overview
-					? overview.uptime30d === null
-						? t.monitor.noData
-						: M.tileScope
-					: overviewFailed
-						? M.tileFailed
-						: undefined}
-				href={resolve('/monitors')}
-				icon={CalendarCheck}
-			/>
 		</div>
 	{/if}
+
+	{#snippet line(
+		values: (number | null)[],
+		what: string,
+		scaleOf: (range: { min: number; max: number }) => { min: number; max: number },
+		text: (n: number) => string
+	)}
+		{const all = $derived(sparkRange(values))}
+		{const full = $derived(sparkRange(splitPartial(values, partial).full))}
+		{#if all}
+			<div title={M.partial}>
+				<Sparkline {values} {partial} scale={scaleOf(all)} label={M.line(what, per)} />
+				{#if full}
+					<p class="mt-1 text-xs text-muted-foreground tabular-nums">
+						{M.range(per, text(full.min), text(full.max))}
+					</p>
+				{/if}
+			</div>
+		{/if}
+	{/snippet}
+	<section aria-labelledby="range" aria-busy={switching}>
+		<!-- Stacked on the narrowest phones, where only some of the headings fit beside it. -->
+		<div
+			class="mb-3 flex items-center justify-between gap-x-3 gap-y-2 max-[22rem]:flex-col max-[22rem]:items-start"
+		>
+			<h2 id="range" class="text-sm font-semibold text-muted-foreground">
+				{t.incidents.ranges[shown]}
+			</h2>
+			<RangePicker {ranges} bind:value={() => range, setRange} />
+		</div>
+		<!-- The delay keeps a quick answer from flashing. -->
+		<div
+			class="grid grid-cols-1 gap-3 transition-opacity md:grid-cols-2 min-[110rem]:grid-cols-4 {switching
+				? 'opacity-50 delay-150'
+				: ''}"
+		>
+			<MetricCard
+				title={M.titled(M.response, span)}
+				value={overview?.current.avgResponseMs ?? '–'}
+				unit={overview?.current.avgResponseMs == null ? undefined : 'ms'}
+				sub={overview?.current.avgResponseMs == null ? noResponse : sinceText(M.httpAverage)}
+				delta={responseDelta}
+				loading={overviewLoading}
+				message={overviewMessage}
+			>
+				{@render line(response, M.response, responseScale, t.monitor.ms)}
+			</MetricCard>
+
+			<MetricCard
+				title={M.titled(M.uptime, span)}
+				value={overview?.current.uptime ?? '–'}
+				unit={overview?.current.uptime == null ? undefined : '%'}
+				sub={overview?.current.uptime == null ? noUptime : sinceText(M.allAverage)}
+				delta={uptimeDelta}
+				loading={overviewLoading}
+				message={overviewMessage}
+			>
+				{@render line(uptime, M.uptime, uptimeScale, (n) => `${n}%`)}
+			</MetricCard>
+
+			<MetricCard
+				title={M.titled(M.slowest, span)}
+				value={overview?.slowest?.avgResponseMs ?? '–'}
+				unit={overview?.slowest ? 'ms' : undefined}
+				name={overview?.slowest?.name}
+				sub={overview?.slowest ? M.httpOnly : noResponse}
+				href={overview?.slowest ? monitorUrl(overview.slowest.id) : undefined}
+				loading={overviewLoading}
+				message={overviewMessage}
+			/>
+
+			<MetricCard
+				title={M.titled(O.title, span)}
+				value={outages?.count}
+				unit={O.times}
+				sub={noMonitors
+					? t.home.empty
+					: outages?.longestSeconds == null
+						? sinceText(O.none)
+						: O.sub(outages.monitors, t.incidents.duration(durationParts(outages.longestSeconds)))}
+				delta={outageDelta}
+				loading={overviewLoading}
+				message={overviewMessage}
+			>
+				<div class="flex h-9 items-end gap-0.5" role="img" aria-label={O.chart(per)}>
+					{#each outageBars as bar, i (i)}
+						<div class="flex h-full flex-1 items-end" title={bar.title}>
+							{#if !bar.empty}
+								<div
+									class="w-full {bar.height
+										? 'rounded-t-xs bg-status-down'
+										: 'h-0.5 bg-muted'} {bar.partial ? 'opacity-60' : ''}"
+									style={bar.height ? `height: ${bar.height}%` : ''}
+								></div>
+							{/if}
+						</div>
+					{/each}
+				</div>
+				<div class="mt-1 flex justify-between text-xs text-muted-foreground" aria-hidden="true">
+					<span>{O.start(span)}</span><span>{L.now}</span>
+				</div>
+				<p class="mt-1.5 flex flex-wrap justify-between gap-x-3 text-[0.8125rem]">
+					<a href="{resolve('/incidents')}?range={shown}" class="text-link hover:underline">
+						{O.see}
+					</a>
+					{#if outages?.ongoing}
+						<span class="inline-flex items-center gap-1 font-medium text-status-down">
+							<CircleX class="size-3.5" aria-hidden="true" />{O.ongoing(outages.ongoing)}
+						</span>
+					{/if}
+				</p>
+			</MetricCard>
+		</div>
+		<!-- Always in the page, so that a screen reader announces the text when it appears. -->
+		<div class="flex flex-wrap items-center gap-3 {overviewError ? 'mt-2' : ''}">
+			<p role="status" class="text-sm text-muted-foreground">{overviewError}</p>
+			{#if overviewError}
+				<Button variant="outline" size="sm" onclick={loadOverview}>{t.containers.retry}</Button>
+			{/if}
+		</div>
+	</section>
+
+	<h2 class="mt-2 text-sm font-semibold text-muted-foreground">{L.groups.rest}</h2>
 
 	{#if monitors.loaded && monitors.items.length}
 		<section aria-labelledby="health" class="flex flex-wrap gap-x-7 gap-y-4 panel p-4 sm:p-4.5">
@@ -734,131 +903,6 @@
 		onretry={retryDocker}
 	/>
 
-	{#snippet line(
-		values: (number | null)[],
-		what: string,
-		scale: { min: number; max: number },
-		min: string,
-		max: string
-	)}
-		<Sparkline {values} {scale} label={M.hourly(what, min, max)} />
-		<p class="mt-1 text-xs text-muted-foreground tabular-nums" aria-hidden="true">
-			{M.range(min, max)}
-		</p>
-	{/snippet}
-	<div>
-		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-			<MetricCard
-				title={M.response}
-				value={overview?.current.avgResponseMs ?? '–'}
-				unit={overview?.current.avgResponseMs == null ? undefined : 'ms'}
-				sub={overview?.current.avgResponseMs == null ? noResponse : M.httpOnly}
-				delta={responseDelta}
-				loading={overviewLoading}
-				message={overviewMessage}
-			>
-				{#if responseRange}{@render line(
-						response,
-						M.response,
-						responseScale(responseRange),
-						t.monitor.ms(responseRange.min),
-						t.monitor.ms(responseRange.max)
-					)}{/if}
-			</MetricCard>
-
-			<MetricCard
-				title={M.uptime}
-				value={overview?.current.uptime ?? '–'}
-				unit={overview?.current.uptime == null ? undefined : '%'}
-				sub={overview?.current.uptime == null ? noUptime : M.allTypes}
-				delta={uptimeDelta}
-				loading={overviewLoading}
-				message={overviewMessage}
-			>
-				{#if uptimeRange}{@render line(
-						uptime,
-						M.uptimeLine,
-						uptimeScale(uptimeRange),
-						`${uptimeRange.min}%`,
-						`${uptimeRange.max}%`
-					)}{/if}
-			</MetricCard>
-
-			<MetricCard
-				class="sm:max-lg:col-span-2"
-				title={M.slowest}
-				value={overview?.slowest?.avgResponseMs ?? '–'}
-				unit={overview?.slowest ? 'ms' : undefined}
-				name={overview?.slowest?.name}
-				sub={overview?.slowest ? M.httpOnly : noResponse}
-				href={overview?.slowest ? monitorUrl(overview.slowest.id) : undefined}
-				loading={overviewLoading}
-				message={overviewMessage}
-			/>
-		</div>
-		<!-- Always in the page, so that a screen reader announces the text when it appears. -->
-		<p role="status" class="text-sm text-muted-foreground {overviewStale ? 'mt-2' : ''}">
-			{overviewStale ? M.stale : ''}
-		</p>
-	</div>
-
-	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-		<MetricCard
-			title={t.memory.host}
-			value={hostPct}
-			unit="%"
-			sub={host ? L.ramOf(formatBytes(host.usedBytes), formatBytes(host.totalBytes)) : undefined}
-			href={resolve('/memory')}
-			delta={ram?.delta == null
-				? null
-				: { n: ram.delta, text: L.delta.points(ram.delta), label: L.delta.vsDayBefore }}
-			message={host
-				? undefined
-				: !memory
-					? t.memory.loadFailed
-					: memory.sampledAt
-						? t.memory.noHost
-						: t.memory.waiting}
-		>
-			{#if ram && ram.values.length > 1}<Sparkline values={ram.values} />{/if}
-		</MetricCard>
-
-		<MetricCard
-			title={L.outages}
-			value={outageStats.count === MAX_OUTAGES ? L.atLeast(outageStats.count) : outageStats.count}
-			unit={L.times}
-			delta={outageStats.delta === null
-				? null
-				: {
-						n: outageStats.delta,
-						text: L.delta.count(outageStats.delta),
-						label: L.delta.vsDayBefore
-					}}
-			message={recent === null ? (changesFailed ? t.detail.loadFailed : t.home.loading) : undefined}
-		>
-			<div role="img" aria-label={L.hourly(outageStats.count)} class="flex h-7 items-end gap-0.5">
-				{#each hours as n, i (i)}
-					<div
-						class="flex h-full flex-1 items-end"
-						title={L.hour(
-							clock.format(end - (24 - i) * HOUR),
-							clock.format(end - (23 - i) * HOUR),
-							n
-						)}
-					>
-						<div
-							class="w-full {n ? 'rounded-t-xs bg-status-down' : 'h-0.5 bg-muted'}"
-							style={n ? `height: ${Math.max(20, pct(n, busiest))}%` : ''}
-						></div>
-					</div>
-				{/each}
-			</div>
-			<div class="mt-1 flex justify-between text-xs text-muted-foreground" aria-hidden="true">
-				<span>{L.ago24h}</span><span>{L.now}</span>
-			</div>
-		</MetricCard>
-	</div>
-
 	<div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 		<section class="panel p-4 sm:p-4.5">
 			<h2 class="mb-2 font-semibold">{L.events}</h2>
@@ -911,60 +955,92 @@
 			{/if}
 		</section>
 
-		<section class="panel p-4 sm:p-4.5">
-			<div class="mb-2 flex items-center justify-between gap-3">
-				<h2 class="font-semibold">{L.ram.title}</h2>
-				<a href={resolve('/memory')} class="text-[0.8125rem] text-link hover:underline">
-					{L.seeAll}
-				</a>
-			</div>
-			{#if containers.length && ramParts.length}
-				<RamBar parts={ramParts} />
-				{#if ramNote}<p class="mb-2 text-xs text-muted-foreground">{ramNote}</p>{/if}
-				<ul class="text-sm">
-					{#each ramParts as p (p.color)}
-						<li>
-							<a
-								href={p.kind === 'container'
-									? resolve('/containers/[name]', { name: p.name })
-									: resolve('/memory')}
-								class="flex items-center gap-2 py-1.5 hover:bg-muted"
-							>
-								<span class="size-2 shrink-0 rounded-full {p.color}" aria-hidden="true"></span>
-								<span
-									class="min-w-0 flex-1 truncate {p.kind === 'container'
-										? 'font-mono text-[0.8125rem]'
-										: 'text-muted-foreground'}"
-									title={p.label}
-								>
-									{p.label}
-								</span>
-								<span class="tabular-nums">{p.size}</span>
-								{#if p.percent}
-									<span class="w-10 text-right text-muted-foreground tabular-nums">
-										{p.percent}
-									</span>
-								{/if}
-							</a>
-						</li>
-					{/each}
-				</ul>
-			{:else}
-				<p class="text-sm text-muted-foreground">
-					{!memory
+		<div class="grid content-start gap-4">
+			<MetricCard
+				title={t.memory.host}
+				value={hostPct}
+				unit="%"
+				sub={host ? L.ramOf(formatBytes(host.usedBytes), formatBytes(host.totalBytes)) : undefined}
+				href={resolve('/memory')}
+				delta={ram?.delta == null
+					? null
+					: {
+							n: ram.delta,
+							text: L.delta.points(ram.delta),
+							basis: L.delta.basis(t.detail.ranges['24h']),
+							label: L.delta.vsBefore(t.detail.ranges['24h'])
+						}}
+				message={host
+					? undefined
+					: !memory
 						? t.memory.loadFailed
-						: memory.docker === 'off'
-							? t.memory.dockerOff
-							: memory.docker === 'error'
-								? t.memory.dockerError
-								: t.memory.nothing}
-				</p>
-				{#if !memory}
-					<Button variant="outline" size="sm" class="mt-3" onclick={() => invalidate('app:memory')}>
-						{t.containers.retry}
-					</Button>
+						: memory.sampledAt
+							? t.memory.noHost
+							: t.memory.waiting}
+			>
+				{#if ram && ram.values.length > 1}<Sparkline values={ram.values} />{/if}
+			</MetricCard>
+
+			<section class="panel p-4 sm:p-4.5">
+				<div class="mb-2 flex items-center justify-between gap-3">
+					<h2 class="font-semibold">{L.ram.title}</h2>
+					<a href={resolve('/memory')} class="text-[0.8125rem] text-link hover:underline">
+						{L.seeAll}
+					</a>
+				</div>
+				{#if containers.length && ramParts.length}
+					<RamBar parts={ramParts} />
+					{#if ramNote}<p class="mb-2 text-xs text-muted-foreground">{ramNote}</p>{/if}
+					<ul class="text-sm">
+						{#each ramParts as p (p.color)}
+							<li>
+								<a
+									href={p.kind === 'container'
+										? resolve('/containers/[name]', { name: p.name })
+										: resolve('/memory')}
+									class="flex items-center gap-2 py-1.5 hover:bg-muted"
+								>
+									<span class="size-2 shrink-0 rounded-full {p.color}" aria-hidden="true"></span>
+									<span
+										class="min-w-0 flex-1 truncate {p.kind === 'container'
+											? 'font-mono text-[0.8125rem]'
+											: 'text-muted-foreground'}"
+										title={p.label}
+									>
+										{p.label}
+									</span>
+									<span class="tabular-nums">{p.size}</span>
+									{#if p.percent}
+										<span class="w-10 text-right text-muted-foreground tabular-nums">
+											{p.percent}
+										</span>
+									{/if}
+								</a>
+							</li>
+						{/each}
+					</ul>
+				{:else}
+					<p class="text-sm text-muted-foreground">
+						{!memory
+							? t.memory.loadFailed
+							: memory.docker === 'off'
+								? t.memory.dockerOff
+								: memory.docker === 'error'
+									? t.memory.dockerError
+									: t.memory.nothing}
+					</p>
+					{#if !memory}
+						<Button
+							variant="outline"
+							size="sm"
+							class="mt-3"
+							onclick={() => invalidate('app:memory')}
+						>
+							{t.containers.retry}
+						</Button>
+					{/if}
 				{/if}
-			{/if}
-		</section>
+			</section>
+		</div>
 	</div>
 </main>
