@@ -452,14 +452,18 @@
 					</span>
 				</h2>
 				<div>
-					<h3 class="text-subtle-foreground mb-1.5 font-mono text-xs tracking-wider uppercase">
+					<h3
+						class="mb-1.5 text-xs leading-5 text-subtle-foreground in-[:lang(en)]:font-mono in-[:lang(en)]:tracking-wider in-[:lang(en)]:uppercase"
+					>
 						{L.health.monitors}
 					</h3>
 					<StatusGrid cells={monitorCells} />
 				</div>
 				{#if containerCells?.length}
 					<div>
-						<h3 class="text-subtle-foreground mb-1.5 font-mono text-xs tracking-wider uppercase">
+						<h3
+							class="mb-1.5 text-xs leading-5 text-subtle-foreground in-[:lang(en)]:font-mono in-[:lang(en)]:tracking-wider in-[:lang(en)]:uppercase"
+						>
 							{L.health.containers}
 						</h3>
 						<StatusGrid cells={containerCells} />
