@@ -1045,6 +1045,9 @@ scrape_configs:
 
 Under a sub-path, add `metrics_path: /noct/metrics`.
 
+**Request bodies.** Property names are case-sensitive: a name that differs from a real one only
+in upper or lower case, or that is given twice, gets a `422` that names it.
+
 **Live events.** `GET /api/v1/events` is a Server-Sent Events stream of heartbeats and
 monitor changes, with a `ping` event every 25 seconds so that a client can notice a dead
 connection. The web UI uses this same stream. A hidden browser tab pauses its live updates
@@ -1092,7 +1095,8 @@ curl -X POST 'https://new.example.com/api/v1/import?dryRun=true' \
   `unlinked` (channels that could not be linked). One item that fails does not stop the others,
   so check `failed` also when the answer is `200`. A `422` means that the file itself is invalid
   and nothing was changed.
-- Unknown fields in the file are ignored. A file with an unknown `noct.format` is refused.
+- Unknown fields in the file are ignored, but a field name in the wrong letter case is
+  refused. A file with an unknown `noct.format` is refused.
 - When `PUBLIC_URL` is https, both requests must arrive over https, as a login must.
 
 **Recent changes.** `GET /api/v1/changes` lists the latest status changes of all monitors,
