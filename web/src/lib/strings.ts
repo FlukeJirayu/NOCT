@@ -643,7 +643,18 @@ const th = {
 			'ช่องทางจะได้รับข้อความจาก monitor ที่ผูกไว้เท่านั้น ผูกได้ในหน้าแก้ไขของแต่ละ monitor หรือเลือกหลายตัวในหน้า Monitor',
 		openMonitors: 'ไปที่ Monitor',
 		deleteBody: 'ลบช่องทางนี้และเลิกผูกกับทุก monitor ข้อความที่ค้างในคิวจะไม่ถูกส่ง',
-		actionsFor: (name: string) => `จัดการ ${name}`
+		actionsFor: (name: string) => `จัดการ ${name}`,
+		language: {
+			title: 'ภาษาของข้อความแจ้งเตือน',
+			hint: 'ใช้กับทุกช่องทาง ภาษาของหน้าเว็บตั้งแยกกันด้วยปุ่ม TH/EN ในเมนู',
+			label: 'ภาษา',
+			partial:
+				'มีผลกับข้อความถัดไปและข้อความทดสอบ ข้อความที่ค้างในคิวยังเป็นภาษาเดิม ชื่อ monitor และผลการเช็ค เช่น HTTP 503 ไม่ถูกแปล',
+			sample: 'ตัวอย่างข้อความ',
+			saved: 'บันทึกแล้ว',
+			saveFailed: 'บันทึกภาษาไม่สำเร็จ ลองใหม่อีกครั้ง',
+			loadFailed: 'โหลดภาษาของข้อความแจ้งเตือนไม่สำเร็จ'
+		}
 	},
 	containers: {
 		title: 'Container',
@@ -1570,7 +1581,18 @@ const en: typeof th = {
 		openMonitors: 'Go to monitors',
 		deleteBody:
 			'This deletes the channel and detaches it from every monitor. Messages still in the queue are not sent.',
-		actionsFor: (name: string) => `Manage ${name}`
+		actionsFor: (name: string) => `Manage ${name}`,
+		language: {
+			title: 'Language of alerts',
+			hint: 'Applies to all channels. The language of this app is set separately, with the TH/EN button in the menu.',
+			label: 'Language',
+			partial:
+				'Used from the next alert or test message on. Messages already in the queue keep their language. Monitor names and check results, such as HTTP 503, are not translated.',
+			sample: 'Example alert',
+			saved: 'Saved',
+			saveFailed: 'Could not save the language. Try again.',
+			loadFailed: 'Could not load the language of alerts'
+		}
 	},
 	containers: {
 		title: 'Containers',
