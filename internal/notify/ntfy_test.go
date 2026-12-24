@@ -136,6 +136,21 @@ func TestNtfyLongMessage(t *testing.T) {
 	}
 }
 
+// The default server refuses JSON over 8192 bytes, so a long URL must not grow when encoded.
+func TestNtfyBodySize(t *testing.T) {
+	srv, got := fakeNtfy(t)
+	e := testEvent
+	e.Monitor.Name = strings.Repeat("ก", 100)
+	e.Monitor.Target = "https://example.com/?" + strings.Repeat("&a=<b>", 600)
+	if err := sendNtfy(context.Background(), srv.Client(), NtfyConfig{ServerURL: srv.URL, Topic: "t", Priority: 4}, e); err != nil {
+		t.Fatal(err)
+	}
+	var body struct{ Message string }
+	if err := json.Unmarshal(got.body, &body); err != nil || body.Message != Text(e) || len(got.body) > 4800 {
+		t.Errorf("%d bytes (%v), message %d bytes of %d", len(got.body), err, len(body.Message), len(Text(e)))
+	}
+}
+
 // Every failure is one short line that has neither the server's reply nor a secret.
 func TestNtfyErrors(t *testing.T) {
 	const secret = "canary"

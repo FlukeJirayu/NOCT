@@ -180,10 +180,16 @@ func ntfyConfig(in NotificationInput, stored string) (notify.NtfyConfig, []field
 	}
 	// LAN targets are allowed as for a webhook. A path is refused because ntfy has none, and it
 	// is most likely the topic, which must not end up in a field that is shown.
-	u, err := url.Parse(c.ServerURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.ContainsAny(c.ServerURL, "?#") {
-		add("serverUrl", "must be an http or https URL without user:password")
-	} else if u.Path != "" {
+	switch u, err := url.Parse(c.ServerURL); {
+	case err != nil || (u.Scheme != "http" && u.Scheme != "https"):
+		add("serverUrl", "must be an http or https URL")
+	case u.Hostname() == "":
+		add("serverUrl", "must have a host name or IP address")
+	case u.User != nil:
+		add("serverUrl", "must have no user:password; use the authentication fields")
+	case strings.ContainsAny(c.ServerURL, "?#"):
+		add("serverUrl", "must have no query (?) or fragment (#)")
+	case u.Path != "":
 		add("serverUrl", "must have no path; enter the topic in its own field")
 	}
 	old := decode[notify.NtfyConfig](stored) // zero on POST

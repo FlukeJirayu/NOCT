@@ -68,6 +68,24 @@ func TestNtfyConfig(t *testing.T) {
 	}
 }
 
+func TestNtfyServerURLMessages(t *testing.T) {
+	for url, want := range map[string]string{
+		"":                             "must be an http or https URL",
+		"ntfy.example.com":             "must be an http or https URL",
+		"http://:80":                   "host name",
+		"https://":                     "host name",
+		"https://u:p@ntfy.example.com": "user:password",
+		"https://ntfy.example.com?x":   "query",
+		"https://ntfy.example.com/#":   "fragment",
+		"https://ntfy.example.com/t":   "path",
+	} {
+		_, errs := notificationConfig(ntfyInput(t, map[string]any{"serverUrl": url, "topic": "t", "auth": "none"}), "")
+		if len(errs) != 1 || errs[0].Field != "ntfy.serverUrl" || !strings.Contains(errs[0].Message, want) {
+			t.Errorf("%q: %v, want %q", url, errs, want)
+		}
+	}
+}
+
 func TestNtfyChannel(t *testing.T) {
 	code, got := http.StatusOK, make(chan string, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

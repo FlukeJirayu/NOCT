@@ -49,8 +49,12 @@ func sendNtfy(ctx context.Context, c *http.Client, cfg NtfyConfig, e Event) erro
 	if e.URL != "" {
 		msg["click"] = e.URL
 	}
-	body, _ := json.Marshal(msg)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.ServerURL+"/", bytes.NewReader(body))
+	// The server also limits the size of the JSON, where an escaped & takes 6 bytes.
+	var body bytes.Buffer
+	enc := json.NewEncoder(&body)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(msg)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.ServerURL+"/", &body)
 	if err != nil {
 		return errors.New("invalid server URL")
 	}

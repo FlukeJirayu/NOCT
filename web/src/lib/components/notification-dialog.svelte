@@ -76,6 +76,14 @@
 		errors = {};
 	});
 
+	// A secret is stored only for the ntfy authentication that the channel was saved with.
+	const authStored = $derived(editing?.ntfy?.auth === f.auth);
+	// What was typed for the previous choice is no longer on screen, so it must not stay.
+	function authChanged() {
+		f.token = f.password = '';
+		f.username = (authStored && editing?.ntfy?.username) || '';
+	}
+
 	function body(): NotificationInput {
 		const base = { name: f.name.trim(), type: f.type, isDefault: f.isDefault };
 		switch (f.type) {
@@ -165,7 +173,13 @@
 		| 'topic'
 		| 'token',
 	label: string,
-	opts: { secret?: boolean; hint?: string; placeholder?: string; type?: string } = {}
+	opts: {
+		secret?: boolean;
+		stored?: boolean;
+		hint?: string;
+		placeholder?: string;
+		type?: string;
+	} = {}
 )}
 	<div class="grid content-start gap-2">
 		<Label for="n-{key}">{label}</Label>
@@ -175,7 +189,9 @@
 			type={opts.secret ? 'password' : (opts.type ?? 'text')}
 			autocomplete="off"
 			bind:value={f[key]}
-			placeholder={opts.secret && editing ? L.secretKeep : opts.placeholder}
+			placeholder={opts.secret && editing && opts.stored !== false
+				? L.secretKeep
+				: opts.placeholder}
 			aria-invalid={!!errors[key]}
 			aria-describedby={opts.hint ? `n-${key}-hint` : undefined}
 		/>
@@ -234,18 +250,18 @@
 				{@render field('topic', L.topic, { secret: true, hint: L.topicHint })}
 				<div class="grid gap-2">
 					<Label for="n-auth">{L.auth}</Label>
-					<NativeSelect.Root id="n-auth" bind:value={f.auth}>
+					<NativeSelect.Root id="n-auth" bind:value={f.auth} onchange={authChanged}>
 						{#each ['none', 'token', 'basic'] as const as a (a)}<NativeSelect.Option value={a}>
 								{L.authOptions[a]}
 							</NativeSelect.Option>{/each}
 					</NativeSelect.Root>
 				</div>
 				{#if f.auth === 'token'}
-					{@render field('token', L.token, { secret: true })}
+					{@render field('token', L.token, { secret: true, stored: authStored })}
 				{:else if f.auth === 'basic'}
 					<div class="grid gap-4 sm:grid-cols-2">
 						{@render field('username', L.ntfyUsername)}
-						{@render field('password', L.ntfyPassword, { secret: true })}
+						{@render field('password', L.ntfyPassword, { secret: true, stored: authStored })}
 					</div>
 				{/if}
 				<div class="grid gap-2">

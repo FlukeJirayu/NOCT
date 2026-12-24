@@ -140,11 +140,13 @@ You can run your own server or use a hosted one.
 3. Select **Save**, then **Send test**.
 
 **On a public server the topic name works like a password.** Anyone who knows it can read your
-alerts and send fake ones, so choose one that is hard to guess. Noct never shows it again after
-you save it. If you change the server URL, enter the topic and the token or password again.
+alerts, which include the URL of the monitor, and send fake ones. Choose a topic that is hard to
+guess, and keep passwords and tokens out of monitor URLs. Noct never shows
+the topic again after you save it. If you change the server URL, enter the topic and the token or password again.
 
-If sending fails, Noct shows only the HTTP status, for example
-`authentication failed (401 Unauthorized)`, and not the server's reply. Redirects are not
+If sending fails, Noct shows the HTTP status, for example
+`authentication failed (401 Unauthorized)`, or why it could not connect, but never the server's
+reply. Redirects are not
 followed, so enter the `https` URL if your server redirects to it.
 
 ### Run a binary without Docker
