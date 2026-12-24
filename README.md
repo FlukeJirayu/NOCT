@@ -594,6 +594,10 @@ check. Noct does not store the metric's history.
 
 ### Example: NVIDIA GPU
 
+The form has presets for the temperature, free VRAM and utilisation of a GPU, for
+nvidia_gpu_exporter and dcgm-exporter. A preset only fills in the fields, and you can change
+them all. Its thresholds are starting points, not limits set by the vendor.
+
 Add an exporter to the Compose file that runs Noct. Both then share a network, and no port
 needs to be published. The host needs the NVIDIA driver and the NVIDIA Container Toolkit.
 

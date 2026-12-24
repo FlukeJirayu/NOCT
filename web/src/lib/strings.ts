@@ -202,6 +202,16 @@ const th = {
 			hint: 'ให้ cron job หรือ script เรียก URL นี้ทุกครั้งที่ทำงานเสร็จ ถ้าไม่มีสัญญาณเกินรอบที่ตั้งไว้จะถือว่าล้มเหลว ส่ง ?status=down&msg=... เพื่อแจ้งล่มทันที',
 			afterSave: 'URL สำหรับส่งสัญญาณจะแสดงหลังบันทึก'
 		},
+		presets: {
+			temperature: 'อุณหภูมิเกิน 85 °C',
+			freeVram: 'VRAM ว่างต่ำกว่า 1 GiB',
+			utilisation: 'ใช้ GPU เกิน 95%'
+		},
+		presetNames: {
+			temperature: 'อุณหภูมิ GPU',
+			freeVram: 'VRAM ว่างของ GPU',
+			utilisation: 'การใช้งาน GPU'
+		},
 		fields: {
 			name: 'ชื่อ',
 			type: 'ประเภท',
@@ -230,6 +240,24 @@ const th = {
 			thresholdLimitHint:
 				'คิดจาก limit ของ container ถ้าไม่ได้ตั้ง limit จะคิดจาก RAM ทั้งเครื่อง กรณีนั้นใช้หน่วย MB จะเหมาะกว่า',
 			thresholdMbHint: '1 GB = 1024 MB',
+			preset: 'เริ่มจากค่าสำเร็จรูป (ไม่บังคับ)',
+			presetNone: 'กรอกเอง',
+			presetHint: 'ช่วยกรอกช่องด้านล่างให้เท่านั้น แก้ได้ทุกช่อง',
+			exporterUrl: 'URL ของ exporter',
+			exporterUrlHint:
+				'ต้องเป็นที่อยู่ที่ Noct เข้าถึงได้ ถ้า Noct อยู่ใน container คำว่า localhost จะหมายถึงตัว Noct เอง',
+			metric: 'ชื่อ metric',
+			labels: 'กรองด้วย label (ไม่บังคับ)',
+			labelsHint: 'บรรทัดละ 1 ตัว แบบ name=value ไม่ต้องใส่เครื่องหมายคำพูด เช่น gpu=0',
+			op: 'ล่มเมื่อค่า',
+			ops: { gt: 'มากกว่า', lt: 'น้อยกว่า' },
+			limit: 'เกณฑ์',
+			limitHint: 'ใช้หน่วยเดียวกับ metric ชื่อที่ลงท้ายด้วย _ratio มีค่า 0 ถึง 1 ส่วน _bytes เป็น byte',
+			aggregate: 'ถ้าตรงกันหลายค่า ให้ใช้',
+			aggregates: { max: 'ค่าสูงสุด', min: 'ค่าต่ำสุด', sum: 'ผลรวม', avg: 'ค่าเฉลี่ย' },
+			aggregateHint: 'เช่น เครื่องที่มี GPU หลายตัว',
+			metricHint:
+				'Noct อ่านได้ทุก endpoint ที่เป็น Prometheus text ถ้าจะเช็ค GPU ต้องรัน exporter บนเครื่องที่มี GPU ถ้าต้องการเงื่อนไขตรงข้าม ให้เปลี่ยนมากกว่า/น้อยกว่า อย่าใช้ “กลับผล” เพราะจะนับว่าปกติเมื่ออ่าน exporter ไม่ได้ด้วย',
 			url: 'URL',
 			method: 'Method',
 			body: 'Body (POST)',
@@ -272,6 +300,9 @@ const th = {
 		since: (at: string) => `ตั้งแต่ ${at}`,
 		lastCheck: 'เช็คล่าสุด',
 		never: 'ยังไม่เคยเช็ค',
+		latestResult: 'ผลล่าสุด',
+		aggregate: 'เมื่อตรงกันหลายค่า',
+		labels: 'Label',
 		related: 'เกี่ยวข้อง',
 		beats: 'ผลเช็คล่าสุด',
 		beatsLegend: 'แท่งเต็ม = ปกติ แท่งสั้น = ล่ม กรอบ = พักไว้',
@@ -729,6 +760,16 @@ const en: typeof th = {
 			hint: 'Call this URL from your cron job or script each time it finishes. If no signal arrives within the interval, the check fails. Send ?status=down&msg=... to report down at once.',
 			afterSave: 'The push URL appears after you save'
 		},
+		presets: {
+			temperature: 'Temperature above 85 °C',
+			freeVram: 'Free VRAM below 1 GiB',
+			utilisation: 'Utilisation above 95%'
+		},
+		presetNames: {
+			temperature: 'GPU temperature',
+			freeVram: 'GPU free VRAM',
+			utilisation: 'GPU utilisation'
+		},
 		fields: {
 			name: 'Name',
 			type: 'Type',
@@ -757,6 +798,25 @@ const en: typeof th = {
 			thresholdLimitHint:
 				'Of the container’s limit. Without a limit it is of the whole server’s RAM; MB works better then.',
 			thresholdMbHint: '1 GB = 1024 MB',
+			preset: 'Start from a preset (optional)',
+			presetNone: 'Fill in by hand',
+			presetHint: 'It only fills in the fields below. You can change all of them.',
+			exporterUrl: 'Exporter URL',
+			exporterUrlHint:
+				'An address that Noct itself can reach. If Noct runs in a container, localhost is Noct.',
+			metric: 'Metric name',
+			labels: 'Filter by label (optional)',
+			labelsHint: 'One per line, as name=value without quotes, for example gpu=0',
+			op: 'Down when value is',
+			ops: { gt: 'greater than', lt: 'less than' },
+			limit: 'Threshold',
+			limitHint:
+				'Use the metric’s own unit. A name ending in _ratio runs from 0 to 1; _bytes is bytes.',
+			aggregate: 'If several series match, use',
+			aggregates: { max: 'the highest', min: 'the lowest', sum: 'the sum', avg: 'the average' },
+			aggregateHint: 'For example, on a server with several GPUs',
+			metricHint:
+				'Noct reads any Prometheus text endpoint. To check a GPU, run an exporter on the GPU host. To reverse the condition, change greater/less than instead of using “Invert the result”: that also counts an unreachable exporter as up.',
 			url: 'URL',
 			method: 'Method',
 			body: 'Body (POST)',
@@ -807,6 +867,9 @@ const en: typeof th = {
 		since: (at: string) => `Since ${at}`,
 		lastCheck: 'Last check',
 		never: 'Not checked yet',
+		latestResult: 'Latest result',
+		aggregate: 'If several series match',
+		labels: 'Labels',
 		related: 'Related',
 		beats: 'Latest checks',
 		beatsLegend: 'Full bar = up, short bar = down, outline = paused',

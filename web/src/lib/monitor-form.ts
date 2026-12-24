@@ -82,6 +82,49 @@ export const emptyForm = (): FormState => ({
 	notificationIds: []
 });
 
+const nvidia = 'http://nvidia-gpu-exporter:9835/metrics';
+const dcgm = 'http://dcgm-exporter:9400/metrics';
+const GiB = 1024 ** 3;
+
+// Starting points for GPU exporters. dcgm-exporter 4.9 renamed its metrics and changed
+// utilisation from percent to 0-1 and memory from MiB to bytes.
+// prettier-ignore
+export const metricPresets = [
+	{ id: 'nvidia-temperature', exporter: 'nvidia_gpu_exporter', kind: 'temperature', url: nvidia, metric: 'nvidia_smi_temperature_gpu', op: 'gt', threshold: 85, aggregate: 'max' },
+	{ id: 'nvidia-free-vram', exporter: 'nvidia_gpu_exporter', kind: 'freeVram', url: nvidia, metric: 'nvidia_smi_memory_free_bytes', op: 'lt', threshold: GiB, aggregate: 'min' },
+	{ id: 'nvidia-utilisation', exporter: 'nvidia_gpu_exporter', kind: 'utilisation', url: nvidia, metric: 'nvidia_smi_utilization_gpu_ratio', op: 'gt', threshold: 0.95, aggregate: 'max' },
+	{ id: 'dcgm-temperature', exporter: 'dcgm-exporter ≥ 4.9', kind: 'temperature', url: dcgm, metric: 'DCGM_FI_DEV_GPU_TEMP_CELSIUS', op: 'gt', threshold: 85, aggregate: 'max' },
+	{ id: 'dcgm-free-vram', exporter: 'dcgm-exporter ≥ 4.9', kind: 'freeVram', url: dcgm, metric: 'DCGM_FI_DEV_FB_FREE_BYTES', op: 'lt', threshold: GiB, aggregate: 'min' },
+	{ id: 'dcgm-utilisation', exporter: 'dcgm-exporter ≥ 4.9', kind: 'utilisation', url: dcgm, metric: 'DCGM_FI_DEV_GPU_UTIL_RATIO', op: 'gt', threshold: 0.95, aggregate: 'max' },
+	{ id: 'dcgm-old-temperature', exporter: 'dcgm-exporter ≤ 4.8', kind: 'temperature', url: dcgm, metric: 'DCGM_FI_DEV_GPU_TEMP', op: 'gt', threshold: 85, aggregate: 'max' },
+	{ id: 'dcgm-old-free-vram', exporter: 'dcgm-exporter ≤ 4.8', kind: 'freeVram', url: dcgm, metric: 'DCGM_FI_DEV_FB_FREE', op: 'lt', threshold: 1024, aggregate: 'min' },
+	{ id: 'dcgm-old-utilisation', exporter: 'dcgm-exporter ≤ 4.8', kind: 'utilisation', url: dcgm, metric: 'DCGM_FI_DEV_GPU_UTIL', op: 'gt', threshold: 95, aggregate: 'max' }
+] as const;
+type PresetKind = (typeof metricPresets)[number]['kind'];
+
+// Fills the form from a preset. The URL and the name change only while they are untouched
+// or came from another preset. `names` holds the monitor name for each kind.
+export function applyPreset(
+	f: FormState,
+	id: string,
+	names: Record<PresetKind, string>
+): FormState {
+	const p = metricPresets.find((x) => x.id === id);
+	if (!p) return f;
+	const { metric, op, threshold, aggregate } = p;
+	const url = f.url.trim();
+	const name = f.name.trim();
+	return {
+		...f,
+		metric,
+		op,
+		threshold,
+		aggregate,
+		url: ['', 'https://', nvidia, dcgm].includes(url) ? p.url : f.url,
+		name: !name || Object.values(names).includes(name) ? names[p.kind] : f.name
+	};
+}
+
 const list = (s: string) =>
 	s
 		.split(',')

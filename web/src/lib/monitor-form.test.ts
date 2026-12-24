@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emptyForm, formField, fromMonitor, toInput } from './monitor-form.ts';
+import {
+	applyPreset,
+	emptyForm,
+	formField,
+	fromMonitor,
+	metricPresets,
+	toInput
+} from './monitor-form.ts';
 
 const metric = {
 	url: 'http://gpu-exporter:9835/metrics',
@@ -41,4 +48,49 @@ void test('formField maps metric errors to their inputs', () => {
 	assert.equal(formField('metric.labels.gpu'), 'labels');
 	assert.equal(formField('metric.threshold'), 'threshold');
 	assert.equal(formField('metric'), 'form');
+});
+
+const names = { temperature: 'GPU heat', freeVram: 'GPU VRAM', utilisation: 'GPU load' };
+
+void test('each preset fills the metric fields and nothing else', () => {
+	const f = { ...emptyForm(), type: 'metric' as const, labels: 'gpu=0', retries: 4 };
+	const got = metricPresets.map((p) => {
+		const filled = applyPreset(f, p.id, names);
+		const { url, metric, op, threshold, aggregate, name } = filled;
+		assert.deepEqual(filled, { ...f, url, metric, op, threshold, aggregate, name });
+		assert.equal(name, names[p.kind]);
+		return [url, metric, op, threshold, aggregate].join(' ');
+	});
+	const nvidia = 'http://nvidia-gpu-exporter:9835/metrics';
+	const dcgm = 'http://dcgm-exporter:9400/metrics';
+	assert.deepEqual(got, [
+		`${nvidia} nvidia_smi_temperature_gpu gt 85 max`,
+		`${nvidia} nvidia_smi_memory_free_bytes lt 1073741824 min`,
+		`${nvidia} nvidia_smi_utilization_gpu_ratio gt 0.95 max`,
+		`${dcgm} DCGM_FI_DEV_GPU_TEMP_CELSIUS gt 85 max`,
+		`${dcgm} DCGM_FI_DEV_FB_FREE_BYTES lt 1073741824 min`,
+		`${dcgm} DCGM_FI_DEV_GPU_UTIL_RATIO gt 0.95 max`,
+		`${dcgm} DCGM_FI_DEV_GPU_TEMP gt 85 max`,
+		`${dcgm} DCGM_FI_DEV_FB_FREE lt 1024 min`,
+		`${dcgm} DCGM_FI_DEV_GPU_UTIL gt 95 max`
+	]);
+	assert.equal(new Set(metricPresets.map((p) => p.id)).size, metricPresets.length);
+});
+
+void test('a preset keeps a typed URL and name, and replaces those of another preset', () => {
+	const first = applyPreset(emptyForm(), 'nvidia-temperature', names);
+	const second = applyPreset(first, 'dcgm-free-vram', names);
+	assert.equal(second.url, 'http://dcgm-exporter:9400/metrics');
+	assert.equal(second.name, 'GPU VRAM');
+
+	const typed = { ...first, url: 'http://gpu:1234/metrics', name: 'my gpu' };
+	const kept = applyPreset(typed, 'dcgm-free-vram', names);
+	assert.equal(kept.url, typed.url);
+	assert.equal(kept.name, typed.name);
+	assert.equal(kept.metric, 'DCGM_FI_DEV_FB_FREE_BYTES');
+});
+
+void test('no preset leaves the form as it is', () => {
+	const f = emptyForm();
+	assert.equal(applyPreset(f, '', names), f);
 });

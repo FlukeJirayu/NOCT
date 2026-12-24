@@ -108,6 +108,36 @@
 		});
 	});
 
+	// The changes hold only the value from when the state began, so a metric monitor also
+	// reads the message of its latest check.
+	const F = t.monitor.fields;
+	const metric = $derived(data.monitor.metric);
+	let latestBeat = $state<{ id: number; message: string | null } | null>(null);
+	const latest = $derived(metric && latestBeat?.id === id ? latestBeat.message : null);
+	const checkedAt = $derived(metric ? live?.lastCheckedAt : null);
+	$effect(() => {
+		if (!checkedAt) return;
+		let stale = false;
+		const monitorId = id;
+		void api
+			.GET('/monitors/{monitorId}/heartbeats', {
+				params: {
+					path: { monitorId },
+					query: { from: checkedAt, resolution: 'raw', limit: 10 }
+				}
+			})
+			.then(
+				({ data: d }) => d?.items.at(-1)?.message ?? null,
+				() => null
+			)
+			.then((message) => {
+				if (!stale) latestBeat = { id: monitorId, message };
+			});
+		return () => {
+			stale = true;
+		};
+	});
+
 	let loadingMore = false; // a second click must not append the same page twice
 	async function more() {
 		if (!nextBefore || loadingMore) return;
@@ -203,7 +233,10 @@
 					text={current ? t.dashboard.forSpan(t.status[status], spanText(current.time)) : undefined}
 				/>
 			</p>
-			{#if current?.message}<p class="mt-1 text-base break-words {tone}">
+			<!-- While a metric is up, its message at the change is an old value: see the latest one. -->
+			{#if current?.message && !(metric && status === 'up')}<p
+					class="mt-1 text-base break-words {tone}"
+				>
 					{causeText(current.message)}
 				</p>{/if}
 			{#if current}
@@ -228,6 +261,10 @@
 			<dd class="tabular-nums">
 				{live?.lastCheckedAt ? clock.format(new Date(live.lastCheckedAt)) : L.never}
 			</dd>
+			{#if latest}
+				<dt class="text-muted-foreground">{L.latestResult}</dt>
+				<dd class="wrap-anywhere tabular-nums">{latest}</dd>
+			{/if}
 			{#if data.monitor.docker?.containers.length}
 				<dt class="text-muted-foreground">{L.related}</dt>
 				<dd class="flex flex-wrap gap-x-3 gap-y-1">
@@ -387,6 +424,32 @@
 				<dt class="text-[0.8125rem] text-muted-foreground">{L.resend}</dt>
 				<dd>{L.everyChecks(data.monitor.resendEveryChecks)}</dd>
 			</div>
+			{#if metric}
+				<div class="col-span-full">
+					<dt class="text-[0.8125rem] text-muted-foreground">{F.exporterUrl}</dt>
+					<dd class="break-all">{metric.url}</dd>
+				</div>
+				<div class="col-span-full">
+					<dt class="text-[0.8125rem] text-muted-foreground">{F.metric}</dt>
+					<dd class="font-mono text-[0.8125rem] break-all">{metric.metric}</dd>
+				</div>
+				{#if Object.keys(metric.labels).length}
+					<div class="col-span-full">
+						<dt class="text-[0.8125rem] text-muted-foreground">{L.labels}</dt>
+						{#each Object.entries(metric.labels) as [k, v] (k)}
+							<dd class="font-mono text-[0.8125rem] break-all">{k}={v}</dd>
+						{/each}
+					</div>
+				{/if}
+				<div>
+					<dt class="text-[0.8125rem] text-muted-foreground">{F.op}</dt>
+					<dd class="wrap-anywhere">{F.ops[metric.op]} {metric.threshold}</dd>
+				</div>
+				<div>
+					<dt class="text-[0.8125rem] text-muted-foreground">{L.aggregate}</dt>
+					<dd>{F.aggregates[metric.aggregate]}</dd>
+				</div>
+			{/if}
 			{#if data.monitor.tags.length}
 				<div>
 					<dt class="text-[0.8125rem] text-muted-foreground">{L.tags}</dt>
