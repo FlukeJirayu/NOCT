@@ -1,5 +1,5 @@
-// Numbers behind the overview's metric cards: a day of history and the change from the
-// day before. A change is null when there is not enough history to compare honestly.
+// Numbers behind the overview's metric cards. A change is null when there is not enough history
+// to compare honestly.
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
@@ -21,31 +21,6 @@ export function ramTrend(points: MemoryPoint[], totalBytes: number, now: number)
 	};
 }
 
-// Outages per hour over the last 24 hours (oldest first) and the change in their number
-// from the 24 hours before. times are the starts of outages in the last 48 hours.
-// complete is false when the list hit the API's page limit. watchingSince is the oldest
-// record Noct has from the last 48 hours; without one about that old, Noct was not
-// running at the start of the day before and there is nothing fair to compare with. It
-// does not prove Noct ran without a break since then.
-export function outageTrend(
-	times: number[],
-	now: number,
-	complete: boolean,
-	watchingSince: number
-) {
-	const hours = Array.from({ length: 24 }, () => 0);
-	let before = 0;
-	for (const t of times) {
-		// The server's clock can run ahead of this one: such an outage belongs to the newest hour.
-		const ago = Math.max(0, Math.floor((now - t) / HOUR));
-		if (ago < 24) hours[23 - ago]++;
-		else if (ago >= 24 && ago < 48) before++;
-	}
-	const count = hours.reduce((a, b) => a + b, 0);
-	const comparable = complete && watchingSince <= now - 2 * DAY + HOUR;
-	return { hours, count, delta: comparable ? count - before : null };
-}
-
 // How to read a change: a lower response time is better, a higher uptime is better.
 export function verdict(change: number, better: 'lower' | 'higher') {
 	if (change === 0) return 'same';
@@ -59,6 +34,15 @@ export function sparkRange(values: (number | null)[]) {
 }
 
 type Range = { min: number; max: number };
+
+// The line through the full points, and the pieces that lead to a partial one: a point of a few
+// minutes says less than one of a day, so it is drawn differently.
+export function splitPartial(values: (number | null)[], partial: boolean[]) {
+	return {
+		full: values.map((v, i) => (partial[i] ? null : v)),
+		rest: values.map((v, i) => (partial[i - 1] || partial[i] || partial[i + 1] ? v : null))
+	};
+}
 
 // The scale of an uptime line: 100 at the top and at least 5 points tall, so that a dip to
 // 99.99 looks as small as it is.

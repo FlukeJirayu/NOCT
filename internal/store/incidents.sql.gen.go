@@ -365,6 +365,42 @@ func (q *Queries) ListOngoingIncidents(ctx context.Context, arg ListOngoingIncid
 	return items, nil
 }
 
+const overviewIncidents = `-- name: OverviewIncidents :many
+SELECT i.monitor_id, i.started_at, i.ended_at
+FROM incidents i INDEXED BY incidents_ended CROSS JOIN monitors m ON m.id = i.monitor_id
+WHERE i.ended_at >= CAST(?1 AS INTEGER) OR i.ended_at IS NULL
+`
+
+type OverviewIncidentsRow struct {
+	MonitorID int64
+	StartedAt int64
+	EndedAt   *int64
+}
+
+// Every incident that was going on at or after since. Joins monitors as the lists above do.
+func (q *Queries) OverviewIncidents(ctx context.Context, since int64) ([]OverviewIncidentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, overviewIncidents, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OverviewIncidentsRow
+	for rows.Next() {
+		var i OverviewIncidentsRow
+		if err := rows.Scan(&i.MonitorID, &i.StartedAt, &i.EndedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setIncidentNotificationOutcome = `-- name: SetIncidentNotificationOutcome :exec
 UPDATE incident_notifications SET outcome = ? WHERE job_id = ?
 `

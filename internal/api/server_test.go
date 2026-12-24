@@ -357,6 +357,9 @@ func TestRequestGuards(t *testing.T) {
 	}
 
 	c.do("POST", "/auth/setup", admin, nil)
+	if res := c.do("GET", "/incidents?limit=1&limit=2", nil, nil); res.StatusCode != 422 {
+		t.Errorf("repeated query param = %d, want 422", res.StatusCode)
+	}
 	if res := c.do("GET", "/monitors/abc", nil, nil); res.StatusCode != 400 {
 		t.Errorf("bad path param = %d, want 400", res.StatusCode)
 	}

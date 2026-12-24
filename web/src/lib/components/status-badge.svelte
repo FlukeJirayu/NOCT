@@ -28,7 +28,9 @@
 	].cls}"
 	style="--chip: {statusLook[status].color}"
 >
-	<Icon class="size-4" aria-hidden="true" />{text ?? words[status]}
+	<Icon class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">
+		{text ?? words[status]}
+	</span>
 </span>
 
 <style>
