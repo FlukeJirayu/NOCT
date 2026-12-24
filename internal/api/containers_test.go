@@ -101,6 +101,30 @@ func TestContainersListAndMonitor(t *testing.T) {
 	}
 }
 
+// A Docker that accepts the connection and never answers must not hold the request open.
+func TestContainersListTimeout(t *testing.T) {
+	old := listTimeout
+	listTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { listTimeout = old })
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	dc, err := docker.New("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(t, newTestServerDocker(t, "", false, dc))
+	c.do("POST", "/auth/setup", admin, nil)
+	start := time.Now()
+	if res := c.do("GET", "/containers", nil, nil); res.StatusCode != 502 {
+		t.Errorf("list with a hung Docker = %d, want 502", res.StatusCode)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("list with a hung Docker took %s, want about %s", d, listTimeout)
+	}
+}
+
 func openLogs(t *testing.T, c *client, path string) (*http.Response, *bufio.Reader) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
