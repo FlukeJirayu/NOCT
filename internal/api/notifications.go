@@ -30,7 +30,8 @@ func toNotification(n store.Notification) Notification {
 		t := time.UnixMilli(*n.LastErrorAt).UTC()
 		out.LastErrorAt = &t
 	}
-	// Secrets (Discord webhook URL, bot token, SMTP password, webhook secret) never leave.
+	// Secrets (Discord webhook URL, bot token, SMTP password, webhook secret, ntfy topic, token
+	// and password) never leave.
 	switch NotificationType(n.Type) {
 	case Discord:
 		out.Discord = &map[string]any{}
@@ -58,6 +59,18 @@ func toNotification(n store.Notification) Notification {
 			To       []string                  `json:"to"`
 			Username *string                   `json:"username"`
 		}{c.From, NotificationEmailSecurity(c.Security), c.SMTPHost, c.SMTPPort, c.To, user}
+	case Ntfy:
+		c := decode[notify.NtfyConfig](n.Config)
+		var user *string
+		if c.Username != "" {
+			user = &c.Username
+		}
+		out.Ntfy = &struct {
+			Auth      NtfyAuth `json:"auth"`
+			Priority  int      `json:"priority"`
+			ServerUrl string   `json:"serverUrl"`
+			Username  *string  `json:"username"`
+		}{NtfyAuth(c.Auth), c.Priority, c.ServerURL, user}
 	}
 	return out
 }
@@ -67,7 +80,7 @@ func toNotification(n store.Notification) Notification {
 func notificationConfig(in NotificationInput, stored string) (string, []fieldError) {
 	var errs []fieldError
 	add := func(f, m string) { errs = append(errs, fieldError{Field: f, Message: m}) }
-	set := map[NotificationType]bool{Line: in.Line != nil, Discord: in.Discord != nil, Telegram: in.Telegram != nil, Email: in.Email != nil, Webhook: in.Webhook != nil}
+	set := map[NotificationType]bool{Line: in.Line != nil, Discord: in.Discord != nil, Telegram: in.Telegram != nil, Email: in.Email != nil, Webhook: in.Webhook != nil, Ntfy: in.Ntfy != nil}
 	for t, ok := range set {
 		if ok && t != in.Type {
 			add(string(t), "must match type")
@@ -141,6 +154,10 @@ func notificationConfig(in NotificationInput, stored string) (string, []fieldErr
 			c.To = append(c.To, strings.TrimSpace(a))
 		}
 		cfg = c
+	case Ntfy:
+		c, bad := ntfyConfig(in, stored)
+		errs = append(errs, bad...)
+		cfg = c
 	}
 	if errs != nil {
 		return "", errs
@@ -152,7 +169,57 @@ func notificationConfig(in NotificationInput, stored string) (string, []fieldErr
 	return string(b), nil
 }
 
+func ntfyConfig(in NotificationInput, stored string) (notify.NtfyConfig, []fieldError) {
+	var errs []fieldError
+	add := func(f, m string) { errs = append(errs, fieldError{Field: "ntfy." + f, Message: m}) }
+	n := in.Ntfy
+	c := notify.NtfyConfig{ServerURL: strings.TrimRight(strings.TrimSpace(n.ServerUrl), "/"), Topic: strings.TrimSpace(n.Topic), Auth: string(n.Auth),
+		Token: strings.TrimSpace(val(n.Token)), Username: strings.TrimSpace(val(n.Username)), Password: val(n.Password), Priority: 4}
+	if n.Priority != nil {
+		c.Priority = *n.Priority
+	}
+	// LAN targets are allowed as for a webhook. A path is refused because ntfy has none, and it
+	// is most likely the topic, which must not end up in a field that is shown.
+	u, err := url.Parse(c.ServerURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.ContainsAny(c.ServerURL, "?#") {
+		add("serverUrl", "must be an http or https URL without user:password")
+	} else if u.Path != "" {
+		add("serverUrl", "must have no path; enter the topic in its own field")
+	}
+	old := decode[notify.NtfyConfig](stored) // zero on POST
+	// secret fills a blank one from the stored config, but never sends it to another server.
+	secret := func(field string, cur *string, kept string, ok func(string) bool, msg string) {
+		if *cur == "" && kept != "" && c.ServerURL != old.ServerURL {
+			add(field, "enter it again when changing the server URL")
+			return
+		}
+		if *cur == "" {
+			*cur = kept
+		}
+		if !ok(*cur) {
+			add(field, msg)
+		}
+	}
+	secret("topic", &c.Topic, old.Topic, ntfyTopic.MatchString, "must be 1-64 letters, digits, _ or -")
+	if n.Auth == NtfyAuthToken {
+		secret("token", &c.Token, old.Token, ntfyToken.MatchString, "must not be empty or contain spaces")
+	} else if c.Token != "" {
+		add("token", "only with auth token; use a token or a password, not both")
+	}
+	if n.Auth == NtfyAuthBasic {
+		if c.Username == "" || strings.Contains(c.Username, ":") {
+			add("username", "must not be empty or contain a colon")
+		}
+		secret("password", &c.Password, old.Password, func(s string) bool { return s != "" }, "must not be empty")
+	} else if c.Username != "" || c.Password != "" {
+		add("password", "only with auth basic; use a token or a password, not both")
+	}
+	return c, errs
+}
+
 var (
+	ntfyTopic     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	ntfyToken     = regexp.MustCompile(`^[!-~]+$`) // goes in a header
 	telegramToken = regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`)
 	telegramChat  = regexp.MustCompile(`^(-?[0-9]+|@[A-Za-z0-9_]{5,})$`)
 )
