@@ -46,7 +46,16 @@ func (m mean) pct() *float32 {
 	if m.n == 0 {
 		return nil
 	}
-	return ratioPct(m.sum / float64(m.n))
+	return uptimePct(m.sum / float64(m.n))
+}
+
+// change is a difference in percentage points: unlike pct, a tiny one is 0.
+func (m mean) change() *float32 {
+	if m.n == 0 {
+		return nil
+	}
+	v := roundPct(m.sum / float64(m.n))
+	return &v
 }
 
 func (m mean) ms() *int {
@@ -126,7 +135,7 @@ func overview(ctx context.Context, r *store.Queries, now time.Time) (Overview, e
 	up, upChange := average(ms, totals.uptime)
 	resp, respChange := average(ms, totals.response)
 	out.Current = OverviewTotals{Uptime: up.pct(), AvgResponseMs: resp.ms()}
-	out.Change = OverviewChange{Uptime: upChange.pct(), AvgResponseMs: respChange.ms()}
+	out.Change = OverviewChange{Uptime: upChange.change(), AvgResponseMs: respChange.ms()}
 
 	var up30 mean
 	for _, t := range month {

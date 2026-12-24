@@ -24,12 +24,23 @@ func pct(up, down int64) *float32 {
 	if up+down == 0 {
 		return nil
 	}
-	return ratioPct(float64(up) / float64(up+down))
+	return uptimePct(float64(up) / float64(up+down))
 }
 
-func ratioPct(r float64) *float32 {
-	v := float32(math.Round(r*10000)/100 + 0) // + 0 turns -0 into 0
+// uptimePct never rounds away a failure or a success: 100 means none failed, 0 none succeeded.
+func uptimePct(r float64) *float32 {
+	v := roundPct(r)
+	switch {
+	case r < 1 && v == 100:
+		v = 99.99
+	case r > 0 && v == 0:
+		v = 0.01
+	}
 	return &v
+}
+
+func roundPct(r float64) float32 {
+	return float32(math.Round(r*10000)/100 + 0) // + 0 turns -0 into 0
 }
 
 func floorMs(t time.Time, d time.Duration) int64 {

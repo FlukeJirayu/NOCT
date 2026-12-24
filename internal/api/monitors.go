@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -430,8 +429,8 @@ func (s *Server) summaries(ctx context.Context, rows []store.Monitor) ([]Monitor
 	}
 	uptime := map[int64]float32{}
 	for _, u := range sums {
-		if u.Up+u.Down > 0 {
-			uptime[u.MonitorID] = float32(math.Round(float64(u.Up)/float64(u.Up+u.Down)*10000) / 100)
+		if v := pct(u.Up, u.Down); v != nil {
+			uptime[u.MonitorID] = *v
 		}
 	}
 
