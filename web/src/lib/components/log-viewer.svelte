@@ -52,6 +52,7 @@
 	let box = $state<HTMLDivElement | null>(null);
 	let source: EventSource | null = null;
 	let nextId = 0;
+	let lastTop = 0; // where the log was last scrolled to
 
 	const time = new Intl.DateTimeFormat(locale, {
 		hour: '2-digit',
@@ -123,6 +124,7 @@
 		trimmed = false;
 		ended = [];
 		gone = [];
+		lastTop = 0;
 		lastAt = {};
 		status = 'connecting';
 		const query = list.map((n) => `name=${encodeURIComponent(n)}&`).join('');
@@ -172,7 +174,11 @@
 	function onscroll() {
 		if (!box) return;
 		const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
-		if (follow !== atBottom) follow = atBottom;
+		// Only a move up stops following. New lines can land between a scroll and its event,
+		// and emptying the log for a new stream scrolls it to the top.
+		if (atBottom) follow = true;
+		else if (box.scrollTop < lastTop) follow = false;
+		lastTop = box.scrollTop;
 	}
 
 	const statusText = $derived(
