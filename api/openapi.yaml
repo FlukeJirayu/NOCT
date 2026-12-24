@@ -473,12 +473,32 @@ paths:
     get:
       tags: [monitors]
       operationId: getOverview
-      summary: Uptime and response time of all monitors together, last 24 h
+      summary: Uptime, response time and outages of all monitors together
       description: |
-        Every number is an average per monitor first, then across monitors, so a monitor
-        that is checked often does not weigh more. Uptime counts every monitor type and
+        Every number except `outages` is an average per monitor first, then across monitors, so
+        a monitor that is checked often does not weigh more. Uptime counts every monitor type and
         follows the rules of `MonitorStats`. Response time counts `http` monitors only.
         History of a paused monitor counts; deleted monitors do not.
+
+        A monitor counts for the time it has data in: one that was added 3 days ago has its
+        uptime over 3 days, also with `range=30d`.
+
+        | range | `bucketSeconds` | points | read from |
+        |---|---|---|---|
+        | `24h` | 3600 | 24 | 10 minute rollups |
+        | `7d` | 21600 | 29 | hourly rollups |
+        | `30d` | 86400 | 31 | hourly rollups |
+
+        The window and the one before it are read from the same rollups. Both start on an edge of
+        those, 10 minutes or an hour, so `current` covers up to that much more than the range. It
+        includes the checks of the bucket in progress. Buckets are aligned to UTC.
+      parameters:
+        - name: range
+          in: query
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/OverviewRange"
+            default: 24h
       responses:
         "200":
           description: Overview
@@ -486,6 +506,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Overview" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
 
   # ---------- heartbeats ----------
   /monitors/{monitorId}/heartbeats:
@@ -687,6 +708,86 @@ paths:
         "204": { description: Revoked }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  # ---------- export and import ----------
+  /export:
+    get:
+      tags: [system]
+      operationId: exportConfiguration
+      summary: Monitors and notification channels as one JSON file
+      description: |
+        For moving Noct to another machine with `POST /import`. The file has no history, users,
+        sessions or API keys, and names channels instead of using ids. Without `secrets=true` the
+        secrets are left out, and `secrets` of each item lists them. The URL of a monitor keeps
+        its path but not its user, password, query string and fragment; the URL of a channel is
+        cut to its scheme, host and port. So is the URL of a monitor with a known token path: a
+        push URL of Noct, or an address of a Telegram bot or a Discord or Slack webhook. Any other
+        token in a path stays in the file. For an API key with scope `read`, every URL is cut.
+      parameters:
+        - name: secrets
+          in: query
+          schema: { type: boolean, default: false }
+          description: >
+            Include passwords, tokens and full URLs. Refused for an API key with
+            scope `read`, and for a session without the header `X-Requested-With: fetch`
+      responses:
+        "200":
+          description: The file
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+            Cache-Control:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Configuration" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: >
+            `secrets=true` with an API key of scope `read` (`type` is `urn:noct:read-only-key`) or
+            with a session but without the header `X-Requested-With: fetch`,
+            or the request did not arrive over https, see the `HttpsRequired` response.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /import:
+    post:
+      tags: [system]
+      operationId: importConfiguration
+      summary: Create monitors and notification channels from an exported file
+      description: |
+        Finds existing monitors by name and channels by type and name, and skips them: an
+        import never changes or deletes what is there.
+        A 422 means that the file as a whole is invalid and nothing was changed. Otherwise the
+        answer is 200 and one item that fails does not stop the others. Unknown fields are
+        ignored. The body can have at most 1 MiB.
+
+        A channel whose secret is not in the file is created without it, listed in
+        `needsSecrets`, and shows an error until the secret is entered. A push monitor without
+        `pushToken` gets a new token, so its push URL changes. A monitor without a header value,
+        its body or a part of its URL is not created but listed in `failed` with the reason
+        `needs_secrets`, because its check would test something else. Imported monitors are first
+        checked within a minute, and alert as any new monitor does.
+      parameters:
+        - name: dryRun
+          in: query
+          schema: { type: boolean, default: false }
+          description: Only answer what would happen
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Configuration" }
+      responses:
+        "200":
+          description: What was done, and what was not
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/HttpsRequired" }
+        "422": { $ref: "#/components/responses/ValidationError" }
 
   # ---------- realtime ----------
   /events:
@@ -1528,41 +1629,94 @@ components:
         certExpiresAt: { type: [string, "null"], format: date-time }
         certIssuer: { type: [string, "null"] }
 
+    OverviewRange:
+      type: string
+      enum: [24h, 7d, 30d]
+
     Overview:
       type: object
-      required: [current, change, points, uptime30d, slowest]
+      required: [range, bucketSeconds, dataFrom, current, previous, change, points, uptime30d, slowest, outages]
       properties:
-        current:
+        range: { $ref: "#/components/schemas/OverviewRange" }
+        bucketSeconds:
+          type: integer
+          description: Length of one point in `points`
+        dataFrom:
+          type: [string, "null"]
+          format: date-time
           description: |
-            The last 24 h, over every monitor with data in it. The window starts on a
-            10 minute edge, so it covers up to 24 h 10 min.
+            Start of the oldest data in `current`. Later than the start of the range when Noct is
+            newer than that. null = no data
+        current:
+          description: The range up to now, over every monitor with data in it
+          allOf:
+            - $ref: "#/components/schemas/OverviewTotals"
+        previous:
+          description: |
+            The window of the same length before `current`, over every monitor with data in it.
+            Use `change` to compare: the monitors in the two windows can differ, and one can have
+            data in only a part of this one.
           allOf:
             - $ref: "#/components/schemas/OverviewTotals"
         change:
           description: |
-            The last 24 h minus the 24 h before, each number over only the monitors that have
-            data for it in both windows, so adding a monitor does not move it.
+            The change from `previous` to `current`, each number over only the monitors that have
+            it in both windows and have data from the first `bucketSeconds` of `previous`. A
+            monitor that is younger than both windows together is left out, so neither adding
+            one nor comparing with a window it was hardly in moves the change.
           allOf:
             - $ref: "#/components/schemas/OverviewChange"
         points:
           type: array
           minItems: 24
-          maxItems: 24
+          maxItems: 31
           description: |
-            One per clock hour (UTC), oldest first, each over every monitor with data in that
-            hour. The last is the hour in progress, and the start of the `current` window can
-            fall in no point.
+            One per `bucketSeconds`, aligned to UTC, oldest first, each over every monitor with
+            data in it. The last is the one in progress. With `7d` and `30d` the first counts only
+            its part inside the window. With `24h` the start of the window, less than an hour, can
+            fall in no point. `current` weighs every monitor the same over the whole range, and a
+            point only those with data in it, so `current` can be outside the points' range.
           items: { $ref: "#/components/schemas/OverviewPoint" }
         uptime30d:
           type: [number, "null"]
           description: |
-            Percent over 30 days, of every monitor with data. It reads hourly rollups from a
-            full hour, so it can differ slightly from `uptime30d` in `MonitorStats`.
+            Percent over 30 days, whatever the range, of every monitor with data. It reads hourly
+            rollups from a full hour, so it can differ slightly from `uptime30d` in `MonitorStats`.
         slowest:
-          description: The `http` monitor with the highest average response time over the last 24 h; the lowest id wins a tie
+          description: The `http` monitor with the highest average response time over the range; the lowest id wins a tie
           oneOf:
             - $ref: "#/components/schemas/OverviewSlowest"
             - type: "null"
+        outages: { $ref: "#/components/schemas/OverviewOutages" }
+
+    OverviewOutages:
+      type: object
+      description: |
+        Incidents that were going on at some time in the range, the same ones that `GET /incidents`
+        lists with `from` set to that long ago. One that started before the range counts once.
+      required: [count, monitors, longestSeconds, ongoing, comparable]
+      properties:
+        count: { type: integer }
+        monitors: { type: integer, description: How many monitors they belong to }
+        longestSeconds:
+          type: [integer, "null"]
+          format: int64
+          description: The longest one, counting only its time inside the range. null = no outages
+        ongoing: { type: integer, description: How many have not ended }
+        comparable:
+          description: |
+            The counts to compare with the window before, over only the monitors that count in
+            `change.uptime`. An outage that spans the edge is in both. null = no such monitor
+          oneOf:
+            - $ref: "#/components/schemas/OverviewOutageChange"
+            - type: "null"
+
+    OverviewOutageChange:
+      type: object
+      required: [count, previousCount]
+      properties:
+        count: { type: integer, description: Outages in the range }
+        previousCount: { type: integer, description: Outages in the window before }
 
     OverviewTotals:
       type: object
@@ -1588,11 +1742,15 @@ components:
 
     OverviewPoint:
       type: object
-      required: [time, uptime, avgResponseMs]
+      required: [time, partial, uptime, avgResponseMs, outages]
       properties:
-        time: { type: string, format: date-time, description: Start of the hour }
-        uptime: { type: [number, "null"] }
-        avgResponseMs: { type: [integer, "null"] }
+        time: { type: string, format: date-time, description: Start of the bucket }
+        partial:
+          type: boolean
+          description: Covers less than `bucketSeconds`, because it is in progress or starts before the range
+        uptime: { type: [number, "null"], description: null = no data }
+        avgResponseMs: { type: [integer, "null"], description: null = no data }
+        outages: { type: integer, description: Outages going on at some time in the bucket. One that lasts is in several }
 
     OverviewSlowest:
       type: object
@@ -1848,6 +2006,153 @@ components:
             auth: { $ref: "#/components/schemas/NtfyAuth" }
             username: { type: [string, "null"] }
             priority: { type: integer }
+
+    Configuration:
+      type: object
+      description: The file of `GET /export` and `POST /import`
+      required: [noct, monitors, notifications]
+      properties:
+        noct:
+          type: object
+          required: [format]
+          properties:
+            format:
+              type: integer
+              enum: [1]
+              description: Format of this file. A Noct that does not know it refuses the file
+            version: { type: string, description: The Noct version that wrote the file }
+            exportedAt: { type: string, format: date-time }
+        monitors:
+          type: array
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/ConfigurationMonitor" }
+        notifications:
+          type: array
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/ConfigurationNotification" }
+
+    ConfigurationMonitor:
+      description: "`notificationIds` is not written and is ignored on import: ids differ between machines"
+      allOf:
+        - $ref: "#/components/schemas/MonitorInput"
+        - type: object
+          properties:
+            paused: { type: boolean, default: false }
+            channels:
+              type: array
+              maxItems: 1000
+              items: { $ref: "#/components/schemas/ChannelRef" }
+              description: The notifications of the monitor
+            pushToken:
+              type: string
+              pattern: "^[A-Za-z0-9_-]{32}$"
+              description: Secret. The token in the URL of a push monitor
+            secrets: { $ref: "#/components/schemas/RemovedSecrets" }
+
+    ConfigurationNotification:
+      allOf:
+        - $ref: "#/components/schemas/NotificationInput"
+        - type: object
+          properties:
+            secrets: { $ref: "#/components/schemas/RemovedSecrets" }
+
+    RemovedSecrets:
+      type: array
+      maxItems: 1000
+      items: { type: string }
+      description: |
+        Fields of this item whose value is not in the file, such as `http.headers.Authorization`.
+        `http.url.userinfo`, `http.url.query` and `http.url.fragment` are parts that were cut from
+        a URL, the same for `metric.url`. A URL field itself, such as `webhook.url`: the file has
+        only the scheme, host and port.
+
+    ChannelRef:
+      type: object
+      required: [type, name]
+      properties:
+        type: { $ref: "#/components/schemas/NotificationType" }
+        name: { type: string }
+
+    ImportResult:
+      type: object
+      required: [dryRun, created, skipped, failed, needsSecrets, unlinked]
+      properties:
+        dryRun: { type: boolean }
+        created: { $ref: "#/components/schemas/ImportCount" }
+        skipped:
+          type: array
+          description: Items that exist already
+          items:
+            type: object
+            required: [kind, name]
+            properties:
+              kind: { $ref: "#/components/schemas/ImportKind" }
+              name: { type: string }
+        failed:
+          type: array
+          items: { $ref: "#/components/schemas/ImportFailure" }
+        needsSecrets:
+          type: array
+          description: Items that were created but lack a secret
+          items: { $ref: "#/components/schemas/ImportNeedsSecrets" }
+        unlinked:
+          type: array
+          description: Links to channels that were not made, because the channel is missing, failed or not unique
+          items:
+            type: object
+            required: [monitor, channel]
+            properties:
+              monitor: { type: string }
+              channel: { $ref: "#/components/schemas/ChannelRef" }
+
+    ImportCount:
+      type: object
+      required: [monitors, notifications]
+      properties:
+        monitors: { type: integer }
+        notifications: { type: integer }
+
+    ImportKind:
+      type: string
+      enum: [monitor, notification]
+
+    ImportFailure:
+      type: object
+      required: [kind, name, reason, errors]
+      properties:
+        kind: { $ref: "#/components/schemas/ImportKind" }
+        name: { type: string }
+        reason:
+          type: string
+          enum: [duplicate_in_file, duplicate_here, push_token_in_use, needs_secrets, invalid, error]
+          description: |
+            `duplicate_in_file`, `duplicate_here`: the name is not unique, so the match would be
+            a guess. `needs_secrets`: `errors` has the fields of the monitor that are not in the
+            file. `invalid`: see `errors`. `error`: the server could not do it; the log says why.
+        errors:
+          type: array
+          description: Field errors, for `invalid` and `needs_secrets`
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+
+    ImportNeedsSecrets:
+      type: object
+      required: [kind, id, name, fields]
+      properties:
+        kind: { $ref: "#/components/schemas/ImportKind" }
+        id:
+          type: [integer, "null"]
+          format: int64
+          description: null for an item that does not exist yet, in a dry run
+        name: { type: string }
+        fields:
+          type: array
+          items: { type: string }
+          description: "`pushToken`: the monitor has a new push URL"
 
     ApiKeyScope:
       type: string

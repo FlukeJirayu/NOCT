@@ -315,11 +315,24 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Uptime and response time of all monitors together, last 24 h
-         * @description Every number is an average per monitor first, then across monitors, so a monitor
-         *     that is checked often does not weigh more. Uptime counts every monitor type and
+         * Uptime, response time and outages of all monitors together
+         * @description Every number except `outages` is an average per monitor first, then across monitors, so
+         *     a monitor that is checked often does not weigh more. Uptime counts every monitor type and
          *     follows the rules of `MonitorStats`. Response time counts `http` monitors only.
          *     History of a paused monitor counts; deleted monitors do not.
+         *
+         *     A monitor counts for the time it has data in: one that was added 3 days ago has its
+         *     uptime over 3 days, also with `range=30d`.
+         *
+         *     | range | `bucketSeconds` | points | read from |
+         *     |---|---|---|---|
+         *     | `24h` | 3600 | 24 | 10 minute rollups |
+         *     | `7d` | 21600 | 29 | hourly rollups |
+         *     | `30d` | 86400 | 31 | hourly rollups |
+         *
+         *     The window and the one before it are read from the same rollups. Both start on an edge of
+         *     those, 10 minutes or an hour, so `current` covers up to that much more than the range. It
+         *     includes the checks of the bucket in progress. Buckets are aligned to UTC.
          */
         get: operations["getOverview"];
         put?: never;
@@ -438,6 +451,63 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["deleteApiKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Monitors and notification channels as one JSON file
+         * @description For moving Noct to another machine with `POST /import`. The file has no history, users,
+         *     sessions or API keys, and names channels instead of using ids. Without `secrets=true` the
+         *     secrets are left out, and `secrets` of each item lists them. The URL of a monitor keeps
+         *     its path but not its user, password, query string and fragment; the URL of a channel is
+         *     cut to its scheme, host and port. So is the URL of a monitor with a known token path: a
+         *     push URL of Noct, or an address of a Telegram bot or a Discord or Slack webhook. Any other
+         *     token in a path stays in the file. For an API key with scope `read`, every URL is cut.
+         */
+        get: operations["exportConfiguration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create monitors and notification channels from an exported file
+         * @description Finds existing monitors by name and channels by type and name, and skips them: an
+         *     import never changes or deletes what is there.
+         *     A 422 means that the file as a whole is invalid and nothing was changed. Otherwise the
+         *     answer is 200 and one item that fails does not stop the others. Unknown fields are
+         *     ignored. The body can have at most 1 MiB.
+         *
+         *     A channel whose secret is not in the file is created without it, listed in
+         *     `needsSecrets`, and shows an error until the secret is entered. A push monitor without
+         *     `pushToken` gets a new token, so its push URL changes. A monitor without a header value,
+         *     its body or a part of its URL is not created but listed in `failed` with the reason
+         *     `needs_secrets`, because its check would test something else. Imported monitors are first
+         *     checked within a minute, and alert as any new monitor does.
+         */
+        post: operations["importConfiguration"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1037,30 +1107,76 @@ export interface components {
             certExpiresAt: string | null;
             certIssuer: string | null;
         };
+        /** @enum {string} */
+        OverviewRange: "24h" | "7d" | "30d";
         Overview: {
+            range: components["schemas"]["OverviewRange"];
+            /** @description Length of one point in `points` */
+            bucketSeconds: number;
             /**
-             * @description The last 24 h, over every monitor with data in it. The window starts on a
-             *     10 minute edge, so it covers up to 24 h 10 min.
+             * Format: date-time
+             * @description Start of the oldest data in `current`. Later than the start of the range when Noct is
+             *     newer than that. null = no data
              */
+            dataFrom: string | null;
+            /** @description The range up to now, over every monitor with data in it */
             current: components["schemas"]["OverviewTotals"];
             /**
-             * @description The last 24 h minus the 24 h before, each number over only the monitors that have
-             *     data for it in both windows, so adding a monitor does not move it.
+             * @description The window of the same length before `current`, over every monitor with data in it.
+             *     Use `change` to compare: the monitors in the two windows can differ, and one can have
+             *     data in only a part of this one.
+             */
+            previous: components["schemas"]["OverviewTotals"];
+            /**
+             * @description The change from `previous` to `current`, each number over only the monitors that have
+             *     it in both windows and have data from the first `bucketSeconds` of `previous`. A
+             *     monitor that is younger than both windows together is left out, so neither adding
+             *     one nor comparing with a window it was hardly in moves the change.
              */
             change: components["schemas"]["OverviewChange"];
             /**
-             * @description One per clock hour (UTC), oldest first, each over every monitor with data in that
-             *     hour. The last is the hour in progress, and the start of the `current` window can
-             *     fall in no point.
+             * @description One per `bucketSeconds`, aligned to UTC, oldest first, each over every monitor with
+             *     data in it. The last is the one in progress. With `7d` and `30d` the first counts only
+             *     its part inside the window. With `24h` the start of the window, less than an hour, can
+             *     fall in no point. `current` weighs every monitor the same over the whole range, and a
+             *     point only those with data in it, so `current` can be outside the points' range.
              */
             points: components["schemas"]["OverviewPoint"][];
             /**
-             * @description Percent over 30 days, of every monitor with data. It reads hourly rollups from a
-             *     full hour, so it can differ slightly from `uptime30d` in `MonitorStats`.
+             * @description Percent over 30 days, whatever the range, of every monitor with data. It reads hourly
+             *     rollups from a full hour, so it can differ slightly from `uptime30d` in `MonitorStats`.
              */
             uptime30d: number | null;
-            /** @description The `http` monitor with the highest average response time over the last 24 h; the lowest id wins a tie */
+            /** @description The `http` monitor with the highest average response time over the range; the lowest id wins a tie */
             slowest: components["schemas"]["OverviewSlowest"] | null;
+            outages: components["schemas"]["OverviewOutages"];
+        };
+        /**
+         * @description Incidents that were going on at some time in the range, the same ones that `GET /incidents`
+         *     lists with `from` set to that long ago. One that started before the range counts once.
+         */
+        OverviewOutages: {
+            count: number;
+            /** @description How many monitors they belong to */
+            monitors: number;
+            /**
+             * Format: int64
+             * @description The longest one, counting only its time inside the range. null = no outages
+             */
+            longestSeconds: number | null;
+            /** @description How many have not ended */
+            ongoing: number;
+            /**
+             * @description The counts to compare with the window before, over only the monitors that count in
+             *     `change.uptime`. An outage that spans the edge is in both. null = no such monitor
+             */
+            comparable: components["schemas"]["OverviewOutageChange"] | null;
+        };
+        OverviewOutageChange: {
+            /** @description Outages in the range */
+            count: number;
+            /** @description Outages in the window before */
+            previousCount: number;
         };
         OverviewTotals: {
             /** @description Percent, 2 decimals. null = no data */
@@ -1077,11 +1193,17 @@ export interface components {
         OverviewPoint: {
             /**
              * Format: date-time
-             * @description Start of the hour
+             * @description Start of the bucket
              */
             time: string;
+            /** @description Covers less than `bucketSeconds`, because it is in progress or starts before the range */
+            partial: boolean;
+            /** @description null = no data */
             uptime: number | null;
+            /** @description null = no data */
             avgResponseMs: number | null;
+            /** @description Outages going on at some time in the bucket. One that lasts is in several */
+            outages: number;
         };
         OverviewSlowest: {
             /** Format: int64 */
@@ -1282,6 +1404,96 @@ export interface components {
                 username: string | null;
                 priority: number;
             };
+        };
+        /** @description The file of `GET /export` and `POST /import` */
+        Configuration: {
+            noct: {
+                /**
+                 * @description Format of this file. A Noct that does not know it refuses the file
+                 * @enum {integer}
+                 */
+                format: 1;
+                /** @description The Noct version that wrote the file */
+                version?: string;
+                /** Format: date-time */
+                exportedAt?: string;
+            };
+            monitors: components["schemas"]["ConfigurationMonitor"][];
+            notifications: components["schemas"]["ConfigurationNotification"][];
+        };
+        /** @description `notificationIds` is not written and is ignored on import: ids differ between machines */
+        ConfigurationMonitor: components["schemas"]["MonitorInput"] & {
+            /** @default false */
+            paused: boolean;
+            /** @description The notifications of the monitor */
+            channels?: components["schemas"]["ChannelRef"][];
+            /** @description Secret. The token in the URL of a push monitor */
+            pushToken?: string;
+            secrets?: components["schemas"]["RemovedSecrets"];
+        };
+        ConfigurationNotification: components["schemas"]["NotificationInput"] & {
+            secrets?: components["schemas"]["RemovedSecrets"];
+        };
+        /**
+         * @description Fields of this item whose value is not in the file, such as `http.headers.Authorization`.
+         *     `http.url.userinfo`, `http.url.query` and `http.url.fragment` are parts that were cut from
+         *     a URL, the same for `metric.url`. A URL field itself, such as `webhook.url`: the file has
+         *     only the scheme, host and port.
+         */
+        RemovedSecrets: string[];
+        ChannelRef: {
+            type: components["schemas"]["NotificationType"];
+            name: string;
+        };
+        ImportResult: {
+            dryRun: boolean;
+            created: components["schemas"]["ImportCount"];
+            /** @description Items that exist already */
+            skipped: {
+                kind: components["schemas"]["ImportKind"];
+                name: string;
+            }[];
+            failed: components["schemas"]["ImportFailure"][];
+            /** @description Items that were created but lack a secret */
+            needsSecrets: components["schemas"]["ImportNeedsSecrets"][];
+            /** @description Links to channels that were not made, because the channel is missing, failed or not unique */
+            unlinked: {
+                monitor: string;
+                channel: components["schemas"]["ChannelRef"];
+            }[];
+        };
+        ImportCount: {
+            monitors: number;
+            notifications: number;
+        };
+        /** @enum {string} */
+        ImportKind: "monitor" | "notification";
+        ImportFailure: {
+            kind: components["schemas"]["ImportKind"];
+            name: string;
+            /**
+             * @description `duplicate_in_file`, `duplicate_here`: the name is not unique, so the match would be
+             *     a guess. `needs_secrets`: `errors` has the fields of the monitor that are not in the
+             *     file. `invalid`: see `errors`. `error`: the server could not do it; the log says why.
+             * @enum {string}
+             */
+            reason: "duplicate_in_file" | "duplicate_here" | "push_token_in_use" | "needs_secrets" | "invalid" | "error";
+            /** @description Field errors, for `invalid` and `needs_secrets` */
+            errors: {
+                field: string;
+                message: string;
+            }[];
+        };
+        ImportNeedsSecrets: {
+            kind: components["schemas"]["ImportKind"];
+            /**
+             * Format: int64
+             * @description null for an item that does not exist yet, in a dry run
+             */
+            id: number | null;
+            name: string;
+            /** @description `pushToken`: the monitor has a new push URL */
+            fields: string[];
         };
         /**
          * @description `read`: only reading, with push tokens, header values, request bodies and all of a URL
@@ -1914,7 +2126,9 @@ export interface operations {
     };
     getOverview: {
         parameters: {
-            query?: never;
+            query?: {
+                range?: components["schemas"]["OverviewRange"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1931,6 +2145,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
         };
     };
     listHeartbeats: {
@@ -2177,6 +2392,71 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    exportConfiguration: {
+        parameters: {
+            query?: {
+                /** @description Include passwords, tokens and full URLs. Refused for an API key with scope `read`, and for a session without the header `X-Requested-With: fetch` */
+                secrets?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Configuration"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `secrets=true` with an API key of scope `read` (`type` is `urn:noct:read-only-key`) or with a session but without the header `X-Requested-With: fetch`, or the request did not arrive over https, see the `HttpsRequired` response. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importConfiguration: {
+        parameters: {
+            query?: {
+                /** @description Only answer what would happen */
+                dryRun?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Configuration"];
+            };
+        };
+        responses: {
+            /** @description What was done, and what was not */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["HttpsRequired"];
+            422: components["responses"]["ValidationError"];
         };
     };
     streamEvents: {

@@ -22,6 +22,9 @@ var TelegramAPI = "https://api.telegram.org"
 const telegramMaxText = 4096
 
 func sendTelegram(ctx context.Context, c *http.Client, cfg TelegramConfig, text, link string) error {
+	if cfg.BotToken == "" {
+		return ErrSecretMissing
+	}
 	text = withLink(text, link, telegramMaxText)
 	body, _ := json.Marshal(map[string]any{"chat_id": cfg.ChatID, "text": text, "disable_web_page_preview": true})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, TelegramAPI+"/bot"+cfg.BotToken+"/sendMessage", bytes.NewReader(body))

@@ -1,11 +1,17 @@
 import { untrack } from 'svelte';
 import type { components } from '#lib/api/schema.js';
+import { matchRank, searchWords } from './search.ts';
 
 type Summary = components['schemas']['MonitorSummary'];
 
 // No channel, or every channel fails. A paused monitor sends no alerts by choice.
 export function alertsNobody(m: Pick<Summary, 'status' | 'alerts'>): boolean {
 	return m.alerts !== 'ok' && m.status !== 'paused';
+}
+
+// What a search looks in besides the name. A memory monitor is shown as RAM.
+export function searchFields(m: Pick<Summary, 'target' | 'type' | 'tags'>): string[] {
+	return [m.target, ...m.tags, m.type, ...(m.type === 'memory' ? ['ram'] : [])];
 }
 
 // The monitors page's filters. notAlerting keeps the monitors whose alerts reach nobody.
@@ -21,14 +27,14 @@ export function filterMonitors<
 		notAlerting: boolean;
 	}
 ): T[] {
-	const q = f.q.trim().toLowerCase();
+	const words = searchWords(f.q);
 	return items.filter(
 		(m) =>
 			(!f.status || m.status === f.status) &&
 			(!f.type || m.type === f.type) &&
 			(!f.tag || m.tags.includes(f.tag)) &&
 			(!f.notAlerting || alertsNobody(m)) &&
-			(!q || m.name.toLowerCase().includes(q) || m.target.toLowerCase().includes(q))
+			matchRank(words, m.name, searchFields(m)) !== null
 	);
 }
 

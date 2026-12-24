@@ -13,3 +13,13 @@ void test('bulk texts count monitors correctly', () => {
 	assert.equal(t.bulk.result(20, 0), '20 done');
 	assert.equal(t.bulk.result(18, 2), '18 done, 2 failed');
 });
+
+void test('overview texts name the range and the length of a point', () => {
+	const { metrics, delta, outages } = t.overview;
+	assert.equal(metrics.titled(metrics.uptime, t.detail.ranges['7d']), 'Uptime, 7 days');
+	assert.equal(delta.basis(t.detail.ranges['30d']), 'vs previous 30 days');
+	assert.deepEqual([1, 6, 24].map(metrics.per), ['per hour', 'per 6 hours', 'per day']);
+	assert.equal(metrics.range('per day', '98%', '100%'), 'Per day: low 98% · high 100%');
+	assert.equal(outages.sub(1, '2 h'), '1 monitor · longest 2 h');
+	assert.equal(outages.sub(3, '2 h'), '3 monitors · longest 2 h');
+});

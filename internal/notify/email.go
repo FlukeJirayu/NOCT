@@ -28,6 +28,9 @@ type EmailConfig struct {
 }
 
 func sendEmail(ctx context.Context, cfg EmailConfig, text string) error {
+	if cfg.Username != "" && cfg.Password == "" { // a login needs both; a server without login has no username
+		return ErrSecretMissing
+	}
 	from, err := mail.ParseAddress(cfg.From)
 	if err != nil {
 		return fmt.Errorf("bad from address: %w", err)

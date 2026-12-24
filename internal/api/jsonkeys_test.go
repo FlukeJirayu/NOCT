@@ -71,16 +71,24 @@ var validBodies = map[string][]string{
 	"BulkMonitors":       {`{"action":"attach","ids":[1],"notificationIds":[1]}`},
 	"CreateNotification": channelBodies,
 	"UpdateNotification": channelBodies,
-	"CreateApiKey":       {`{"name":"k","expiresAt":"2999-01-01T00:00:00Z","scope":"read"}`},
+	"ImportConfiguration": {importBody(
+		slices.Concat(monitorBodies, []string{`{"name":"p","type":"push","push":{},"paused":true,"channels":[{"type":"webhook","name":"c"}],"pushToken":"` + strings.Repeat("a", 32) + `","secrets":[]}`}),
+		slices.Concat(channelBodies, []string{`{"name":"s","type":"webhook","webhook":{"url":"http://127.0.0.1:1"},"secrets":["webhook.secret"]}`}))},
+	"CreateApiKey": {`{"name":"k","expiresAt":"2999-01-01T00:00:00Z","scope":"read"}`},
 }
 
 // refusedBodies has the properties that no valid body can have, by operation: a read-only one and
 // a channel type that the handler does not support yet.
 var refusedBodies = map[string][]string{
-	"CreateMonitor":      {refusedMonitor},
-	"UpdateMonitor":      {refusedMonitor},
-	"CreateNotification": {refusedChannel},
-	"UpdateNotification": {refusedChannel},
+	"CreateMonitor":       {refusedMonitor},
+	"UpdateMonitor":       {refusedMonitor},
+	"CreateNotification":  {refusedChannel},
+	"UpdateNotification":  {refusedChannel},
+	"ImportConfiguration": {importBody([]string{refusedMonitor}, []string{refusedChannel})},
+}
+
+func importBody(monitors, notifications []string) string {
+	return `{"noct":{"format":1,"version":"v0","exportedAt":"2026-01-01T00:00:00Z"},"monitors":[` + strings.Join(monitors, ",") + `],"notifications":[` + strings.Join(notifications, ",") + `]}`
 }
 
 const (

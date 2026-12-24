@@ -11,6 +11,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import LanguageToggle from '#lib/components/language-toggle.svelte';
 	import LiveStatus from '#lib/components/live-status.svelte';
+	import SearchDialog from '#lib/components/search-dialog.svelte';
+	import SearchTrigger from '#lib/components/search-trigger.svelte';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { t } from '#lib/strings.js';
@@ -55,8 +57,17 @@
 			>
 				<Menu />
 			</Button>
-			<a href={resolve('/')} class="rounded-sm" aria-label={t.appName}><AppLogo /></a>
-			<div class="ml-auto"><LiveStatus /></div>
+			<!-- Only the mark on phones: the status next to it can be long. -->
+			<a
+				href={resolve('/')}
+				class="shrink-0 rounded-sm max-[27rem]:[&_img]:w-10.5 max-[27rem]:[&_img]:object-cover max-[27rem]:[&_img]:object-left"
+				aria-label={t.appName}
+			>
+				<AppLogo />
+			</a>
+			<div class="ml-auto flex min-w-0 items-center gap-1 sm:gap-3">
+				<SearchTrigger /><LiveStatus />
+			</div>
 		</header>
 		<div class="min-w-0">{@render children()}</div>
 	</div>
@@ -72,6 +83,7 @@
 			/>
 		</Dialog.Content>
 	</Dialog.Root>
+	<SearchDialog />
 {:else}
 	<div class="fixed top-3 right-3 flex gap-1"><LanguageToggle /><ThemeToggle /></div>
 	{@render children()}
