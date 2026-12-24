@@ -705,7 +705,7 @@ const en: typeof th = {
 		all: 'All',
 		statusFilter: 'Filter by status',
 		tagFilter: 'Filter by tag',
-		notAlerting: 'Not alerting',
+		notAlerting: 'Alerts reach nobody',
 		noMatch: 'No monitors match the filters',
 		clearFilters: 'Clear filters',
 		addFirst: 'Add your first monitor',

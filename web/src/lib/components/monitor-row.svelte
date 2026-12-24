@@ -12,6 +12,7 @@
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { alertsNobody } from '#lib/monitor-list.js';
 	import { t } from '#lib/strings.js';
 
 	type Props = {
@@ -22,6 +23,9 @@
 	};
 	let { m, cause, ontoggle, ondelete }: Props = $props();
 	const paused = $derived(m.status === 'paused');
+	const alertNote = $derived(
+		m.alerts !== 'ok' && alertsNobody(m) ? t.monitor.alerts[m.alerts] : undefined
+	);
 	const item =
 		'flex h-10 cursor-default items-center gap-2 rounded-sm px-2.5 text-sm outline-none select-none data-highlighted:bg-accent [&_svg]:size-4';
 </script>
@@ -51,13 +55,13 @@
 			{/if}
 		</span>
 		<span class="min-w-0 justify-self-end text-right lg:justify-self-start lg:text-left">
-			<span class="flex flex-col items-end gap-1 lg:flex-row lg:flex-wrap lg:items-center">
+			<span class="flex flex-wrap items-center gap-1">
 				<StatusBadge
 					status={m.status}
 					text={cause ? t.dashboard.forSpan(t.status[m.status], spanText(cause.time)) : undefined}
 				/>
-				{#if m.alerts !== 'ok'}
-					<StatusBadge status="warning" text={t.monitor.alerts[m.alerts]} />
+				{#if alertNote}
+					<span class="flex max-lg:hidden"><StatusBadge status="warning" text={alertNote} /></span>
 				{/if}
 			</span>
 			{#if cause?.message}
@@ -70,6 +74,9 @@
 				</span>
 			{/if}
 		</span>
+		{#if alertNote}
+			<span class="col-span-2 lg:hidden"><StatusBadge status="warning" text={alertNote} /></span>
+		{/if}
 		{#if cause?.message}
 			<span
 				class="col-span-2 text-[0.8125rem] break-words lg:hidden {m.status === 'down'

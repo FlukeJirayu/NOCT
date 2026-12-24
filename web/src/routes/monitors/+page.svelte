@@ -14,7 +14,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { filterMonitors } from '#lib/monitor-list.js';
+	import { alertsNobody, filterMonitors } from '#lib/monitor-list.js';
 	import { deleteMonitor, monitors, setPaused } from '#lib/monitors.svelte.js';
 	import { locale, t } from '#lib/strings.js';
 
@@ -44,7 +44,7 @@
 			{}
 		)
 	);
-	const notAlertingCount = $derived(monitors.items.filter((m) => m.alerts !== 'ok').length);
+	const notAlertingCount = $derived(monitors.items.filter(alertsNobody).length);
 	const visible = $derived(
 		filterMonitors(monitors.items, { q: query, status, tag, notAlerting }).toSorted(
 			(a, b) =>
