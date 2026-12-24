@@ -174,7 +174,7 @@
 					<li class="border-t">
 						<a
 							href={step.href}
-							class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 hover:bg-muted sm:px-4.5"
+							class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 						>
 							<span class="min-w-0 flex-[1_1_16rem]">
 								<span class="block font-semibold">{i + 1}. {step.title}</span>
@@ -242,7 +242,7 @@
 						<li class="border-t">
 							<a
 								href={monitorUrl(m.id)}
-								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-muted sm:px-4.5"
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 							>
 								<span class="w-24 shrink-0"><StatusBadge status={m.status} /></span>
 								<span class="min-w-0 flex-[1_1_18rem]">
@@ -281,7 +281,7 @@
 						<li class="border-t">
 							<a
 								href={resolve('/notifications')}
-								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-muted sm:px-4.5"
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 							>
 								<span class="w-24 shrink-0"><StatusBadge status="warning" /></span>
 								<span class="min-w-0 flex-[1_1_18rem]">
@@ -298,7 +298,7 @@
 						<li class="border-t">
 							<a
 								href={resolve('/containers/[name]', { name: c.name })}
-								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-muted sm:px-4.5"
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
 							>
 								<span class="w-24 shrink-0"><StatusBadge status="warning" /></span>
 								<span class="min-w-0 flex-[1_1_18rem]">
