@@ -516,6 +516,10 @@ func (s *Server) summaries(ctx context.Context, rows []store.Monitor) ([]Monitor
 			return nil, err
 		}
 		item.Target = cfg.Target()
+		if row.CertExpiresAt != nil {
+			t := time.UnixMilli(*row.CertExpiresAt).UTC()
+			item.CertExpiresAt = &t
+		}
 		if u, ok := uptime[row.ID]; ok {
 			item.Uptime24h = &u
 		}

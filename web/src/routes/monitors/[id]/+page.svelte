@@ -9,6 +9,7 @@
 	import Play from '@lucide/svelte/icons/play';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { api } from '#lib/api/client.js';
+	import { certDaysLeft } from '#lib/certs.js';
 	import { CONTAINER_GONE, causeText, spanText } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import DeleteMonitorDialog from '#lib/components/delete-monitor-dialog.svelte';
@@ -203,9 +204,7 @@
 		return ok;
 	}
 	const s = $derived(data.stats);
-	const certDays = $derived(
-		s?.certExpiresAt ? Math.floor((Date.parse(s.certExpiresAt) - Date.now()) / (24 * HOUR)) : null
-	);
+	const certDays = $derived(s?.certExpiresAt ? certDaysLeft(s.certExpiresAt, Date.now()) : null);
 	const uptimes = $derived([
 		['24h', s?.uptime24h],
 		['7d', s?.uptime7d],

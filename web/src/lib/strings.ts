@@ -91,6 +91,15 @@ const th = {
 			worse: 'แย่ลง',
 			sameMonitors: (span: string) => `เทียบกับ ${span} ก่อนหน้า นับเฉพาะ monitor ที่มีข้อมูลทั้งสองช่วง`
 		},
+		cert: (d: number) =>
+			d < 0
+				? `cert หมดอายุแล้ว ${-d} วัน`
+				: d === 0
+					? 'cert จะหมดอายุภายใน 24 ชั่วโมง'
+					: `cert จะหมดอายุในอีก ${d} วัน`,
+		certDate: (date: string) => `วันหมดอายุ ${date}`,
+		moreCerts: (n: number) => `cert ใกล้หมดอายุหรือหมดอายุแล้วอีก ${n} รายการ`,
+		seeMonitor: 'ดู monitor',
 		groups: { status: 'สถานะตอนนี้', rest: 'Service และเซิร์ฟเวอร์ตอนนี้' },
 		metrics: {
 			titled: (name: string, span: string) => `${name} ${span}`,
@@ -910,6 +919,15 @@ const en: typeof th = {
 			sameMonitors: (span: string) =>
 				`compared with the ${span} before, only monitors with data in both`
 		},
+		cert: (d: number) => {
+			const days = `${Math.abs(d)} ${Math.abs(d) === 1 ? 'day' : 'days'}`;
+			if (d < 0) return `Certificate expired ${days} ago`;
+			return d ? `Certificate expires in ${days}` : 'Certificate expires in under a day';
+		},
+		certDate: (date: string) => `Expiry date ${date}`,
+		moreCerts: (n: number) =>
+			`${n} more ${n === 1 ? 'certificate expires' : 'certificates expire'} soon or ${n === 1 ? 'has' : 'have'} expired`,
+		seeMonitor: 'See the monitor',
 		groups: { status: 'Status now', rest: 'Services and server now' },
 		metrics: {
 			titled: (name: string, span: string) => `${name}, ${span}`,

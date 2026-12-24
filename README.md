@@ -546,6 +546,11 @@ down    ──(passes)───────────────────�
   on every channel it has. The **Alerts reach nobody** filter lists only these monitors, and
   works together with the search, status, type and tag filters. Paused monitors are not marked.
   `Channel failing` goes away after the next alert or test message that is delivered.
+- **Certificates that expire soon are on the overview.** **Needs attention** lists the `http`
+  monitors whose certificate has 21 days or less left, or has expired, the soonest first. It
+  shows 5 and says how many more there are. This does not depend on the alert setting of the
+  monitor. It does not change the monitor's status or the **Warning** tile. Paused monitors
+  are left out, because Noct does not know whether their certificate was replaced.
 - **Pin the monitors you care about most.** Pin or unpin one from its row menu or its page, or
   several at once from the bar for selected monitors. Pinned monitors are listed in the menu and
   on the overview with their status. Both show up to 8, by name with paused ones last, and a

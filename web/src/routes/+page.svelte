@@ -22,6 +22,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/client.js';
+	import { expiringCerts } from '#lib/certs.js';
 	import { Causes, causeText, spanText } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import LoadFailed from '#lib/components/load-failed.svelte';
@@ -121,6 +122,9 @@
 		const timer = setInterval(() => (now = Date.now()), 10_000);
 		return () => clearInterval(timer);
 	});
+	const certs = $derived(expiringCerts(monitors.items, now));
+	const CERTS = 5; // rows
+	const certDate = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
 	const fullTime = new Intl.DateTimeFormat(locale, { dateStyle: 'full', timeStyle: 'medium' });
 	// Events have no id. The number at the end keeps the key unique should two be identical.
 	const eventId = (c: Change) => `${c.monitorId} ${c.time} ${c.previousStatus} ${c.status}`;
@@ -213,7 +217,7 @@
 	const downCount = $derived(troubled.filter((m) => m.status === 'down').length);
 	const noMonitors = $derived(monitors.loaded && monitors.items.length === 0);
 	const noChannel = $derived(!noMonitors && data.channels?.length === 0);
-	const problems = $derived(troubled.length + heavy.length + (noChannel ? 1 : 0));
+	const problems = $derived(troubled.length + certs.length + heavy.length + (noChannel ? 1 : 0));
 	const warnCount = $derived(problems - downCount);
 
 	const M = L.metrics;
@@ -579,6 +583,44 @@
 								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
 									{t.notify.add}<ArrowRight class="size-3.5" aria-hidden="true" />
 								</span>
+							</a>
+						</li>
+					{/if}
+					{#each certs.slice(0, CERTS) as { m, days, expiresAt } (m.id)}
+						<li class="border-t">
+							<a
+								href={monitorUrl(m.id)}
+								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 -outline-offset-2 hover:bg-muted sm:px-4.5"
+							>
+								<span class="w-24 shrink-0"><StatusBadge status="warning" /></span>
+								<span class="min-w-0 flex-[1_1_18rem]">
+									<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+										<span class="font-semibold">{m.name}</span>
+										<span class="truncate text-[0.8125rem] text-muted-foreground">
+											{t.typeShort[m.type]} · {m.target}
+										</span>
+									</span>
+									<span class="block text-status-pending">{L.cert(days)}</span>
+								</span>
+								<span
+									class="flex-[0_1_10rem] text-[0.8125rem] text-muted-foreground sm:flex-[0_1_14rem]"
+								>
+									{L.certDate(certDate.format(new Date(expiresAt)))}
+								</span>
+								<span class="flex items-center gap-1 text-[0.8125rem] whitespace-nowrap text-link">
+									{L.seeMonitor}<ArrowRight class="size-3.5" aria-hidden="true" />
+								</span>
+							</a>
+						</li>
+					{/each}
+					{#if certs.length > CERTS}
+						<li class="border-t">
+							<a
+								href={resolve('/monitors')}
+								class="flex min-h-11 items-center gap-1 px-4 py-2 text-[0.8125rem] text-link -outline-offset-2 hover:bg-muted sm:px-4.5"
+							>
+								{L.moreCerts(certs.length - CERTS)}
+								<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
 							</a>
 						</li>
 					{/if}

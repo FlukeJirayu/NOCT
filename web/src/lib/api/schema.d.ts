@@ -1065,6 +1065,12 @@ export interface components {
             }[];
             alerts: components["schemas"]["AlertDelivery"];
             pinned: boolean;
+            /**
+             * Format: date-time
+             * @description When the TLS certificate that the last check saw expires. null = none seen, or not
+             *     an `http` monitor.
+             */
+            certExpiresAt: string | null;
         };
         /**
          * @description uptime = up / (up + down) * 100, 2 decimals; pending counts as down,
