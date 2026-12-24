@@ -54,6 +54,7 @@ const th = {
 			containers: 'Container',
 			cell: (name: string, state: string) => `${name} · ${state}`,
 			noDocker: 'ไม่ได้เชื่อมต่อ Docker จึงแสดงเฉพาะ monitor',
+			idle: 'พักหรือหยุด',
 			byType: 'จำนวนตามชนิด'
 		},
 		tiles: {
@@ -558,6 +559,7 @@ const en: typeof th = {
 			containers: 'Containers',
 			cell: (name: string, state: string) => `${name} · ${state}`,
 			noDocker: 'Docker is not connected, so only monitors are shown',
+			idle: 'Paused or stopped',
 			byType: 'Count by type'
 		},
 		tiles: {

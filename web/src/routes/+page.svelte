@@ -6,6 +6,7 @@
 	import Circle from '@lucide/svelte/icons/circle';
 	import Activity from '@lucide/svelte/icons/activity';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import CirclePause from '@lucide/svelte/icons/circle-pause';
 	import CircleX from '@lucide/svelte/icons/circle-x';
 	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -19,6 +20,7 @@
 	import StatusGrid from '#lib/components/status-grid.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { containerKind } from '#lib/containers.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import type { Cell } from '#lib/status-grid.js';
@@ -138,23 +140,42 @@
 	);
 	// A stopped container is grey, not red: a job that finished is not an outage. Red comes
 	// from a monitor that watches the container.
+	function containerCell(c: NonNullable<typeof data.containers>[number]) {
+		const kind = containerKind(c);
+		// Running but near its memory limit or growing: the same warning the list above gives.
+		const warn = kind === 'up' && heavy.some((h) => h.name === c.name);
+		return {
+			label: L.health.cell(c.name, warn ? L.warn : c.status || c.state),
+			state: warn ? ('pending' as const) : kind === 'paused' ? ('idle' as const) : kind
+		};
+	}
 	const containerCells = $derived(
 		data.containers &&
 			sorted(
 				data.containers.map((c) => ({
 					key: c.name,
 					href: resolve('/containers/[name]', { name: c.name }),
-					label: L.health.cell(c.name, c.status || c.state),
-					state:
-						c.state !== 'running'
-							? c.state === 'restarting'
-								? ('pending' as const)
-								: ('idle' as const)
-							: c.health === 'unhealthy' || c.health === 'starting'
-								? ('pending' as const)
-								: ('up' as const)
+					...containerCell(c)
 				}))
 			)
+	);
+	// One legend for both grids: only the states on screen, each with its icon and count.
+	const legend = $derived(
+		(
+			[
+				['up', CircleCheck, 'text-status-up', t.status.up],
+				['down', CircleX, 'text-status-down', t.status.down],
+				['pending', TriangleAlert, 'text-status-pending', L.warn],
+				['idle', CirclePause, 'text-status-paused', L.health.idle]
+			] as const
+		)
+			.map(([state, icon, cls, word]) => ({
+				icon,
+				cls,
+				word,
+				n: [...monitorCells, ...(containerCells || [])].filter((c) => c.state === state).length
+			}))
+			.filter((l) => l.n > 0)
 	);
 	const typeCounts = $derived(
 		(Object.keys(t.typeShort) as (keyof typeof t.typeShort)[])
@@ -471,6 +492,14 @@
 				{:else if !data.containers}
 					<p class="text-[0.8125rem] text-muted-foreground">{L.health.noDocker}</p>
 				{/if}
+				<ul class="flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] text-muted-foreground">
+					{#each legend as l (l.word)}
+						<li class="inline-flex items-center gap-1">
+							<l.icon class="size-3.5 {l.cls}" aria-hidden="true" />{l.word}
+							<span class="tabular-nums">{l.n}</span>
+						</li>
+					{/each}
+				</ul>
 			</div>
 			<dl
 				aria-label={L.health.byType}
