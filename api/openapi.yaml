@@ -1785,7 +1785,7 @@ components:
 
     NotificationType:
       type: string
-      enum: [line, discord, telegram, email, webhook]
+      enum: [line, discord, telegram, email, webhook, ntfy]
 
     NotificationInput:
       type: object
@@ -1840,6 +1840,35 @@ components:
             secret:
               type: string
               description: Secret. Signs the body (HMAC-SHA256 in X-Signature header)
+        ntfy:
+          type: object
+          description: |
+            Publishes to an ntfy server. On PUT with a new `serverUrl`, send the topic and the
+            token or password again: kept secrets are never sent to another server.
+          required: [serverUrl, topic, auth]
+          properties:
+            serverUrl:
+              type: string
+              description: "http or https URL without a path, for example `https://ntfy.example.com`"
+            topic:
+              type: string
+              description: "Secret. 1-64 characters: letters, digits, `_` and `-`"
+            auth: { $ref: "#/components/schemas/NtfyAuth" }
+            token: { type: string, description: "Secret. Only with auth `token`" }
+            username: { type: string, description: Only with auth `basic` }
+            password: { type: string, description: "Secret. Only with auth `basic`" }
+            priority:
+              type: integer
+              minimum: 1
+              maximum: 5
+              default: 4
+              description: Priority of down alerts. All other messages have ntfy's default, 3
+
+    NtfyAuth:
+      type: string
+      enum: [none, token, basic]
+      x-enum-varnames: [NtfyAuthNone, NtfyAuthToken, NtfyAuthBasic]
+      description: "`token`: sent as a Bearer token. `basic`: username and password"
 
     Notification:
       type: object
@@ -1884,6 +1913,14 @@ components:
           required: [url]
           properties:
             url: { type: string }
+        ntfy:
+          type: object
+          required: [serverUrl, auth, username, priority]
+          properties:
+            serverUrl: { type: string }
+            auth: { $ref: "#/components/schemas/NtfyAuth" }
+            username: { type: [string, "null"] }
+            priority: { type: integer }
 
     Configuration:
       type: object

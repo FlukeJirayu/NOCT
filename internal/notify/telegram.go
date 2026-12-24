@@ -34,7 +34,7 @@ func sendTelegram(ctx context.Context, c *http.Client, cfg TelegramConfig, text,
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.Do(req)
 	if err != nil {
-		return stripURL(err) // the token is in the path
+		return clientError(err) // the token is in the path
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode/100 == 2 {
@@ -45,7 +45,7 @@ func sendTelegram(ctx context.Context, c *http.Client, cfg TelegramConfig, text,
 		Description string `json:"description"`
 	}
 	if json.Unmarshal(raw, &reply) == nil && reply.Description != "" {
-		return fmt.Errorf("%s: %s", resp.Status, reply.Description)
+		return fmt.Errorf("%s: %s", statusText(resp.StatusCode), reply.Description)
 	}
-	return errors.New(resp.Status)
+	return errors.New(statusText(resp.StatusCode))
 }

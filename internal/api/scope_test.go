@@ -68,6 +68,8 @@ func seedSecrets(t *testing.T, c *client) string {
 		{"name": "b", "type": "telegram", "telegram": map[string]any{"botToken": "1:" + secret, "chatId": "1"}},
 		{"name": "c", "type": "discord", "discord": map[string]any{"webhookUrl": "https://discord.com/api/webhooks/1/" + secret}},
 		{"name": "d", "type": "email", "email": map[string]any{"smtpHost": "127.0.0.1", "smtpPort": 1, "security": "none", "username": "u", "password": secret, "from": "a@example.com", "to": []string{"b@example.com"}}},
+		{"name": "e", "type": "ntfy", "ntfy": map[string]any{"serverUrl": "http://127.0.0.1:1", "topic": secret, "auth": "token", "token": secret}},
+		{"name": "f", "type": "ntfy", "ntfy": map[string]any{"serverUrl": "http://127.0.0.1:1", "topic": secret, "auth": "basic", "username": "u", "password": secret}},
 	} {
 		if res := c.do("POST", "/notifications", body, nil); res.StatusCode != 201 {
 			t.Fatalf("create channel %s = %d", body["type"], res.StatusCode)
