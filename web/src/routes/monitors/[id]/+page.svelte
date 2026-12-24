@@ -315,13 +315,16 @@
 					<tr>
 						<th class="py-2 pr-4 font-medium">{L.time}</th><th class="py-2 pr-4 font-medium">
 							{L.status}
-						</th><th class="py-2 pr-4 font-medium">{L.lasted}</th><th class="py-2 font-medium">
+						</th><th class="py-2 pr-4 font-medium">{L.lasted}</th><th
+							class="py-2 font-medium max-sm:hidden"
+						>
 							{L.message}
 						</th>
 					</tr>
 				</thead>
-				<tbody class="divide-y">
-					{#each changes as c, i (i)}
+				<!-- One tbody per change: on a phone the message gets a row of its own, under its change. -->
+				{#each changes as c, i (i)}
+					<tbody class="border-t">
 						<tr>
 							<td class="py-2 pr-4 whitespace-nowrap tabular-nums">
 								{fmt.format(new Date(c.time))}
@@ -333,10 +336,17 @@
 									</span>{/if}
 							</td>
 							<td class="py-2 pr-4 whitespace-nowrap tabular-nums">{lasted(i)}</td>
-							<td class="py-2 break-all text-muted-foreground">{c.message ?? ''}</td>
+							<td class="py-2 wrap-anywhere text-muted-foreground max-sm:hidden">
+								{c.message ?? ''}
+							</td>
 						</tr>
-					{/each}
-				</tbody>
+						{#if c.message}
+							<tr class="sm:hidden">
+								<td colspan="3" class="pb-2 wrap-anywhere text-muted-foreground">{c.message}</td>
+							</tr>
+						{/if}
+					</tbody>
+				{/each}
 			</table>
 			{#if nextBefore}
 				<Button variant="outline" size="sm" class="mt-3" onclick={more}>{L.more}</Button>
