@@ -573,7 +573,9 @@ the monitor form, and choose the host or up to 50 containers.
 
 A `metric` monitor reads one metric from an exporter's page in the Prometheus text format,
 for example GPU temperature or free disk space, and compares it with a threshold on each
-check. Noct does not store the metric's history.
+check. Noct does not chart the metric or keep averages of it. The value appears only in the
+check messages: those of single checks are kept for 7 days, and the one at each status change
+as long as the monitor exists.
 
 | Field | Meaning |
 |---|---|
