@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { Causes } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import DeleteMonitorDialog from '#lib/components/delete-monitor-dialog.svelte';
@@ -13,6 +14,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import { alertsNobody, filterMonitors } from '#lib/monitor-list.js';
 	import { deleteMonitor, monitors, setPaused } from '#lib/monitors.svelte.js';
 	import { locale, t } from '#lib/strings.js';
 
@@ -22,6 +24,7 @@
 	let deleteOpen = $state(false);
 	let query = $state('');
 	let tag = $state<string | null>(null);
+	let notAlerting = $state(false);
 
 	$effect(() => monitors.use());
 
@@ -41,20 +44,13 @@
 			{}
 		)
 	);
-	const visible = $derived.by(() => {
-		const q = query.trim().toLowerCase();
-		return monitors.items
-			.filter(
-				(m) =>
-					(!status || m.status === status) &&
-					(!tag || m.tags.includes(tag)) &&
-					(!q || m.name.toLowerCase().includes(q) || m.target.toLowerCase().includes(q))
-			)
-			.toSorted(
-				(a, b) =>
-					rank[a.status] - rank[b.status] || a.name.localeCompare(b.name, locale, { numeric: true })
-			);
-	});
+	const notAlertingCount = $derived(monitors.items.filter(alertsNobody).length);
+	const visible = $derived(
+		filterMonitors(monitors.items, { q: query, status, tag, notAlerting }).toSorted(
+			(a, b) =>
+				rank[a.status] - rank[b.status] || a.name.localeCompare(b.name, locale, { numeric: true })
+		)
+	);
 	const causes = new Causes();
 	const troubledKey = $derived(
 		monitors.items
@@ -68,7 +64,7 @@
 			causes.load(monitors.items.filter((m) => m.status === 'down' || m.status === 'pending'))
 		);
 	});
-	const filtered = $derived(!!(query.trim() || status || tag));
+	const filtered = $derived(!!(query.trim() || status || tag || notAlerting));
 
 	let actionError = $state('');
 	async function toggle(id: number, name: string, paused: boolean) {
@@ -80,6 +76,7 @@
 		query = '';
 		status = null;
 		tag = null;
+		notAlerting = false;
 	}
 </script>
 
@@ -165,6 +162,17 @@
 					</Button>
 				{/each}
 			</div>
+			{#if notAlertingCount || notAlerting}
+				<Button
+					size="sm"
+					variant={notAlerting ? 'secondary' : 'ghost'}
+					aria-pressed={notAlerting}
+					onclick={() => (notAlerting = !notAlerting)}
+				>
+					<TriangleAlert class="text-status-pending" aria-hidden="true" />
+					{t.dashboard.notAlerting} <span class="tabular-nums">{notAlertingCount}</span>
+				</Button>
+			{/if}
 			{#if tags.length}
 				<div class="flex flex-wrap gap-1" role="group" aria-label={t.dashboard.tagFilter}>
 					{#each tags as tg (tg)}

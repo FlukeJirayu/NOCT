@@ -56,6 +56,44 @@ func (q *Queries) ClearMonitorNotifications(ctx context.Context, monitorID int64
 	return err
 }
 
+const countMonitorChannels = `-- name: CountMonitorChannels :many
+SELECT mn.monitor_id, COUNT(*) AS channels, COUNT(n.last_error) AS failing
+FROM monitor_notifications mn
+JOIN notifications n ON n.id = mn.notification_id
+GROUP BY mn.monitor_id
+`
+
+type CountMonitorChannelsRow struct {
+	MonitorID int64
+	Channels  int64
+	Failing   int64
+}
+
+// Channels per monitor, and how many of them failed their last delivery. A monitor
+// without channels has no row.
+func (q *Queries) CountMonitorChannels(ctx context.Context) ([]CountMonitorChannelsRow, error) {
+	rows, err := q.db.QueryContext(ctx, countMonitorChannels)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountMonitorChannelsRow
+	for rows.Next() {
+		var i CountMonitorChannelsRow
+		if err := rows.Scan(&i.MonitorID, &i.Channels, &i.Failing); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createMonitor = `-- name: CreateMonitor :one
 INSERT INTO monitors (
     name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every,

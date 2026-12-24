@@ -43,6 +43,7 @@
 					ok: false,
 					detail: error?.detail ?? error?.title ?? t.errors.unknown
 				};
+		if (response.ok) await refresh(); // the server cleared lastError
 	}
 
 	async function remove() {

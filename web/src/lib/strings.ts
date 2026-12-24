@@ -137,6 +137,7 @@ const th = {
 		all: 'ทั้งหมด',
 		statusFilter: 'กรองตามสถานะ',
 		tagFilter: 'กรองตาม tag',
+		notAlerting: 'แจ้งเตือนไม่ถึงใคร',
 		noMatch: 'ไม่มี monitor ที่ตรงกับตัวกรอง',
 		clearFilters: 'ล้างตัวกรอง',
 		addFirst: 'เพิ่ม monitor แรก',
@@ -183,6 +184,7 @@ const th = {
 			advanced: 'ขั้นสูง',
 			notify: 'ส่งแจ้งเตือนไปที่'
 		},
+		alerts: { none: 'ไม่มีช่องทาง', failing: 'ช่องทางส่งไม่ได้' },
 		noChannels: 'ยังไม่มีช่องทางแจ้งเตือน',
 		addChannel: 'เพิ่มช่องทาง',
 		types: {
@@ -321,6 +323,11 @@ const th = {
 		seconds: (n: number) => `${n} วินาที`,
 		times: (n: number) => `${n} ครั้ง`,
 		everyChecks: (n: number) => (n ? `ทุก ${n} ครั้งที่เช็ค` : 'ไม่เตือนซ้ำ'),
+		channels: (n: number) => `${n} ช่องทาง`,
+		noChannelBody: 'ถ้า monitor นี้ล่ม จะไม่มีใครได้รับข้อความ',
+		pickChannel: 'เลือกช่องทาง',
+		channelFailingBody: 'ทุกช่องทางที่ผูกไว้ส่งข้อความล่าสุดไม่สำเร็จ ถ้า monitor นี้ล่ม อาจไม่มีใครรู้',
+		openNotifications: 'ดูที่หน้าการแจ้งเตือน',
 		tags: 'Tag',
 		noEvents: 'ยังไม่มีการเปลี่ยนสถานะ',
 		time: 'เวลา',
@@ -698,6 +705,7 @@ const en: typeof th = {
 		all: 'All',
 		statusFilter: 'Filter by status',
 		tagFilter: 'Filter by tag',
+		notAlerting: 'Alerts reach nobody',
 		noMatch: 'No monitors match the filters',
 		clearFilters: 'Clear filters',
 		addFirst: 'Add your first monitor',
@@ -747,6 +755,7 @@ const en: typeof th = {
 			advanced: 'Advanced',
 			notify: 'Send alerts to'
 		},
+		alerts: { none: 'No channel', failing: 'Channel failing' },
 		noChannels: 'No notification channels yet',
 		addChannel: 'Add channel',
 		types: {
@@ -894,6 +903,12 @@ const en: typeof th = {
 		seconds: (n: number) => `${n} s`,
 		times: (n: number) => `${n}`,
 		everyChecks: (n: number) => (n ? (n === 1 ? 'Every check' : `Every ${n} checks`) : 'Never'),
+		channels: (n: number) => `${n} ${n === 1 ? 'channel' : 'channels'}`,
+		noChannelBody: 'If this monitor goes down, nobody gets a message',
+		pickChannel: 'Choose a channel',
+		channelFailingBody:
+			'The last delivery failed on every attached channel. If this monitor goes down, nobody may know.',
+		openNotifications: 'Open Notifications',
 		tags: 'Tags',
 		noEvents: 'No status changes yet',
 		time: 'Time',
