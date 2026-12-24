@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -213,5 +214,54 @@ func TestMetricsDocker(t *testing.T) {
 		broken.Store(step.broken)
 		_ = s.Memory.Sample(context.Background(), time.Now())
 		expectMetrics(t, "broken "+strconv.FormatBool(step.broken), scrape(), map[string]float64{up: step.up, failures: step.failures})
+	}
+}
+
+// A database that cannot be written must not hold up the scrape that reports it: the
+// request's own write, the key's last use, gives up early.
+func TestMetricsAnswersWhileDatabaseIsBusy(t *testing.T) {
+	for name, hold := range map[string]func(*testing.T, *Server) *sql.Conn{
+		"write connection held": func(t *testing.T, s *Server) *sql.Conn {
+			conn, err := s.Store.W.Conn(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return conn
+		},
+		"locked by another process": func(t *testing.T, s *Server) *sql.Conn {
+			var path string
+			if err := s.Store.R.QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&path); err != nil {
+				t.Fatal(err)
+			}
+			db, err := sql.Open("sqlite", "file:"+path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			conn, err := db.Conn(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := conn.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
+				t.Fatal(err)
+			}
+			return conn
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := loggedIn(t)
+			scrape, s := scraper(t, c), c.server()
+			c.srv.Client().Timeout = 15 * time.Second // fail instead of hanging
+			conn := hold(t, s)
+			defer func() { _ = conn.Close() }()
+			s.lastWrite.Store(&time.Time{}) // as probeWrite leaves it after a failure
+			start := time.Now()
+			expectMetrics(t, name, scrape(), map[string]float64{"noct_database_writable": 0})
+			took := time.Since(start)
+			t.Logf("scrape took %s", took)
+			if took > 3*time.Second {
+				t.Errorf("scrape took %s, want about 1s", took)
+			}
+		})
 	}
 }
