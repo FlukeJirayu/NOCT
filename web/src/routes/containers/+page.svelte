@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
-	import CircleX from '@lucide/svelte/icons/circle-x';
+	import CirclePause from '@lucide/svelte/icons/circle-pause';
 	import Clock from '@lucide/svelte/icons/clock';
 	import ScrollText from '@lucide/svelte/icons/scroll-text';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -12,7 +12,7 @@
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { formatBytes } from '#lib/memory.js';
-	import { groupByProject } from '#lib/containers.js';
+	import { containerKind as kind, groupByProject } from '#lib/containers.js';
 	import type { components } from '#lib/api/schema.js';
 	import { t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
@@ -47,17 +47,24 @@
 	}
 
 	// Colour always comes with an icon and text.
-	function kind(c: Container): 'up' | 'pending' | 'down' {
-		if (c.state === 'running' && c.health !== 'unhealthy' && c.health !== 'starting') return 'up';
-		if (c.state === 'running' || c.state === 'restarting' || c.state === 'created')
-			return 'pending';
-		return 'down';
-	}
 	const groups = $derived(
 		groupByProject(shown).map((g) => {
 			const up = g.items.filter((c) => kind(c) === 'up').length;
 			const used = g.items.reduce((n, c) => n + (data.memory[c.name] ?? 0), 0);
-			return { ...g, up, used, open: !!q.trim() || (toggled[g.project] ?? up < g.items.length) };
+			// The group takes the state of its worst member.
+			const state =
+				up === g.items.length
+					? ('up' as const)
+					: g.items.some((c) => kind(c) === 'pending')
+						? ('pending' as const)
+						: ('paused' as const);
+			return {
+				...g,
+				up,
+				state,
+				used,
+				open: !!q.trim() || (toggled[g.project] ?? up < g.items.length)
+			};
 		})
 	);
 	const dockerHostExample = `services:
@@ -90,7 +97,7 @@
 		>
 			{#if kind(c) === 'up'}<CircleCheck class="size-4" aria-hidden="true" />
 			{:else if kind(c) === 'pending'}<Clock class="size-4" aria-hidden="true" />
-			{:else}<CircleX class="size-4" aria-hidden="true" />{/if}
+			{:else}<CirclePause class="size-4" aria-hidden="true" />{/if}
 			{L.states[c.state] ?? c.state}{c.health ? ` · ${L.health[c.health]}` : ''}
 		</span>
 		<div class="flex gap-1" role="group" aria-label={L.actionsFor(c.name)}>
@@ -189,13 +196,11 @@
 								</h2>
 								{@render ram(g.used)}
 								<span
-									class="inline-flex items-center gap-1 text-sm font-medium text-status-{g.up ===
-									g.items.length
-										? 'up'
-										: 'down'}"
+									class="inline-flex items-center gap-1 text-sm font-medium text-status-{g.state}"
 								>
-									{#if g.up === g.items.length}<CircleCheck class="size-4" aria-hidden="true" />
-									{:else}<CircleX class="size-4" aria-hidden="true" />{/if}
+									{#if g.state === 'up'}<CircleCheck class="size-4" aria-hidden="true" />
+									{:else if g.state === 'pending'}<Clock class="size-4" aria-hidden="true" />
+									{:else}<CirclePause class="size-4" aria-hidden="true" />{/if}
 									{L.upOf(g.up, g.items.length)}
 								</span>
 								{#if g.project}
