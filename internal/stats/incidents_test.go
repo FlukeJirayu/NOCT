@@ -58,10 +58,10 @@ func (d *incidentDB) restart(id int64) {
 	}
 }
 
-// want compares the incidents, newest first, as "name start-end cause".
+// want compares the incidents, newest first, as "name start-end reason cause".
 func (d *incidentDB) want(want ...string) {
 	d.t.Helper()
-	rows, err := d.ListIncidents(context.Background(), store.ListIncidentsParams{BeforeAt: math.MaxInt64, BeforeID: math.MaxInt64, Until: math.MaxInt64, Max: 100})
+	rows, err := d.ListIncidents(context.Background(), store.ListIncidentsParams{BeforeAt: math.MaxInt64, BeforeID: math.MaxInt64, AnyState: 1, Max: 100})
 	if err != nil {
 		d.t.Fatal(err)
 	}
@@ -70,6 +70,9 @@ func (d *incidentDB) want(want ...string) {
 		end := ""
 		if r.EndedAt != nil {
 			end = fmt.Sprint(*r.EndedAt)
+			if r.EndReason != nil {
+				end += " " + *r.EndReason
+			}
 		}
 		got[i] = fmt.Sprintf("%s %d-%s %s", r.MonitorName, r.StartedAt, end, *r.Cause)
 	}
@@ -88,7 +91,7 @@ func TestIncidents(t *testing.T) {
 				d.check(a, 100+20*i, false, fmt.Sprint("fail ", i))
 				d.check(a, 110+20*i, true, "")
 			}
-		}, []string{"a 140-150 fail 2", "a 120-130 fail 1", "a 100-110 fail 0"}},
+		}, []string{"a 140-150 recovered fail 2", "a 120-130 recovered fail 1", "a 100-110 recovered fail 0"}},
 		"ongoing keeps its first cause": {func(d *incidentDB, a, _ int64) {
 			d.check(a, 100, false, "first")
 			d.check(a, 200, false, "second")
@@ -98,12 +101,12 @@ func TestIncidents(t *testing.T) {
 			d.apply(a, 150, monitor.Pause(d.state[a]))
 			d.apply(a, 160, monitor.Reset(d.state[a]))
 			d.check(a, 170, false, "still broken")
-		}, []string{"a 170- still broken", "a 100-150 x"}},
+		}, []string{"a 170- still broken", "a 100-150 paused x"}},
 		"settings changed during an outage": {func(d *incidentDB, a, _ int64) {
 			d.check(a, 100, false, "x")
 			d.apply(a, 150, monitor.Reset(d.state[a]))
 			d.check(a, 160, true, "")
-		}, []string{"a 100-150 x"}},
+		}, []string{"a 100-150 edited x"}},
 		"status added later ends it": {func(d *incidentDB, a, _ int64) {
 			d.check(a, 100, false, "x")
 			d.apply(a, 150, monitor.Outcome{Change: &monitor.Change{Status: "new"}})
@@ -114,20 +117,20 @@ func TestIncidents(t *testing.T) {
 			d.check(a, 200, false, "y")
 			d.restart(a)
 			d.check(a, 300, true, "")
-		}, []string{"a 100-300 x"}},
+		}, []string{"a 100-300 recovered x"}},
 		"two monitors interleaved": {func(d *incidentDB, a, b int64) {
 			d.check(a, 100, false, "x")
 			d.check(b, 110, false, "y")
 			d.check(a, 120, true, "")
 			d.check(a, 130, false, "z")
 			d.check(b, 140, true, "")
-		}, []string{"a 130- z", "b 110-140 y", "a 100-120 x"}},
+		}, []string{"a 130- z", "b 110-140 recovered y", "a 100-120 recovered x"}},
 		"identical timestamps": {func(d *incidentDB, a, b int64) {
 			d.check(a, 100, false, "x")
 			d.check(b, 100, false, "y")
 			d.check(a, 100, true, "")
 			d.check(a, 100, false, "z")
-		}, []string{"a 100- z", "b 100- y", "a 100-100 x"}},
+		}, []string{"a 100- z", "b 100- y", "a 100-100 recovered x"}},
 		"monitor deleted": {func(d *incidentDB, a, b int64) {
 			d.check(a, 100, false, "x")
 			d.check(b, 110, false, "y")
@@ -144,7 +147,7 @@ func TestIncidents(t *testing.T) {
 		"clock set back": {func(d *incidentDB, a, _ int64) {
 			d.check(a, 100, false, "x")
 			d.check(a, 50, true, "")
-		}, []string{"a 100-100 x"}},
+		}, []string{"a 100-100 recovered x"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "t.db")

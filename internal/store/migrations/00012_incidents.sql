@@ -1,6 +1,7 @@
 -- incidents: one row per outage of a monitor, from its change to down until its next change to
 -- any other status. Written together with status_changes. Like that table it has no foreign key
--- to monitors: the purge job removes the rows of deleted monitors.
+-- to monitors: the purge job removes the rows of deleted monitors, and incidents that ended more
+-- than a year ago. end_reason is NULL while ongoing, and when the reason is not known.
 --
 -- incident_notifications: the channels that the down alert of an incident went to. name and type
 -- are copies, and notification_id has no foreign key, so a deleted channel stays in the history.
@@ -13,11 +14,13 @@ CREATE TABLE incidents (
     monitor_id      INTEGER NOT NULL,
     started_at      INTEGER NOT NULL,
     ended_at        INTEGER, -- NULL while ongoing
+    end_reason      TEXT,    -- recovered, paused or edited
     cause           TEXT,
     alerts_recorded INTEGER NOT NULL -- 0 for outages from before this table
 );
 CREATE INDEX incidents_started ON incidents (started_at, id);
 CREATE INDEX incidents_monitor_started ON incidents (monitor_id, started_at, id);
+CREATE INDEX incidents_ended ON incidents (ended_at);
 CREATE UNIQUE INDEX incidents_ongoing ON incidents (monitor_id) WHERE ended_at IS NULL;
 
 CREATE TABLE incident_notifications (

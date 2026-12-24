@@ -26,12 +26,43 @@ func decodeCursor(c string) (at, id int64, ok bool) {
 	return at, id, encodeCursor(at, id) == c // Sscanf ignores what follows
 }
 
+// listIncidents picks the query whose index fits the filters.
+func listIncidents(ctx context.Context, r *store.Queries, p store.ListIncidentsParams, in ListIncidentsParams) (out []store.ListIncidentsRow, err error) {
+	var since int64
+	if in.From != nil {
+		since = in.From.UnixMilli()
+	}
+	switch monitorID := val(in.MonitorId); {
+	case val(in.Ongoing): // from excludes none of these
+		var rows []store.ListOngoingIncidentsRow
+		rows, err = r.ListOngoingIncidents(ctx, store.ListOngoingIncidentsParams{MonitorID: monitorID, BeforeAt: p.BeforeAt, BeforeID: p.BeforeID, Max: p.Max})
+		for _, row := range rows {
+			out = append(out, store.ListIncidentsRow(row))
+		}
+	case in.MonitorId != nil:
+		var rows []store.ListMonitorIncidentsRow
+		rows, err = r.ListMonitorIncidents(ctx, store.ListMonitorIncidentsParams{MonitorID: monitorID, AnyState: p.AnyState, Since: since, BeforeAt: p.BeforeAt, BeforeID: p.BeforeID, Max: p.Max})
+		for _, row := range rows {
+			out = append(out, store.ListIncidentsRow(row))
+		}
+	case in.From != nil:
+		var rows []store.ListIncidentsSinceRow
+		rows, err = r.ListIncidentsSince(ctx, store.ListIncidentsSinceParams{Since: since, AnyState: p.AnyState, BeforeAt: p.BeforeAt, BeforeID: p.BeforeID, Max: p.Max})
+		for _, row := range rows {
+			out = append(out, store.ListIncidentsRow(row))
+		}
+	default:
+		return r.ListIncidents(ctx, p)
+	}
+	return out, err
+}
+
 func (s *Server) ListIncidents(ctx context.Context, req ListIncidentsRequestObject) (ListIncidentsResponseObject, error) {
 	invalid := func(field, msg string) (ListIncidentsResponseObject, error) {
 		return ListIncidents422ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse(validation([]fieldError{{Field: field, Message: msg}}))}, nil
 	}
 	in, limit, now := req.Params, 50, time.Now()
-	p := store.ListIncidentsParams{BeforeAt: math.MaxInt64, BeforeID: math.MaxInt64, Until: math.MaxInt64, MonitorID: val(in.MonitorId)}
+	p := store.ListIncidentsParams{BeforeAt: math.MaxInt64, BeforeID: math.MaxInt64, AnyState: 1}
 	if in.Cursor != nil {
 		var ok bool
 		if p.BeforeAt, p.BeforeID, ok = decodeCursor(*in.Cursor); !ok {
@@ -39,16 +70,10 @@ func (s *Server) ListIncidents(ctx context.Context, req ListIncidentsRequestObje
 		}
 	}
 	if in.Ongoing != nil {
-		p.State = "ended"
-		if *in.Ongoing {
-			p.State = "ongoing"
-		}
+		p.AnyState = 0
 	}
-	if in.From != nil {
-		p.Since = in.From.UnixMilli()
-	}
-	if in.To != nil {
-		p.Until = in.To.UnixMilli()
+	if in.To != nil && in.To.UnixMilli() <= p.BeforeAt { // started before to: any id at the millisecond before
+		p.BeforeAt, p.BeforeID = in.To.UnixMilli()-1, math.MaxInt64
 	}
 	if in.From != nil && in.To != nil && !in.From.Before(*in.To) {
 		return invalid("from", "must be before to")
@@ -59,7 +84,7 @@ func (s *Server) ListIncidents(ctx context.Context, req ListIncidentsRequestObje
 	p.Max = int64(limit) + 1 // one extra row tells whether there is a next page
 
 	r := store.New(s.Store.R)
-	rows, err := r.ListIncidents(ctx, p)
+	rows, err := listIncidents(ctx, r, p, in)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +116,7 @@ func (s *Server) ListIncidents(ctx context.Context, req ListIncidentsRequestObje
 		if row.EndedAt != nil {
 			end = *row.EndedAt
 			t := time.UnixMilli(end).UTC()
-			item.EndedAt = &t
+			item.EndedAt, item.EndReason = &t, (*IncidentEndReason)(row.EndReason)
 		}
 		item.DurationSeconds = max(0, end-row.StartedAt) / 1000
 		if row.AlertsRecorded != 0 {

@@ -142,6 +142,10 @@ func TestIncidentFilters(t *testing.T) {
 		{url.Values{"monitorId": {"999"}}, ""},
 		{url.Values{"ongoing": {"true"}}, "b50 "},
 		{url.Values{"ongoing": {"false"}}, "a5 a30 a100 "},
+		{url.Values{"ongoing": {"true"}, "monitorId": {itoa(a)}}, ""},
+		{url.Values{"ongoing": {"true"}, "from": {rfc(24)}, "to": {rfc(1)}}, "b50 "},
+		{url.Values{"ongoing": {"false"}, "from": {rfc(24)}}, "a5 a30 "},
+		{url.Values{"monitorId": {itoa(a)}, "from": {rfc(15)}}, "a5 "},
 		{url.Values{"from": {rfc(24)}}, "a5 a30 b50 "}, // still going on at from
 		{url.Values{"from": {rfc(15)}}, "a5 b50 "},
 		{url.Values{"to": {rfc(50)}}, "a100 "}, // to is exclusive
@@ -157,10 +161,10 @@ func TestIncidentFilters(t *testing.T) {
 	}
 
 	items := c.incidents(url.Values{"limit": {"3"}}).Items
-	if i := items[0]; i.Ongoing || i.EndedAt == nil || i.DurationSeconds != 3600 || i.Monitor.Id != a || *i.Cause != "HTTP 503" {
+	if i := items[0]; i.Ongoing || i.EndedAt == nil || i.DurationSeconds != 3600 || i.EndReason == nil || *i.EndReason != EndRecovered || i.Monitor.Id != a || *i.Cause != "HTTP 503" {
 		t.Errorf("ended incident = %+v", i)
 	}
-	if i := items[2]; !i.Ongoing || i.EndedAt != nil || i.DurationSeconds < 50*3600 || i.DurationSeconds > 50*3600+60 {
+	if i := items[2]; !i.Ongoing || i.EndedAt != nil || i.EndReason != nil || i.DurationSeconds < 50*3600 || i.DurationSeconds > 50*3600+60 {
 		t.Errorf("ongoing incident = %+v", i)
 	}
 

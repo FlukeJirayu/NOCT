@@ -408,7 +408,8 @@ paths:
           a new incident starts, with a new alert.
         - `maintenance`: reserved.
 
-        A restart of Noct does not end an incident. Deleting a monitor removes its incidents.
+        A restart of Noct does not end an incident. Deleting a monitor removes its incidents, and
+        an incident is removed 366 days after it ended.
 
         To read everything, request pages with the same filters and pass each `nextCursor` as
         `cursor` until it is null. Incidents that start or end meanwhile cause no duplicates and
@@ -1575,7 +1576,7 @@ components:
 
     Incident:
       type: object
-      required: [id, monitor, startedAt, endedAt, durationSeconds, ongoing, cause, notified]
+      required: [id, monitor, startedAt, endedAt, endReason, durationSeconds, ongoing, cause, notified]
       properties:
         id: { type: integer, format: int64 }
         monitor:
@@ -1589,6 +1590,13 @@ components:
           type: [string, "null"]
           format: date-time
           description: null = ongoing
+        endReason:
+          description: >
+            null: ongoing, or not recorded, because the incident is older than the version that
+            keeps this.
+          oneOf:
+            - $ref: "#/components/schemas/IncidentEndReason"
+            - type: "null"
         durationSeconds:
           type: integer
           format: int64
@@ -1600,9 +1608,18 @@ components:
         notified:
           type: [array, "null"]
           description: >
-            The channels that the down alert went to. Empty: the monitor had no channel. null:
+            The channels that the first down alert went to. Reminders during the outage and the
+            alert at its end are not included. Empty: the monitor had no channel. null:
             not recorded, because the incident is older than the version that keeps this.
           items: { $ref: "#/components/schemas/IncidentNotification" }
+
+    IncidentEndReason:
+      type: string
+      enum: [recovered, paused, edited]
+      x-enum-varnames: [EndRecovered, EndPaused, EndEdited] # Paused is a MonitorStatus
+      description: |
+        `recovered`: a check passed. `paused`: somebody paused the monitor. `edited`: somebody
+        changed its check settings, so it started over.
 
     IncidentNotification:
       type: object

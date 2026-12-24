@@ -62,6 +62,7 @@ type Incident struct {
 	MonitorID      int64
 	StartedAt      int64
 	EndedAt        *int64
+	EndReason      *string
 	Cause          *string
 	AlertsRecorded int64
 }

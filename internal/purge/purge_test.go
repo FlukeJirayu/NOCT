@@ -60,6 +60,9 @@ func TestRetentionAndDeleted(t *testing.T) {
 			{"INSERT INTO heartbeats_1h VALUES (?, ?, 1, 0, 0, 1, 1, 1)", ago(300 * day)},
 			{"INSERT INTO status_changes VALUES (?, ?, 'up', NULL, NULL)", ago(800 * day)},
 			{"INSERT INTO incidents (monitor_id, started_at, alerts_recorded) VALUES (?, ?, 1)", ago(800 * day)}, // ongoing
+			{"INSERT INTO incidents (monitor_id, started_at, ended_at, alerts_recorded) VALUES (?1, ?2 - 1000000, ?2, 1)", ago(367 * day)},
+			{"INSERT INTO incidents (monitor_id, started_at, ended_at, alerts_recorded) VALUES (?1, 1, ?2, 1)", ago(365 * day)}, // counts from its end
+			{"INSERT INTO incident_notifications SELECT id, 1, id, 'n', 'webhook', 'sent' FROM incidents WHERE monitor_id = ?1 AND ended_at < ?2", ago(366 * day)},
 		} {
 			if _, err := st.W.ExecContext(ctx, q.sql, id, q.at); err != nil {
 				t.Fatal(err)
@@ -74,13 +77,17 @@ func TestRetentionAndDeleted(t *testing.T) {
 	if _, err := j.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for table, want := range map[string]int{"heartbeats_raw": 1, "heartbeats_10m": 1, "heartbeats_1h": 1, "status_changes": 1, "incidents": 1} {
+	for table, want := range map[string]int{"heartbeats_raw": 1, "heartbeats_10m": 1, "heartbeats_1h": 1, "status_changes": 1, "incidents": 2} {
 		if got := count(t, st, table, live); got != want {
 			t.Errorf("live %s = %d, want %d", table, got, want)
 		}
 		if got := count(t, st, table, gone); got != 0 {
 			t.Errorf("deleted monitor %s = %d, want 0", table, got)
 		}
+	}
+	var links int
+	if err := st.R.QueryRow("SELECT count(*) FROM incident_notifications").Scan(&links); err != nil || links != 0 {
+		t.Errorf("%d channels of purged incidents left (%v)", links, err)
 	}
 	if n, err := j.Pass(ctx); err != nil || n != 0 {
 		t.Errorf("second pass = %d, %v; want nothing left", n, err)

@@ -263,7 +263,7 @@ func TestAutoContainersMigration(t *testing.T) {
 	}
 }
 
-// 00013 makes incidents from the changes so far, and leaves those changes as they were.
+// 00012 makes incidents from the changes so far, and leaves those changes as they were.
 func TestIncidentsMigrationBackfill(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "m.db")
@@ -312,7 +312,7 @@ func TestIncidentsMigrationBackfill(t *testing.T) {
 	defer func() { _ = st.Close() }()
 	for q, want := range map[string]string{
 		`SELECT group_concat(monitor_id || ':' || started_at || '-' || coalesce(ended_at, ''), ' ' ORDER BY monitor_id, id) FROM incidents`: "1:50- 2:11-12 2:13-14 4:18-19 5:20-21 5:23-25 7:30-30 7:30-",
-		`SELECT count(*) FROM incidents WHERE cause != 'down message' OR alerts_recorded != 0`:                                              "0",
+		`SELECT count(*) FROM incidents WHERE cause != 'down message' OR alerts_recorded != 0 OR end_reason IS NOT NULL`:                    "0",
 		`SELECT count(*) FROM (SELECT started_at, lag(started_at) OVER (ORDER BY id) AS prior FROM incidents) WHERE prior > started_at`:     "0", // ids follow time
 		`SELECT count(*) FROM status_changes`: "22",
 		`SELECT (SELECT count(*) FROM monitors) || ' ' || (SELECT count(*) FROM notifications) || ' ' || (SELECT count(*) FROM notify_jobs)`: "6 1 1",

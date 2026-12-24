@@ -14,9 +14,9 @@ import (
 )
 
 // Retention per table; the heartbeats and memory APIs reject ranges past it. 1h keeps
-// a day over a year so a "1y" chart is full.
-var Retention = struct{ Raw, TenMin, Hour time.Duration }{
-	Raw: 7 * 24 * time.Hour, TenMin: 30 * 24 * time.Hour, Hour: 366 * 24 * time.Hour,
+// a day over a year so a "1y" chart is full. Incidents counts from the end of the incident.
+var Retention = struct{ Raw, TenMin, Hour, Incidents time.Duration }{
+	Raw: 7 * 24 * time.Hour, TenMin: 30 * 24 * time.Hour, Hour: 366 * 24 * time.Hour, Incidents: 366 * 24 * time.Hour,
 }
 
 const (
@@ -40,7 +40,8 @@ var tables = []struct{ name, sql string }{
 	{"status_changes", `DELETE FROM status_changes WHERE rowid IN
 		(SELECT rowid FROM status_changes WHERE monitor_id = ?1 AND time < ?2 LIMIT ?3)`},
 	{"incidents", `DELETE FROM incidents WHERE id IN
-		(SELECT id FROM incidents WHERE monitor_id = ?1 AND started_at < ?2 LIMIT ?3)`},
+		(SELECT id FROM incidents WHERE monitor_id = ?1 AND started_at < ?2
+		AND coalesce(ended_at, 9223372036854775806) < ?2 LIMIT ?3)`}, // ongoing: only with its monitor
 }
 
 // memoryTables hold samples per memory series instead of per monitor. A container's series
@@ -100,7 +101,7 @@ func (j *Job) Pass(ctx context.Context) (int64, error) {
 		"heartbeats_10m": now.Add(-Retention.TenMin).UnixMilli(),
 		"heartbeats_1h":  now.Add(-Retention.Hour).UnixMilli(),
 		"status_changes": math.MinInt64, // kept while the monitor exists
-		"incidents":      math.MinInt64, // same
+		"incidents":      now.Add(-Retention.Incidents).UnixMilli(),
 		"memory_raw":     now.Add(-Retention.Raw).UnixMilli(),
 		"memory_10m":     now.Add(-Retention.TenMin).UnixMilli(),
 	}

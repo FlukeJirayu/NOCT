@@ -30,18 +30,19 @@ func (q *Queries) AddIncidentNotification(ctx context.Context, arg AddIncidentNo
 }
 
 const endIncident = `-- name: EndIncident :exec
-UPDATE incidents SET ended_at = max(started_at, CAST(?1 AS INTEGER))
-WHERE monitor_id = ?2 AND ended_at IS NULL
+UPDATE incidents SET ended_at = max(started_at, CAST(?1 AS INTEGER)), end_reason = ?2
+WHERE monitor_id = ?3 AND ended_at IS NULL
 `
 
 type EndIncidentParams struct {
 	At        int64
+	Reason    *string
 	MonitorID int64
 }
 
 // max: the clock may have been set back since the start.
 func (q *Queries) EndIncident(ctx context.Context, arg EndIncidentParams) error {
-	_, err := q.db.ExecContext(ctx, endIncident, arg.At, arg.MonitorID)
+	_, err := q.db.ExecContext(ctx, endIncident, arg.At, arg.Reason, arg.MonitorID)
 	return err
 }
 
@@ -101,23 +102,18 @@ func (q *Queries) ListIncidentNotifications(ctx context.Context, incidentIds []i
 }
 
 const listIncidents = `-- name: ListIncidents :many
-SELECT i.id, i.monitor_id, m.name AS monitor_name, i.started_at, i.ended_at, i.cause, i.alerts_recorded
+SELECT i.id, i.monitor_id, m.name AS monitor_name, i.started_at, i.ended_at, i.end_reason, i.cause, i.alerts_recorded
 FROM incidents i CROSS JOIN monitors m ON m.id = i.monitor_id
-WHERE i.started_at <= ?1 AND (i.started_at < ?1 OR i.id < ?2)
-    AND i.started_at < ?3 AND (i.ended_at IS NULL OR i.ended_at >= CAST(?4 AS INTEGER))
-    AND (CAST(?5 AS INTEGER) = 0 OR i.monitor_id = ?5)
-    AND (CAST(?6 AS TEXT) = '' OR (i.ended_at IS NULL) = (?6 = 'ongoing'))
-ORDER BY i.started_at DESC, i.id DESC LIMIT ?7
+WHERE (CAST(?1 AS INTEGER) = 1 OR i.ended_at IS NOT NULL)
+    AND i.started_at <= ?2 AND (i.started_at < ?2 OR i.id < ?3)
+ORDER BY i.started_at DESC, i.id DESC LIMIT ?4
 `
 
 type ListIncidentsParams struct {
-	BeforeAt  int64
-	BeforeID  int64
-	Until     int64
-	Since     int64
-	MonitorID int64
-	State     string
-	Max       int64
+	AnyState int64
+	BeforeAt int64
+	BeforeID int64
+	Max      int64
 }
 
 type ListIncidentsRow struct {
@@ -126,20 +122,19 @@ type ListIncidentsRow struct {
 	MonitorName    string
 	StartedAt      int64
 	EndedAt        *int64
+	EndReason      *string
 	Cause          *string
 	AlertsRecorded int64
 }
 
-// One page after the cursor (before_at, before_id). Rows of deleted monitors wait for the purge
-// job, so join. CROSS JOIN makes SQLite start from incidents, in the order of its index.
+// The lists below return one page after the cursor (before_at, before_id). There is one query per
+// index, because SQLite plans a query once for all values of an optional filter. Rows of deleted
+// monitors wait for the purge job, so join. CROSS JOIN makes SQLite start from incidents.
 func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([]ListIncidentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listIncidents,
+		arg.AnyState,
 		arg.BeforeAt,
 		arg.BeforeID,
-		arg.Until,
-		arg.Since,
-		arg.MonitorID,
-		arg.State,
 		arg.Max,
 	)
 	if err != nil {
@@ -155,6 +150,205 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 			&i.MonitorName,
 			&i.StartedAt,
 			&i.EndedAt,
+			&i.EndReason,
+			&i.Cause,
+			&i.AlertsRecorded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIncidentsSince = `-- name: ListIncidentsSince :many
+SELECT i.id, i.monitor_id, m.name AS monitor_name, i.started_at, i.ended_at, i.end_reason, i.cause, i.alerts_recorded
+FROM incidents i INDEXED BY incidents_ended CROSS JOIN monitors m ON m.id = i.monitor_id
+WHERE (i.ended_at >= CAST(?1 AS INTEGER) OR (CAST(?2 AS INTEGER) = 1 AND i.ended_at IS NULL))
+    AND i.started_at <= ?3 AND (i.started_at < ?3 OR i.id < ?4)
+ORDER BY i.started_at DESC, i.id DESC LIMIT ?5
+`
+
+type ListIncidentsSinceParams struct {
+	Since    int64
+	AnyState int64
+	BeforeAt int64
+	BeforeID int64
+	Max      int64
+}
+
+type ListIncidentsSinceRow struct {
+	ID             int64
+	MonitorID      int64
+	MonitorName    string
+	StartedAt      int64
+	EndedAt        *int64
+	EndReason      *string
+	Cause          *string
+	AlertsRecorded int64
+}
+
+// Those that were going on at or after since. By start time, the last page would read every older one.
+func (q *Queries) ListIncidentsSince(ctx context.Context, arg ListIncidentsSinceParams) ([]ListIncidentsSinceRow, error) {
+	rows, err := q.db.QueryContext(ctx, listIncidentsSince,
+		arg.Since,
+		arg.AnyState,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.Max,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIncidentsSinceRow
+	for rows.Next() {
+		var i ListIncidentsSinceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MonitorID,
+			&i.MonitorName,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.EndReason,
+			&i.Cause,
+			&i.AlertsRecorded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMonitorIncidents = `-- name: ListMonitorIncidents :many
+SELECT i.id, i.monitor_id, m.name AS monitor_name, i.started_at, i.ended_at, i.end_reason, i.cause, i.alerts_recorded
+FROM incidents i CROSS JOIN monitors m ON m.id = i.monitor_id
+WHERE i.monitor_id = ?1 AND (CAST(?2 AS INTEGER) = 1 OR i.ended_at IS NOT NULL)
+    AND (i.ended_at IS NULL OR i.ended_at >= CAST(?3 AS INTEGER))
+    AND i.started_at <= ?4 AND (i.started_at < ?4 OR i.id < ?5)
+ORDER BY i.started_at DESC, i.id DESC LIMIT ?6
+`
+
+type ListMonitorIncidentsParams struct {
+	MonitorID int64
+	AnyState  int64
+	Since     int64
+	BeforeAt  int64
+	BeforeID  int64
+	Max       int64
+}
+
+type ListMonitorIncidentsRow struct {
+	ID             int64
+	MonitorID      int64
+	MonitorName    string
+	StartedAt      int64
+	EndedAt        *int64
+	EndReason      *string
+	Cause          *string
+	AlertsRecorded int64
+}
+
+func (q *Queries) ListMonitorIncidents(ctx context.Context, arg ListMonitorIncidentsParams) ([]ListMonitorIncidentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMonitorIncidents,
+		arg.MonitorID,
+		arg.AnyState,
+		arg.Since,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.Max,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMonitorIncidentsRow
+	for rows.Next() {
+		var i ListMonitorIncidentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MonitorID,
+			&i.MonitorName,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.EndReason,
+			&i.Cause,
+			&i.AlertsRecorded,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOngoingIncidents = `-- name: ListOngoingIncidents :many
+SELECT i.id, i.monitor_id, m.name AS monitor_name, i.started_at, i.ended_at, i.end_reason, i.cause, i.alerts_recorded
+FROM incidents i INDEXED BY incidents_ongoing CROSS JOIN monitors m ON m.id = i.monitor_id
+WHERE i.ended_at IS NULL AND (CAST(?1 AS INTEGER) = 0 OR i.monitor_id = ?1)
+    AND i.started_at <= ?2 AND (i.started_at < ?2 OR i.id < ?3)
+ORDER BY i.started_at DESC, i.id DESC LIMIT ?4
+`
+
+type ListOngoingIncidentsParams struct {
+	MonitorID int64
+	BeforeAt  int64
+	BeforeID  int64
+	Max       int64
+}
+
+type ListOngoingIncidentsRow struct {
+	ID             int64
+	MonitorID      int64
+	MonitorName    string
+	StartedAt      int64
+	EndedAt        *int64
+	EndReason      *string
+	Cause          *string
+	AlertsRecorded int64
+}
+
+// A monitor has at most one, so sorting them is cheap.
+func (q *Queries) ListOngoingIncidents(ctx context.Context, arg ListOngoingIncidentsParams) ([]ListOngoingIncidentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOngoingIncidents,
+		arg.MonitorID,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.Max,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOngoingIncidentsRow
+	for rows.Next() {
+		var i ListOngoingIncidentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MonitorID,
+			&i.MonitorName,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.EndReason,
 			&i.Cause,
 			&i.AlertsRecorded,
 		); err != nil {

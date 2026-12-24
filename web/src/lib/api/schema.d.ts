@@ -283,7 +283,8 @@ export interface paths {
          *       a new incident starts, with a new alert.
          *     - `maintenance`: reserved.
          *
-         *     A restart of Noct does not end an incident. Deleting a monitor removes its incidents.
+         *     A restart of Noct does not end an incident. Deleting a monitor removes its incidents, and
+         *     an incident is removed 366 days after it ended.
          *
          *     To read everything, request pages with the same filters and pass each `nextCursor` as
          *     `cursor` until it is null. Incidents that start or end meanwhile cause no duplicates and
@@ -1083,6 +1084,8 @@ export interface components {
              * @description null = ongoing
              */
             endedAt: string | null;
+            /** @description null: ongoing, or not recorded, because the incident is older than the version that keeps this. */
+            endReason: components["schemas"]["IncidentEndReason"] | null;
             /**
              * Format: int64
              * @description Until `endedAt`, or until this answer while ongoing
@@ -1091,9 +1094,15 @@ export interface components {
             ongoing: boolean;
             /** @description The message of the check that found the monitor down */
             cause: string | null;
-            /** @description The channels that the down alert went to. Empty: the monitor had no channel. null: not recorded, because the incident is older than the version that keeps this. */
+            /** @description The channels that the first down alert went to. Reminders during the outage and the alert at its end are not included. Empty: the monitor had no channel. null: not recorded, because the incident is older than the version that keeps this. */
             notified: components["schemas"]["IncidentNotification"][] | null;
         };
+        /**
+         * @description `recovered`: a check passed. `paused`: somebody paused the monitor. `edited`: somebody
+         *     changed its check settings, so it started over.
+         * @enum {string}
+         */
+        IncidentEndReason: "recovered" | "paused" | "edited";
         IncidentNotification: {
             /**
              * Format: int64

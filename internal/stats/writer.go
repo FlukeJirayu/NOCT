@@ -281,6 +281,12 @@ func notifyEvent(b Beat, event, msg string) notify.Event {
 	return notify.Event{Event: event, Monitor: b.Subject, Status: string(b.Status), Message: msg, Time: time.UnixMilli(b.Time.UnixMilli()).UTC()}
 }
 
+// endReasons says why an incident ended, by the status that ended it. Only a PUT of the check
+// settings takes a monitor from down to pending.
+var endReasons = map[monitor.Status]string{
+	monitor.Up: "recovered", monitor.Paused: "paused", monitor.Pending: "edited",
+}
+
 // InsertChange records one status_changes row, and starts or ends the monitor's incident.
 // Pause and resume call it directly.
 func InsertChange(ctx context.Context, q *store.Queries, monitorID int64, at time.Time, c monitor.Change, msg *string) error {
@@ -297,7 +303,11 @@ func InsertChange(ctx context.Context, q *store.Queries, monitorID int64, at tim
 	if c.Status == monitor.Down {
 		return q.StartIncident(ctx, store.StartIncidentParams{MonitorID: monitorID, StartedAt: at.UnixMilli(), Cause: msg})
 	}
-	return q.EndIncident(ctx, store.EndIncidentParams{At: at.UnixMilli(), MonitorID: monitorID})
+	end := store.EndIncidentParams{At: at.UnixMilli(), MonitorID: monitorID}
+	if r, ok := endReasons[c.Status]; ok {
+		end.Reason = &r
+	}
+	return q.EndIncident(ctx, end)
 }
 
 // counts maps a status to rollup columns; pending counts as down.
