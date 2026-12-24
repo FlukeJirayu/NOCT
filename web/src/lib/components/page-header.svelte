@@ -2,6 +2,7 @@
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import type { Snippet } from 'svelte';
 	import LiveStatus from '#lib/components/live-status.svelte';
+	import SearchTrigger from '#lib/components/search-trigger.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 
 	type Props = {
@@ -35,7 +36,7 @@
 				{subtitle}
 			</p>{/if}
 	</div>
-	<!-- Smaller screens have it in the top bar. -->
-	<div class="hidden lg:block"><LiveStatus /></div>
+	<!-- Smaller screens have them in the top bar. -->
+	<div class="hidden items-center gap-3 lg:flex"><SearchTrigger /><LiveStatus /></div>
 	{@render children?.()}
 </div>

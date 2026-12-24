@@ -555,6 +555,10 @@ down    ──(passes)───────────────────�
   the order stays as it is while the pointer or the keyboard focus is in the list.
 - **The address keeps the filters and the order**, for example
   `?q=shop&tag=prod&sort=uptime&dir=asc`, so Back, a reload and a shared link show the same list.
+- **Search from any page.** Press Ctrl+K (⌘K on a Mac) or `/`, or use the search button in the
+  header, to find a monitor by name, address, tag or type, a container by name, project or
+  image, or a page. Several words must all match, in any order. The search field of the monitor
+  list finds the same monitors. With an empty field, the monitors with a problem are listed.
 - **One action for several monitors.** Tick monitors in the list, or tick **Select all shown**
   to take every monitor that matches the filters, and then pause, resume, delete or attach
   channels to all of them. For example, filter by **Alerts reach nobody**, select all shown and
