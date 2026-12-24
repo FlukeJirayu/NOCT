@@ -11,8 +11,13 @@ export type FormErrors = {
 	setupToken?: string;
 };
 
+// The server refused a password or key because it did not arrive over https.
+export const isHttpsRequired = (problem: Problem | undefined) =>
+	problem?.type === 'urn:noct:https-required';
+
 // Maps a failed auth request to form messages. Field names follow the API's 422 `errors[].field`.
 export function credentialErrors(res: Response, problem: Problem | undefined): FormErrors {
+	if (isHttpsRequired(problem)) return { form: t.errors.httpsRequired };
 	switch (res.status) {
 		case 401:
 			return { form: t.errors.invalidCredentials };

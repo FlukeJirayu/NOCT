@@ -64,6 +64,9 @@ func ParseConfig(publicURL, trustedProxies string) (Config, error) {
 			}
 			p = netip.PrefixFrom(a, a.BitLen())
 		}
+		if p.Addr().Is4In6() && p.Bits() >= 96 { // Peer and ClientIP compare plain IPv4 addresses
+			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+		}
 		c.TrustedProxies = append(c.TrustedProxies, p.Masked())
 	}
 	return c, nil
@@ -94,13 +97,8 @@ func (c Config) Secure() bool { return c.PublicURL != nil && c.PublicURL.Scheme 
 // ClientIP trusts X-Forwarded-For only when the connection comes from a trusted proxy,
 // then takes the right-most address that is not itself a trusted proxy.
 func (c Config) ClientIP(r *http.Request) netip.Addr {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	ip, _ := netip.ParseAddr(host)
-	ip = ip.Unmap()
-	if !c.trusted(ip) {
+	ip := Peer(r)
+	if !c.Trusted(ip) {
 		return ip
 	}
 	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
@@ -109,7 +107,7 @@ func (c Config) ClientIP(r *http.Request) netip.Addr {
 		if err != nil {
 			break
 		}
-		if a = a.Unmap(); !c.trusted(a) {
+		if a = a.Unmap(); !c.Trusted(a) {
 			return a
 		}
 		ip = a
@@ -117,7 +115,36 @@ func (c Config) ClientIP(r *http.Request) netip.Addr {
 	return ip
 }
 
-func (c Config) trusted(ip netip.Addr) bool {
+// OverHTTPS reports whether the client's request was encrypted: it came over TLS, or a
+// trusted proxy says so in X-Forwarded-Proto. Every value must be https, because a proxy that
+// appends to the header would keep one that the client made up.
+func (c Config) OverHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	if !c.Trusted(Peer(r)) {
+		return false
+	}
+	for _, p := range strings.Split(strings.Join(r.Header.Values("X-Forwarded-Proto"), ","), ",") {
+		if !strings.EqualFold(strings.TrimSpace(p), "https") {
+			return false
+		}
+	}
+	return true
+}
+
+// Peer is the address of the connection itself, which no header can change.
+func Peer(r *http.Request) netip.Addr {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip, _ := netip.ParseAddr(host)
+	return ip.Unmap()
+}
+
+// Trusted reports whether ip is in TRUSTED_PROXIES.
+func (c Config) Trusted(ip netip.Addr) bool {
 	for _, p := range c.TrustedProxies {
 		if p.Contains(ip) {
 			return true

@@ -558,6 +558,8 @@ const th = {
 		toOverview: 'กลับไปหน้าภาพรวม',
 		pageFailed: 'โหลดหน้านี้ไม่สำเร็จ',
 		pageFailedBody: 'เชื่อมต่อ server ไม่ได้ หรือ server กำลังเริ่มใหม่ รอสักครู่แล้วลองใหม่',
+		httpsRequired:
+			'Noct รับรหัสผ่านและ key ผ่าน https เท่านั้น ให้เปิดด้วยที่อยู่ https ถ้าเปิดด้วย https อยู่แล้ว ผู้ดูแลต้องตั้ง reverse proxy ให้ส่ง X-Forwarded-Proto: https และตั้ง TRUSTED_PROXIES เป็นที่อยู่ของ proxy แล้วเริ่ม Noct ใหม่',
 		network: 'เชื่อมต่อ server ไม่ได้',
 		unknown: 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง'
 	}
@@ -1149,6 +1151,8 @@ const en: typeof th = {
 		toOverview: 'Back to overview',
 		pageFailed: 'Could not load this page',
 		pageFailedBody: 'The server cannot be reached or is restarting. Wait a moment and try again.',
+		httpsRequired:
+			'Noct accepts passwords and keys only over https. Open the https address. If you already did, the operator must make the reverse proxy send X-Forwarded-Proto: https, set TRUSTED_PROXIES to the address of the proxy, and restart Noct.',
 		network: 'Cannot reach the server',
 		unknown: 'Something went wrong. Try again.'
 	}
