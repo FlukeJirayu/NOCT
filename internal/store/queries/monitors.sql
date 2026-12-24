@@ -46,6 +46,10 @@ GROUP BY mn.monitor_id;
 -- name: AddMonitorNotification :exec
 INSERT INTO monitor_notifications (monitor_id, notification_id) VALUES (?, ?);
 
+-- name: AttachMonitorNotification :exec
+-- Keeps a link that exists.
+INSERT INTO monitor_notifications (monitor_id, notification_id) VALUES (?, ?) ON CONFLICT DO NOTHING;
+
 -- name: ClearMonitorNotifications :exec
 DELETE FROM monitor_notifications WHERE monitor_id = ?;
 

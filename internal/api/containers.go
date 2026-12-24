@@ -20,6 +20,14 @@ const (
 	defaultTail   = 200
 )
 
+// logRanges are the values of the since parameter, as in the spec.
+var logRanges = map[string]time.Duration{
+	"15m": 15 * time.Minute,
+	"1h":  time.Hour,
+	"6h":  6 * time.Hour,
+	"24h": 24 * time.Hour,
+}
+
 // listTimeout bounds one container list. Docker can accept a connection and never
 // answer, and the pages that wait on the list would then never open. A variable so a
 // test can shorten it.
@@ -56,16 +64,17 @@ func (s *Server) StreamContainerLogs(context.Context, StreamContainerLogsRequest
 	return nil, errors.New("container logs are served by serveContainerLogs")
 }
 
-// logEvent is one line of a container's log or, when end is set, the end of that log.
+// logEvent is one SSE message about a container's log. kind is the event name: "line",
+// "cut" (the time range holds more lines than were sent) or "ended".
 type logEvent struct {
+	kind      string
 	container string
-	line      docker.Line
-	end       bool
+	line      docker.Line // for "line"
 }
 
 // serveContainerLogs streams the logs of one or more containers, merged, as SSE. One
 // request carries them all because a browser opens only about six per server. contract
-// has already authenticated the request and checked name and tail against the spec.
+// has already authenticated the request and checked the parameters against the spec.
 func (s *Server) serveContainerLogs(w http.ResponseWriter, r *http.Request) {
 	if s.Docker == nil {
 		writeProblemValue(w, errDockerOff)
@@ -75,6 +84,16 @@ func (s *Server) serveContainerLogs(w http.ResponseWriter, r *http.Request) {
 	tail := defaultTail
 	if v := r.URL.Query().Get("tail"); v != "" {
 		tail, _ = strconv.Atoi(v)
+	}
+	// The spec check reads only the first value.
+	if len(r.URL.Query()["since"]) > 1 {
+		writeProblem(w, http.StatusUnprocessableEntity, "Validation failed", "since must be given once")
+		return
+	}
+	var since time.Time
+	backlog := 0 // lines before opened that mean the range was cut; 0 without a range
+	if d, ok := logRanges[r.URL.Query().Get("since")]; ok {
+		since, backlog = time.Now().Add(-d), tail
 	}
 	n := int32(len(names))
 	defer s.logStreams.Add(-n)
@@ -86,7 +105,7 @@ func (s *Server) serveContainerLogs(w http.ResponseWriter, r *http.Request) {
 	ctx, release := s.Hub.Hold(r.Context(), ownerFrom(r.Context()))
 	defer release()
 
-	logs, err := s.openLogs(ctx, names, tail)
+	logs, err := s.openLogs(ctx, names, tail, since)
 	switch {
 	case errors.Is(err, docker.ErrNotFound), errors.Is(err, docker.ErrInvalidName):
 		writeProblem(w, http.StatusNotFound, "Container not found", "")
@@ -96,15 +115,19 @@ func (s *Server) serveContainerLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Docker picks the last tail lines after the request, so a busy container has some that
+	// are newer than it. The second covers Docker answering before it picks them.
+	opened := time.Now().Add(time.Second)
+
 	events := make(chan logEvent, 256)
 	var wg sync.WaitGroup
 	for i, name := range names {
 		wg.Go(func() {
 			if logs[i] != nil {
-				s.followLogs(ctx, name, logs[i], events)
+				s.followLogs(ctx, name, logs[i], opened, backlog, events)
 			}
 			select {
-			case events <- logEvent{container: name, end: true}:
+			case events <- logEvent{kind: "ended", container: name}:
 			case <-ctx.Done():
 			}
 		})
@@ -135,14 +158,13 @@ func (s *Server) serveContainerLogs(w http.ResponseWriter, r *http.Request) {
 				_ = rc.Flush()
 				return
 			}
-			kind, b := "line", []byte(nil)
-			if e.end {
-				kind = "ended"
+			var b []byte
+			if e.kind != "line" {
 				b, _ = json.Marshal(map[string]string{"container": e.container})
 			} else {
 				b, _ = json.Marshal(ContainerLogLine{Container: e.container, Time: e.line.Time, Stream: ContainerLogLineStream(e.line.Stream), Text: e.line.Text})
 			}
-			if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind, b); err != nil {
+			if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.kind, b); err != nil {
 				return
 			}
 			if len(events) == 0 { // flush once the backlog is written, not per line
@@ -156,12 +178,12 @@ func (s *Server) serveContainerLogs(w http.ResponseWriter, r *http.Request) {
 
 // openLogs opens every container's log at once. A log that cannot be opened is nil; the
 // error is set only when none could be.
-func (s *Server) openLogs(ctx context.Context, names []string, tail int) ([]*docker.LogStream, error) {
+func (s *Server) openLogs(ctx context.Context, names []string, tail int, since time.Time) ([]*docker.LogStream, error) {
 	logs := make([]*docker.LogStream, len(names))
 	errs := make([]error, len(names))
 	var wg sync.WaitGroup
 	for i, name := range names {
-		wg.Go(func() { logs[i], errs[i] = s.Docker.Logs(ctx, name, tail, time.Time{}, true) })
+		wg.Go(func() { logs[i], errs[i] = s.Docker.Logs(ctx, name, tail, since, true) })
 	}
 	wg.Wait()
 	var last error
@@ -179,20 +201,33 @@ func (s *Server) openLogs(ctx context.Context, names []string, tail int) ([]*doc
 // followLogs sends the lines of logs, and of the streams that replace it, until ctx ends
 // or the container stops. A Docker log stream can end while the container still runs: a
 // socket proxy drops requests that are idle too long (haproxy's default is 10 minutes).
-// It is then reopened from just after the last line seen.
-func (s *Server) followLogs(ctx context.Context, name string, logs *docker.LogStream, out chan<- logEvent) {
+// It is then reopened from just after the last line seen. With backlog set, a "cut" event
+// follows the line that is the backlog-th from before opened.
+func (s *Server) followLogs(ctx context.Context, name string, logs *docker.LogStream, opened time.Time, backlog int, out chan<- logEvent) {
+	send := func(e logEvent) error {
+		select {
+		case out <- e:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	since := time.Now()
+	old := 0 // lines from before opened
 	for {
 		_ = logs.Each(func(l docker.Line) error {
+			cut := false
 			if t, err := time.Parse(time.RFC3339Nano, l.Time); err == nil {
 				since = t.Add(time.Nanosecond)
+				if t.Before(opened) {
+					old++
+					cut = old == backlog
+				}
 			}
-			select {
-			case out <- logEvent{container: name, line: l}:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
+			if err := send(logEvent{kind: "line", container: name, line: l}); err != nil || !cut {
+				return err
 			}
+			return send(logEvent{kind: "cut", container: name})
 		})
 		_ = logs.Close()
 		select {

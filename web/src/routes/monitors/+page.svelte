@@ -7,14 +7,22 @@
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { Causes } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
+	import BulkBar from '#lib/components/bulk-bar.svelte';
 	import DeleteMonitorDialog from '#lib/components/delete-monitor-dialog.svelte';
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import MonitorRow from '#lib/components/monitor-row.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { alertsNobody, filterMonitors } from '#lib/monitor-list.js';
+	import {
+		alertsNobody,
+		filterMonitors,
+		pickedMonitors,
+		tickedAfterAction,
+		tickedAfterFilter
+	} from '#lib/monitor-list.js';
 	import { deleteMonitor, monitors, setPaused } from '#lib/monitors.svelte.js';
 	import { locale, t } from '#lib/strings.js';
 
@@ -51,6 +59,14 @@
 				rank[a.status] - rank[b.status] || a.name.localeCompare(b.name, locale, { numeric: true })
 		)
 	);
+	let ticked = $state<number[]>([]);
+	const picked = $derived(pickedMonitors(visible, ticked));
+	const allPicked = $derived(picked.length > 0 && picked.length === visible.length);
+	let selectAll = $state<HTMLElement | null>(null);
+	$effect(() => {
+		void [query, status, tag, notAlerting];
+		untrack(() => (ticked = tickedAfterFilter(visible, ticked)));
+	});
 	const causes = new Causes();
 	const troubledKey = $derived(
 		monitors.items
@@ -201,21 +217,46 @@
 				<Button variant="outline" onclick={clear}>{t.dashboard.clearFilters}</Button>
 			</div>
 		{:else}
-			<ul class="divide-y overflow-hidden panel">
-				{#each visible as m (m.id)}
-					<MonitorRow
-						{m}
-						cause={causes.of(m)}
-						ontoggle={() => toggle(m.id, m.name, m.status === 'paused')}
-						ondelete={() => {
-							deleting = { id: m.id, name: m.name };
-							deleteOpen = true;
-						}}
-					/>
-				{/each}
-			</ul>
+			<div class="overflow-hidden panel">
+				<label class="flex min-h-11 cursor-pointer items-center border-b text-sm">
+					<span class="flex w-11 shrink-0 justify-center">
+						<Checkbox
+							bind:ref={selectAll}
+							bind:checked={
+								() => allPicked, (on: boolean) => (ticked = on ? visible.map((m) => m.id) : [])
+							}
+							bind:indeterminate={() => picked.length > 0 && !allPicked, () => {}}
+						/>
+					</span>
+					<span class="pl-1">{t.bulk.selectAll(visible.length)}</span>
+				</label>
+				<ul class="divide-y">
+					{#each visible as m (m.id)}
+						<MonitorRow
+							{m}
+							cause={causes.of(m)}
+							selected={ticked.includes(m.id)}
+							onselect={(on) =>
+								(ticked = on ? [...ticked, m.id] : ticked.filter((x) => x !== m.id))}
+							ontoggle={() => toggle(m.id, m.name, m.status === 'paused')}
+							ondelete={() => {
+								deleting = { id: m.id, name: m.name };
+								deleteOpen = true;
+							}}
+						/>
+					{/each}
+				</ul>
+			</div>
 		{/if}
 	{/if}
+
+	<BulkBar
+		{picked}
+		returnTo={selectAll}
+		onclear={() => (ticked = [])}
+		ondone={(acted: number[], retry: number[]) =>
+			(ticked = tickedAfterAction(ticked, acted, retry))}
+	/>
 </main>
 
 {#if deleting}

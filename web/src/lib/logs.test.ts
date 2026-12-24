@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { logLevel, matchesLevel } from './logs.ts';
+import { logLevel, logsQuery, matchesLevel } from './logs.ts';
+
+void test('logsQuery: tail sizes the live tail, a range asks for the most lines', () => {
+	assert.equal(logsQuery(['web'], '200', ''), 'name=web&tail=200');
+	assert.equal(logsQuery(['web', 'db'], '200', '6h'), 'name=web&name=db&tail=1000&since=6h');
+});
 
 void test('logLevel reads the level word, whole words only', () => {
 	assert.equal(logLevel('level=ERROR msg="db down"'), 'error');
