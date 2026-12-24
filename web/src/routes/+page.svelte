@@ -283,7 +283,7 @@
 								href={resolve('/notifications')}
 								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-muted sm:px-4.5"
 							>
-								<span class="w-24 shrink-0">{@render warn(L.warn)}</span>
+								<span class="w-24 shrink-0"><StatusBadge status="warning" /></span>
 								<span class="min-w-0 flex-[1_1_18rem]">
 									<span class="block font-semibold">{L.noChannel}</span>
 									<span class="block text-status-pending">{L.noChannelBody}</span>
@@ -300,7 +300,7 @@
 								href={resolve('/containers/[name]', { name: c.name })}
 								class="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 hover:bg-muted sm:px-4.5"
 							>
-								<span class="w-24 shrink-0">{@render warn(L.warn)}</span>
+								<span class="w-24 shrink-0"><StatusBadge status="warning" /></span>
 								<span class="min-w-0 flex-[1_1_18rem]">
 									<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
 										<span class="font-mono text-[0.84375rem] font-semibold break-all">
