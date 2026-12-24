@@ -41,7 +41,7 @@ func (c *client) raw(method, path, body string) (int, Problem) {
 
 var monitorBodies = []string{
 	`{"name":"m","type":"http","intervalSeconds":60,"retryIntervalSeconds":60,"timeoutSeconds":10,"retries":1,"resendEveryChecks":0,"upsideDown":false,"tags":["a"],"notificationIds":[1],` +
-		`"http":{"url":"http://127.0.0.1:1","method":"POST","body":"x","headers":{"X-A":"1"},"acceptedStatusCodes":["200"],"maxRedirects":1,"keyword":"k","invertKeyword":false,"ignoreTls":false,"certExpiryAlert":true}}`,
+		`"http":{"url":"http://127.0.0.1:1","method":"POST","body":"x","headers":{"X-A":"1"},"acceptedStatusCodes":["200"],"maxRedirects":1,"keyword":"k","invertKeyword":false,"ignoreTls":false,"certExpiryAlert":true,"domainExpiryAlert":false}}`,
 	`{"name":"m","type":"tcp","tcp":{"host":"127.0.0.1","port":1}}`,
 	`{"name":"m","type":"ping","ping":{"host":"127.0.0.1","packets":1}}`,
 	`{"name":"m","type":"dns","dns":{"host":"localhost","recordType":"A","resolver":"127.0.0.1:1","expectedValue":"127.0.0.1"}}`,
