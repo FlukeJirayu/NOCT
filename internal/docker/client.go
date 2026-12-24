@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,6 +35,20 @@ func ValidName(name string) bool { return validName.MatchString(name) }
 type Client struct {
 	http *http.Client // no overall timeout: log streams stay open; callers pass deadlines
 	base string
+
+	failures atomic.Int64
+}
+
+// Failures counts the requests that failed since the start: no connection, a timeout, an
+// error status or an unreadable answer. A missing container is an answer, not a failure.
+func (c *Client) Failures() int64 { return c.failures.Load() }
+
+// failed counts err, unless the caller gave up on the request (a closed log page, shutdown).
+func (c *Client) failed(err error) error {
+	if !errors.Is(err, context.Canceled) {
+		c.failures.Add(1)
+	}
+	return err
 }
 
 // New returns a client for host (unix:///var/run/docker.sock, tcp://proxy:2375 or
@@ -75,7 +90,7 @@ func (c *Client) get(ctx context.Context, path string, q url.Values) (*http.Resp
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("docker unreachable: %w", unwrapURL(err))
+		return nil, c.failed(fmt.Errorf("docker unreachable: %w", unwrapURL(err)))
 	}
 	switch {
 	case res.StatusCode == http.StatusNotFound:
@@ -83,7 +98,7 @@ func (c *Client) get(ctx context.Context, path string, q url.Values) (*http.Resp
 		return nil, ErrNotFound
 	case res.StatusCode != http.StatusOK:
 		_ = res.Body.Close()
-		return nil, fmt.Errorf("docker answered HTTP %d", res.StatusCode)
+		return nil, c.failed(fmt.Errorf("docker answered HTTP %d", res.StatusCode))
 	}
 	return res, nil
 }
@@ -97,9 +112,12 @@ func unwrapURL(err error) error {
 	return err
 }
 
-func decode(res *http.Response, v any) error {
+func (c *Client) decode(res *http.Response, v any) error {
 	defer func() { _ = res.Body.Close() }()
-	return json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(v)
+	if err := json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(v); err != nil {
+		return c.failed(err)
+	}
+	return nil
 }
 
 // projectLabel is set by Docker Compose on every container it creates.
@@ -130,7 +148,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		Status string
 		Labels map[string]string
 	}
-	if err := decode(res, &raw); err != nil {
+	if err := c.decode(res, &raw); err != nil {
 		return nil, err
 	}
 	out := make([]Container, 0, len(raw))
@@ -187,7 +205,7 @@ func (c *Client) Inspect(ctx context.Context, name string) (State, error) {
 		Config     struct{ Tty bool }
 		HostConfig struct{ Memory int64 }
 	}
-	if err := decode(res, &raw); err != nil {
+	if err := c.decode(res, &raw); err != nil {
 		return State{}, err
 	}
 	// The Engine also resolves a unique id prefix, so "db" can match a container whose id
@@ -226,7 +244,7 @@ func (c *Client) Memory(ctx context.Context, name string) (int64, error) {
 			}
 		} `json:"memory_stats"`
 	}
-	if err := decode(res, &raw); err != nil {
+	if err := c.decode(res, &raw); err != nil {
 		return 0, err
 	}
 	m := raw.Memory

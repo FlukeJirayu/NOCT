@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/check"
@@ -59,6 +60,7 @@ type Writer struct {
 	in       chan Beat
 	sync     chan chan error
 	done     chan struct{}
+	failures atomic.Int64
 }
 
 // NewWriter makes a writer. onCommit, if set, runs after each committed batch (for SSE);
@@ -75,6 +77,9 @@ func (w *Writer) Sync() error {
 	w.sync <- ack
 	return <-ack
 }
+
+// Failures counts the transactions that failed since the start, retries included.
+func (w *Writer) Failures() int64 { return w.failures.Load() }
 
 // Add queues b. It blocks only when the writer is far behind.
 func (w *Writer) Add(b Beat) { w.in <- b }
@@ -100,6 +105,7 @@ func (w *Writer) Run() {
 			if err := w.st.Tx(context.Background(), func(q *store.Queries) error { return write(q, next) }); err != nil {
 				w.log.Error("write heartbeats, will retry", "beats", len(batch), "err", err)
 				failed = true
+				w.failures.Add(1)
 				batch = w.trim(batch, maxPending)
 				return
 			}

@@ -35,6 +35,14 @@ DELETE FROM monitors WHERE id = ?;
 -- name: ListMonitorNotificationIDs :many
 SELECT notification_id FROM monitor_notifications WHERE monitor_id = ? ORDER BY notification_id;
 
+-- name: CountMonitorChannels :many
+-- Channels per monitor, and how many of them failed their last delivery. A monitor
+-- without channels has no row.
+SELECT mn.monitor_id, COUNT(*) AS channels, COUNT(n.last_error) AS failing
+FROM monitor_notifications mn
+JOIN notifications n ON n.id = mn.notification_id
+GROUP BY mn.monitor_id;
+
 -- name: AddMonitorNotification :exec
 INSERT INTO monitor_notifications (monitor_id, notification_id) VALUES (?, ?);
 

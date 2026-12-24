@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/store"
@@ -25,10 +27,14 @@ const (
 // provider accepted a message but before the job row is deleted sends it again. While the
 // database refuses writes, outcomes are kept in memory, so only a restart sends it again.
 type Worker struct {
+	BaseURL string // where users open Noct, no trailing slash; "" sends alerts without a link
+
 	st     *store.Store
 	client *http.Client
 	log    *slog.Logger
 	wake   chan struct{}
+
+	sent, failed atomic.Int64 // jobs finished since the start; see Totals
 
 	mu       sync.Mutex
 	inflight map[int64]bool    // notification id; one job per channel at a time keeps order
@@ -48,6 +54,10 @@ func New(st *store.Store, client *http.Client, log *slog.Logger) *Worker {
 	return &Worker{st: st, client: client, log: log, wake: make(chan struct{}, 1), inflight: map[int64]bool{}, unsaved: map[int64]outcome{}}
 }
 
+// Totals counts the queued jobs finished since the start: sent, and failed for good. An
+// attempt that will be retried is in neither.
+func (w *Worker) Totals() (sent, failed int64) { return w.sent.Load(), w.failed.Load() }
+
 // Wake makes Run look for due jobs now instead of at the next poll. Never blocks.
 func (w *Worker) Wake() {
 	select {
@@ -60,6 +70,7 @@ func (w *Worker) Wake() {
 func (w *Worker) Send(ctx context.Context, typ, config string, e Event) error {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
+	e.URL = pageURL(w.BaseURL, e)
 	bad := func(err error) error { return fmt.Errorf("bad stored config: %w", err) }
 	switch typ {
 	case "discord":
@@ -67,13 +78,13 @@ func (w *Worker) Send(ctx context.Context, typ, config string, e Event) error {
 		if err := json.Unmarshal([]byte(config), &c); err != nil {
 			return bad(err)
 		}
-		return sendDiscord(ctx, w.client, c, Text(e))
+		return sendDiscord(ctx, w.client, c, Text(e), e.URL)
 	case "telegram":
 		var c TelegramConfig
 		if err := json.Unmarshal([]byte(config), &c); err != nil {
 			return bad(err)
 		}
-		return sendTelegram(ctx, w.client, c, Text(e))
+		return sendTelegram(ctx, w.client, c, Text(e), e.URL)
 	case "webhook":
 		var c WebhookConfig
 		if err := json.Unmarshal([]byte(config), &c); err != nil {
@@ -85,7 +96,7 @@ func (w *Worker) Send(ctx context.Context, typ, config string, e Event) error {
 		if err := json.Unmarshal([]byte(config), &c); err != nil {
 			return bad(err)
 		}
-		return sendEmail(ctx, c, Text(e))
+		return sendEmail(ctx, c, withLink(Text(e), e.URL, math.MaxInt))
 	default:
 		return fmt.Errorf("channel type %q is not supported yet", typ)
 	}
@@ -172,6 +183,7 @@ func (w *Worker) deliver(ctx context.Context, j store.DueNotifyJobsRow) {
 	var e Event
 	if err := json.Unmarshal([]byte(j.Payload), &e); err != nil {
 		w.log.Error("drop unreadable notify job", "job", j.ID, "err", err)
+		w.failed.Add(1)
 		finish(outcome{save: func(q *store.Queries) error { return q.DeleteNotifyJob(db, j.ID) }})
 		return
 	}
@@ -190,7 +202,10 @@ func (w *Worker) deliver(ctx context.Context, j store.DueNotifyJobsRow) {
 		return
 	}
 	result := store.SetNotificationErrorParams{ID: j.NotificationID} // sent: clears the error
-	if err != nil {
+	if err == nil {
+		w.sent.Add(1)
+	} else {
+		w.failed.Add(1)
 		w.log.Error("notify gave up", "notification", j.NotificationID, "job", j.ID, "event", e.Event, "err", err)
 		msg, at := err.Error(), now.UnixMilli()
 		result.Error, result.At = &msg, &at

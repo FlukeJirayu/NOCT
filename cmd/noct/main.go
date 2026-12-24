@@ -128,6 +128,7 @@ func main() {
 	go func() { server.Memory.Run(ctx, time.Minute); close(memoryDone) }()
 
 	server.Notifier = notify.New(st, &http.Client{}, log) // Send sets the 15s timeout
+	server.Notifier.BaseURL = cfg.BaseURL()
 	notifyDone := make(chan struct{})
 	go func() { server.Notifier.Run(ctx); close(notifyDone) }()
 	writer := stats.NewWriter(st, log, func(b []stats.Beat) {
@@ -135,6 +136,7 @@ func main() {
 		server.Notifier.Wake()
 	})
 	go writer.Run()
+	server.Writer = writer
 	server.Runner = runner.New(ctx, st, writer, check.NewChecker(dc, server.Memory.Latest).Probe, log)
 	if err := server.Runner.Start(); err != nil {
 		log.Error("load monitors", "err", err)

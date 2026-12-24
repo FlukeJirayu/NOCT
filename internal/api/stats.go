@@ -24,7 +24,11 @@ func pct(up, down int64) *float32 {
 	if up+down == 0 {
 		return nil
 	}
-	v := float32(math.Round(float64(up)/float64(up+down)*10000) / 100)
+	return ratioPct(float64(up) / float64(up+down))
+}
+
+func ratioPct(r float64) *float32 {
+	v := float32(math.Round(r*10000)/100 + 0) // + 0 turns -0 into 0
 	return &v
 }
 

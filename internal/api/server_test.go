@@ -62,6 +62,7 @@ func newTestServerDocker(t *testing.T, publicURL string, tls bool, dc *docker.Cl
 	go s.Notifier.Run(ctx)
 	w := stats.NewWriter(st, log, func(b []stats.Beat) { s.PublishBeats(b); s.Notifier.Wake() })
 	go w.Run()
+	s.Writer = w
 	s.Runner = runner.New(ctx, st, w, check.NewChecker(dc, s.Memory.Latest).Probe, log)
 	if err := s.Runner.Start(); err != nil {
 		t.Fatal(err)

@@ -206,6 +206,7 @@ func TestMetrics(t *testing.T) {
 	b, _ := io.ReadAll(res.Body)
 	_ = res.Body.Close()
 	body := string(b)
+	parseMetrics(t, body)
 	for _, want := range []string{
 		`noct_build_info{version="test"} 1`,
 		`noct_monitor_up{id="1",name="Shop \"main\" \\ site",type="push"} 0`,

@@ -24,6 +24,7 @@ import (
 	"github.com/FlukeJirayu/NOCT/internal/notify"
 	"github.com/FlukeJirayu/NOCT/internal/realtime"
 	"github.com/FlukeJirayu/NOCT/internal/runner"
+	"github.com/FlukeJirayu/NOCT/internal/stats"
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
@@ -38,6 +39,7 @@ type Server struct {
 	// SetupToken is what Setup requires while no user exists. Empty refuses every setup.
 	SetupToken string
 	Runner     *runner.Runner
+	Writer     *stats.Writer
 	Hub        *realtime.Hub
 	Notifier   *notify.Worker
 	Docker     *docker.Client // nil when DOCKER_HOST is unset
