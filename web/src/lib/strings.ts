@@ -447,7 +447,7 @@ const th = {
 		levelWarn: 'Warning และ error',
 		levelError: 'Error เท่านั้น',
 		range: 'ช่วงเวลา',
-		rangeLive: 'Live tail',
+		rangeLive: 'ติดตาม log สด',
 		ranges: {
 			'15m': '15 นาทีล่าสุด',
 			'1h': '1 ชั่วโมงล่าสุด',

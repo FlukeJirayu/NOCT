@@ -200,6 +200,13 @@
 		lastTop = box.scrollTop;
 	}
 
+	// The one note that lines are missing. The viewer's own limit drops lines of any container.
+	const missing = $derived.by(() => {
+		if (trimmed) return L.trimmed(MAX_LINES);
+		const names = picked ? cut.filter((n) => n === picked) : cut;
+		if (!names.length) return '';
+		return L.cut(MAX_TAIL, merged ? names.map((n) => labels.get(n)?.text ?? n).join(', ') : '');
+	});
 	const emptyText = $derived.by(() => {
 		if (lines.length) return L.noMatch;
 		if (status === 'connecting') return L.loading;
@@ -229,10 +236,8 @@
 		{#if merged && status === 'live' && ended.length}
 			<p class="text-sm text-muted-foreground">{L.someEnded(ended.join(', '))}</p>
 		{/if}
-		{#if cut.length && !trimmed}
-			<p role="status" class="min-w-0 text-sm break-words text-muted-foreground">
-				{L.cut(MAX_TAIL, merged ? cut.map((n) => labels.get(n)?.text ?? n).join(', ') : '')}
-			</p>
+		{#if missing}
+			<p role="status" class="min-w-0 text-sm break-words text-muted-foreground">{missing}</p>
 		{/if}
 		{#if gone.length}
 			<p role="alert" class="min-w-0 text-sm break-words text-status-pending">
@@ -325,7 +330,6 @@
 			style:overflow-anchor={follow ? 'none' : 'auto'}
 			class="h-full overflow-auto rounded-xl border bg-card p-3 font-mono text-xs leading-5"
 		>
-			{#if trimmed}<p class="mb-2 text-muted-foreground">{L.trimmed(MAX_LINES)}</p>{/if}
 			{#if shown.length === 0}
 				<p class="text-muted-foreground">{emptyText}</p>
 			{/if}
