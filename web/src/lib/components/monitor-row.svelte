@@ -30,11 +30,12 @@
 <li class="flex items-center {m.status === 'down' ? 'bg-status-down/10' : ''}">
 	<a
 		href={resolve('/monitors/[id]', { id: String(m.id) })}
-		class="grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 py-3 pl-4 -outline-offset-2 hover:bg-accent/50 sm:pl-6 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_13rem_8.5rem]
-			{paused ? 'opacity-60' : ''}"
+		class="grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 py-3 pl-4 -outline-offset-2 hover:bg-accent/50 sm:pl-6 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_13rem_8.5rem]"
 	>
 		<span class="min-w-0">
-			<span class="block truncate font-semibold">{m.name}</span>
+			<span class="block truncate font-semibold {paused ? 'text-muted-foreground' : ''}">
+				{m.name}
+			</span>
 			<span class="block truncate text-[0.8125rem] text-muted-foreground">
 				{t.typeShort[m.type]} · {m.target}
 			</span>
