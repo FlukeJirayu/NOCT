@@ -5,6 +5,7 @@
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Circle from '@lucide/svelte/icons/circle';
 	import Activity from '@lucide/svelte/icons/activity';
+	import CalendarCheck from '@lucide/svelte/icons/calendar-check';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CirclePause from '@lucide/svelte/icons/circle-pause';
 	import CircleX from '@lucide/svelte/icons/circle-x';
@@ -26,11 +27,12 @@
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import type { Cell } from '#lib/status-grid.js';
-	import { outageTrend, ramTrend } from '#lib/trend.js';
+	import { outageTrend, ramTrend, sparkRange, verdict } from '#lib/trend.js';
 	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
 	type Change = components['schemas']['RecentChange'];
+	type Overview = components['schemas']['Overview'];
 
 	let { data }: PageProps = $props();
 	const L = t.overview;
@@ -76,17 +78,28 @@
 		end = now;
 	}
 
+	let overview = $state<Overview | null>(null); // kept when a later request fails
+	let overviewFailed = $state(false);
+
+	async function loadOverview() {
+		const { data: latest } = await api.GET('/overview').catch(() => ({ data: undefined }));
+		overviewFailed = !latest;
+		if (latest) overview = latest;
+	}
+
 	// Again whenever a monitor changes status, and each minute so old outages drop out.
 	const statuses = $derived(monitors.items.map((m) => `${m.id}:${m.status}`).join());
 	$effect(() => {
 		void statuses;
 		void loadChanges();
+		void loadOverview();
 	});
 	$effect(() => {
 		const timer = setInterval(() => {
 			if (document.hidden) return;
 			void invalidate('app:memory');
 			void loadChanges();
+			void loadOverview();
 		}, MINUTE);
 		return () => clearInterval(timer);
 	});
@@ -125,6 +138,44 @@
 	const noChannel = $derived(!noMonitors && data.channels?.length === 0);
 	const problems = $derived(troubled.length + heavy.length + (noChannel ? 1 : 0));
 	const warnCount = $derived(problems - downCount);
+
+	const M = L.metrics;
+	const overviewLoading = $derived(!overview && !overviewFailed);
+	const overviewMessage = $derived(!overview && overviewFailed ? t.detail.loadFailed : undefined);
+	const response = $derived(overview?.points.map((p) => p.avgResponseMs) ?? []);
+	const responseRange = $derived(sparkRange(response));
+	const uptime = $derived(overview?.points.map((p) => p.uptime) ?? []);
+	const uptimeRange = $derived(sparkRange(uptime));
+	const responseDelta = $derived.by(() => {
+		const n = overview?.change.avgResponseMs ?? null;
+		if (n === null) return null;
+		const v = verdict(n, 'lower');
+		const ms = t.monitor.ms(Math.abs(n));
+		return {
+			n,
+			text: v === 'same' ? L.delta.none : v === 'better' ? L.delta.faster(ms) : L.delta.slower(ms),
+			label: L.delta.sameMonitors
+		};
+	});
+	const uptimeDelta = $derived.by(() => {
+		const n = overview?.change.uptime ?? null;
+		if (n === null) return null;
+		const v = verdict(n, 'higher');
+		return {
+			n,
+			text: v === 'same' ? L.delta.none : L.delta.points(n),
+			label: v === 'same' ? L.delta.sameMonitors : `${L.delta[v]}, ${L.delta.sameMonitors}`
+		};
+	});
+	// Why there is a dash in place of a number.
+	const noUptime = $derived(noMonitors ? t.home.empty : M.noResults);
+	const noResponse = $derived(
+		noMonitors
+			? t.home.empty
+			: monitors.loaded && !monitors.items.some((m) => m.type === 'http')
+				? M.noHttp
+				: M.noResponse
+	);
 
 	const T = L.tiles;
 
@@ -424,9 +475,8 @@
 	{/if}
 
 	{#if !noMonitors}
-		<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+		<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
 			<StatTile
-				class="max-sm:col-span-2"
 				label={T.health}
 				value={health === null ? '–' : `${health}%`}
 				sub={!monitors.loaded ? undefined : active ? T.healthOf(up, active) : T.allPaused}
@@ -468,6 +518,19 @@
 				icon={CircleX}
 				tone="down"
 				strong={downCount > 0}
+			/>
+			<StatTile
+				label={M.uptime30d}
+				value={overview?.uptime30d == null ? '–' : `${overview.uptime30d}%`}
+				sub={overview
+					? overview.uptime30d === null
+						? t.monitor.noData
+						: M.tileScope
+					: overviewFailed
+						? M.tileFailed
+						: undefined}
+				href={resolve('/monitors')}
+				icon={CalendarCheck}
 			/>
 		</div>
 	{/if}
@@ -529,6 +592,61 @@
 			</dl>
 		</section>
 	{/if}
+
+	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+		<MetricCard
+			title={M.response}
+			value={overview?.current.avgResponseMs ?? '–'}
+			unit={overview?.current.avgResponseMs == null ? undefined : 'ms'}
+			sub={overview?.current.avgResponseMs == null ? noResponse : M.httpOnly}
+			delta={responseDelta}
+			loading={overviewLoading}
+			message={overviewMessage}
+		>
+			{#if responseRange}
+				<Sparkline
+					values={response}
+					label={M.hourly(
+						M.response,
+						t.monitor.ms(responseRange.min),
+						t.monitor.ms(responseRange.max)
+					)}
+				/>
+			{/if}
+		</MetricCard>
+
+		<MetricCard
+			title={M.uptime}
+			value={overview?.current.uptime ?? '–'}
+			unit={overview?.current.uptime == null ? undefined : '%'}
+			sub={overview?.current.uptime == null ? noUptime : M.allTypes}
+			delta={uptimeDelta}
+			loading={overviewLoading}
+			message={overviewMessage}
+		>
+			{#if uptimeRange}
+				<Sparkline
+					values={uptime}
+					label={M.hourly(M.uptimeLine, `${uptimeRange.min}%`, `${uptimeRange.max}%`)}
+				/>
+			{/if}
+		</MetricCard>
+
+		<MetricCard
+			class="sm:max-lg:col-span-2"
+			title={M.slowest}
+			value={overview?.slowest?.avgResponseMs ?? '–'}
+			unit={overview?.slowest ? 'ms' : undefined}
+			sub={overview?.slowest?.name ?? noResponse}
+			href={overview?.slowest ? monitorUrl(overview.slowest.id) : undefined}
+			loading={overviewLoading}
+			message={overviewMessage}
+		>
+			{#if overview?.slowest}
+				<p class="text-xs text-muted-foreground">{M.httpOnly}</p>
+			{/if}
+		</MetricCard>
+	</div>
 
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
 		<MetricCard

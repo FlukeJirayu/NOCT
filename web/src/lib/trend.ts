@@ -46,16 +46,32 @@ export function outageTrend(
 	return { hours, count, delta: comparable ? count - before : null };
 }
 
+// How to read a change: a lower response time is better, a higher uptime is better.
+export function verdict(change: number, better: 'lower' | 'higher') {
+	if (change === 0) return 'same';
+	return change < 0 === (better === 'lower') ? 'better' : 'worse';
+}
+
+// The values that exist and their range, or null when there are too few to draw a line.
+export function sparkRange(values: (number | null)[]) {
+	const known = values.filter((v) => v !== null);
+	return known.length < 2 ? null : { min: Math.min(...known), max: Math.max(...known) };
+}
+
 // An SVG path through values, in a box of the given size. Low values sit at the bottom.
-export function sparkPath(values: number[], width: number, height: number) {
-	if (values.length < 2) return '';
-	const min = Math.min(...values);
-	const span = Math.max(...values) - min;
+// null leaves a gap; a value with a gap on both sides becomes a dot.
+export function sparkPath(values: (number | null)[], width: number, height: number) {
+	const range = sparkRange(values);
+	if (!range) return '';
+	const span = range.max - range.min;
 	const step = width / (values.length - 1);
+	const known = (i: number) => (values[i] ?? null) !== null;
 	return values
-		.map((v, i) => {
-			const y = span ? height - ((v - min) / span) * height : height / 2;
-			return `${i ? 'L' : 'M'}${(i * step).toFixed(1)} ${y.toFixed(1)}`;
+		.flatMap((v, i) => {
+			if (v === null) return [];
+			const y = span ? height - ((v - range.min) / span) * height : height / 2;
+			const point = `${known(i - 1) ? 'L' : 'M'}${(i * step).toFixed(1)} ${y.toFixed(1)}`;
+			return known(i - 1) || known(i + 1) ? point : `${point} h0`;
 		})
 		.join(' ');
 }

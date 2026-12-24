@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { outageTrend, ramTrend, sparkPath } from './trend.ts';
+import { outageTrend, ramTrend, sparkPath, sparkRange, verdict } from './trend.ts';
 
 const HOUR = 3_600_000;
 const now = Date.parse('2026-12-24T12:00:00Z');
@@ -60,4 +60,27 @@ void test('outageTrend puts the 24 and 48 hour edges in the day before and outsi
 void test('ramTrend takes the reading nearest to 24 hours ago, within 30 minutes', () => {
 	assert.equal(ramTrend([at(24.4, 10), at(24.1, 40), at(0, 50)], 100, now).delta, 10);
 	assert.equal(ramTrend([at(24.6, 10), at(0, 50)], 100, now).delta, null);
+});
+
+void test('sparkPath leaves a gap for null and draws a lone value as a dot', () => {
+	assert.equal(
+		sparkPath([null, 0, 10, null, 5, null], 100, 20),
+		'M20.0 20.0 L40.0 0.0 M80.0 10.0 h0'
+	);
+	assert.equal(sparkPath([null, 7, null], 100, 20), '');
+});
+
+void test('sparkRange skips null instead of reading it as 0', () => {
+	assert.deepEqual(sparkRange([null, 80, null, 120]), { min: 80, max: 120 });
+	assert.equal(sparkRange([null, 80]), null);
+	assert.equal(sparkRange([]), null);
+});
+
+void test('verdict reads a change by which direction is better', () => {
+	assert.equal(verdict(-12, 'lower'), 'better');
+	assert.equal(verdict(12, 'lower'), 'worse');
+	assert.equal(verdict(-0.3, 'higher'), 'worse');
+	assert.equal(verdict(0.3, 'higher'), 'better');
+	assert.equal(verdict(0, 'higher'), 'same');
+	assert.equal(verdict(-0, 'lower'), 'same');
 });

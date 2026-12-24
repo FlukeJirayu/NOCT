@@ -49,7 +49,29 @@ const th = {
 		delta: {
 			points: (n: number) => `${n > 0 ? '+' : ''}${n} จุด`,
 			count: (n: number) => `${n > 0 ? '+' : ''}${n}`,
-			vsDayBefore: 'เทียบกับ 24 ชม. ก่อนหน้า'
+			vsDayBefore: 'เทียบกับ 24 ชม. ก่อนหน้า',
+			faster: (ms: string) => `เร็วขึ้น ${ms}`,
+			slower: (ms: string) => `ช้าลง ${ms}`,
+			none: 'ไม่เปลี่ยน',
+			better: 'ดีขึ้น',
+			worse: 'แย่ลง',
+			sameMonitors: 'เทียบกับ 24 ชม. ก่อนหน้า นับเฉพาะ monitor ที่มีข้อมูลทั้งสองช่วง'
+		},
+		metrics: {
+			response: 'Response เฉลี่ย',
+			uptime: 'Uptime 24 ชม.',
+			uptime30d: 'Uptime 30 วัน',
+			slowest: 'Monitor ที่ช้าสุด',
+			httpOnly: 'เฉพาะ monitor แบบ HTTP · 24 ชม. ที่ผ่านมา',
+			allTypes: 'monitor ทุกชนิด · 24 ชม. ที่ผ่านมา',
+			tileScope: 'monitor ทุกชนิด',
+			tileFailed: 'โหลดไม่สำเร็จ',
+			noHttp: 'ยังไม่มี monitor แบบ HTTP',
+			noResults: 'ไม่มีผลการเช็คใน 24 ชม. ที่ผ่านมา',
+			noResponse: 'ไม่มีการเช็ค HTTP ที่สำเร็จใน 24 ชม. ที่ผ่านมา',
+			uptimeLine: 'Uptime',
+			hourly: (what: string, min: string, max: string) =>
+				`${what} รายชั่วโมง ใน 24 ชม. ที่ผ่านมา ต่ำสุด ${min} สูงสุด ${max}`
 		},
 		health: {
 			title: 'สุขภาพ service',
@@ -64,7 +86,7 @@ const th = {
 		},
 		tiles: {
 			health: 'สุขภาพ',
-			healthOf: (up: number, active: number) => `ปกติ ${up} จาก ${active} ตัวที่ทำงาน`,
+			healthOf: (up: number, active: number) => `${up} จาก ${active} ตัวที่ทำงาน`,
 			allPaused: 'ไม่มีตัวที่กำลังเช็ก',
 			paused: (n: number) => (n ? `พักไว้ ${n}` : 'ไม่มีที่พักไว้'),
 			pending: (n: number) => `รอผล ${n}`,
@@ -607,7 +629,29 @@ const en: typeof th = {
 		delta: {
 			points: (n: number) => `${n > 0 ? '+' : ''}${n} pts`,
 			count: (n: number) => `${n > 0 ? '+' : ''}${n}`,
-			vsDayBefore: 'compared with the 24 h before'
+			vsDayBefore: 'compared with the 24 h before',
+			faster: (ms: string) => `${ms} faster`,
+			slower: (ms: string) => `${ms} slower`,
+			none: 'No change',
+			better: 'better',
+			worse: 'worse',
+			sameMonitors: 'compared with the 24 h before, only monitors with data in both'
+		},
+		metrics: {
+			response: 'Average response',
+			uptime: 'Uptime 24 h',
+			uptime30d: 'Uptime 30 d',
+			slowest: 'Slowest monitor',
+			httpOnly: 'HTTP monitors only · last 24 h',
+			allTypes: 'All monitor types · last 24 h',
+			tileScope: 'All monitor types',
+			tileFailed: 'Failed to load',
+			noHttp: 'No HTTP monitors yet',
+			noResults: 'No check results in the last 24 h',
+			noResponse: 'No successful HTTP check in the last 24 h',
+			uptimeLine: 'Uptime',
+			hourly: (what: string, min: string, max: string) =>
+				`${what} per hour in the last 24 h, lowest ${min}, highest ${max}`
 		},
 		health: {
 			title: 'Service health',

@@ -14,25 +14,14 @@
 		// signal: the label says what the number counts.
 		tone?: 'up' | 'down' | 'pending';
 		strong?: boolean;
-		class?: string;
 	};
-	let {
-		label,
-		value,
-		sub,
-		tail,
-		href,
-		icon: Icon,
-		tone,
-		strong,
-		class: cls = ''
-	}: Props = $props();
+	let { label, value, sub, tail, href, icon: Icon, tone, strong }: Props = $props();
 
 	const colour = { up: 'text-status-up', down: 'text-status-down', pending: 'text-status-pending' };
 </script>
 
 <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller passes a resolve()d href -->
-<a {href} class="block min-w-0 panel px-4 py-3.5 hover:bg-muted {cls}">
+<a {href} class="block min-w-0 panel px-4 py-3.5 hover:bg-muted">
 	<span class="flex items-center gap-1.5">
 		<Icon
 			class="size-3.5 shrink-0 {tone ? colour[tone] : 'text-muted-foreground'}"
