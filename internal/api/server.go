@@ -78,8 +78,9 @@ func NewHandler(s *Server) (http.Handler, error) {
 	h := HandlerWithOptions(strict, StdHTTPServerOptions{
 		BaseURL:    basePath,
 		BaseRouter: http.NewServeMux(),
+		// The spec check has passed, but it reads only the first value of a repeated parameter.
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			writeProblem(w, http.StatusBadRequest, "Bad request", err.Error())
+			writeProblem(w, http.StatusUnprocessableEntity, "Validation failed", err.Error())
 		},
 	})
 	// /events streams, so it bypasses the strict handler (which buffers); contract still
