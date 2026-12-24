@@ -1,6 +1,7 @@
 import { invalidateAll } from '$app/navigation';
 import { api, apiBase } from '#lib/api/client.js';
 import type { components } from '#lib/api/schema.js';
+import { bulkProblem, type BulkProblem } from '#lib/monitor-list.js';
 
 type Summary = components['schemas']['MonitorSummary'];
 type Heartbeat = components['schemas']['HeartbeatEvent'];
@@ -139,6 +140,35 @@ class MonitorStore {
 export const monitors = new MonitorStore();
 addEventListener('pagehide', () => monitors.pagehide());
 addEventListener('pageshow', (e) => monitors.pageshow(e));
+
+const BULK_MAX = 500; // BulkInput.ids maxItems
+
+// One action on many monitors. problem: the request for the ids in unsure did not work as a
+// whole, and later ones were not sent. Any other failed request is an error of each monitor.
+export async function bulk(
+	action: components['schemas']['BulkInput']['action'],
+	ids: number[],
+	notificationIds?: number[]
+): Promise<components['schemas']['BulkResult'] & { problem?: BulkProblem; unsure: number[] }> {
+	const all: Awaited<ReturnType<typeof bulk>> = { done: [], failed: [], unsure: [] };
+	for (let i = 0; i < ids.length; i += BULK_MAX) {
+		const part = ids.slice(i, i + BULK_MAX);
+		const { data, error, response } = await api
+			.POST('/monitors/bulk', { body: { action, ids: part, notificationIds } })
+			.catch(() => ({ data: undefined, error: undefined, response: undefined }));
+		if (!data) {
+			all.problem = bulkProblem(response?.status, error);
+			if (all.problem) {
+				all.unsure = ids.slice(i);
+				break;
+			}
+		}
+		all.done.push(...(data?.done ?? []));
+		all.failed.push(...(data?.failed ?? part.map((id) => ({ id, reason: 'error' as const }))));
+	}
+	void monitors.refetch(); // the server drops a stream that falls behind in a burst of events
+	return all;
+}
 
 // Both return whether the server did it.
 export async function setPaused(monitorId: number, paused: boolean): Promise<boolean> {
