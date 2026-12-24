@@ -44,7 +44,7 @@ func sendDiscord(ctx context.Context, c *http.Client, cfg DiscordConfig, text, l
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.Do(req)
 	if err != nil {
-		return stripURL(err)
+		return clientError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode/100 == 2 {
@@ -55,20 +55,7 @@ func sendDiscord(ctx context.Context, c *http.Client, cfg DiscordConfig, text, l
 		Message string `json:"message"`
 	}
 	if json.Unmarshal(raw, &reply) == nil && reply.Message != "" {
-		return fmt.Errorf("%s: %s", resp.Status, reply.Message)
+		return fmt.Errorf("%s: %s", statusText(resp.StatusCode), reply.Message)
 	}
-	return errors.New(resp.Status)
-}
-
-// stripURL drops the request URL from client errors: the webhook token is in its path,
-// and the error ends up in logs, lastError and the test endpoint's reply.
-func stripURL(err error) error {
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		if ue.Timeout() {
-			return errors.New("timeout")
-		}
-		return ue.Err
-	}
-	return err
+	return errors.New(statusText(resp.StatusCode))
 }
