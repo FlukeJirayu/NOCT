@@ -11,6 +11,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import LanguageToggle from '#lib/components/language-toggle.svelte';
 	import LiveStatus from '#lib/components/live-status.svelte';
+	import SearchDialog from '#lib/components/search-dialog.svelte';
+	import SearchTrigger from '#lib/components/search-trigger.svelte';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { t } from '#lib/strings.js';
@@ -56,7 +58,7 @@
 				<Menu />
 			</Button>
 			<a href={resolve('/')} class="rounded-sm" aria-label={t.appName}><AppLogo /></a>
-			<div class="ml-auto"><LiveStatus /></div>
+			<div class="ml-auto flex items-center gap-1 sm:gap-3"><SearchTrigger /><LiveStatus /></div>
 		</header>
 		<div class="min-w-0">{@render children()}</div>
 	</div>
@@ -72,6 +74,7 @@
 			/>
 		</Dialog.Content>
 	</Dialog.Root>
+	<SearchDialog />
 {:else}
 	<div class="fixed top-3 right-3 flex gap-1"><LanguageToggle /><ThemeToggle /></div>
 	{@render children()}
