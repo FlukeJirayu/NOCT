@@ -1,4 +1,5 @@
 import CircleCheck from '@lucide/svelte/icons/circle-check';
+import CircleMinus from '@lucide/svelte/icons/circle-minus';
 import CircleX from '@lucide/svelte/icons/circle-x';
 import Clock from '@lucide/svelte/icons/clock';
 import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -19,5 +20,8 @@ export const statusLook = {
 		color: 'var(--status-maintenance)'
 	},
 	paused: { icon: CirclePause, cls: 'text-status-paused', color: 'var(--status-paused)' },
+	// Outages that are over: the monitor recovered, or something else ended it.
+	resolved: { icon: CircleCheck, cls: 'text-muted-foreground', color: 'var(--muted-foreground)' },
+	ended: { icon: CircleMinus, cls: 'text-muted-foreground', color: 'var(--muted-foreground)' },
 	warning: { icon: TriangleAlert, cls: 'text-status-pending', color: 'var(--status-pending)' }
 };

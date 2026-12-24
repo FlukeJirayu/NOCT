@@ -32,8 +32,8 @@ class MonitorStore {
 	items = $state<Summary[]>([]);
 	loaded = $state(false);
 	updatedAt = $state<number | null>(null); // the last event or fetch
-	#live = $state(false); // the stream is open and the list was fetched since it opened
-	#lostAt = $state(0); // when #live ended, or the stream was started
+	live = $state(false); // the stream is open and the list was fetched since it opened
+	#lostAt = $state(0); // when live ended, or the stream was started
 	#now = $state(0);
 	#heardAt = $state(0); // when the stream last sent anything, or was opened
 	#paused = $state(false); // no stream: see MAX_STREAMS and WAIT_MS
@@ -43,7 +43,7 @@ class MonitorStore {
 	counts = $derived(countStatuses(this.items.map((m) => m.status)));
 	kind = $derived(
 		liveKind({
-			live: this.#live,
+			live: this.live,
 			paused: this.#paused,
 			first: this.updatedAt === null,
 			healthy: this.#healthy,
@@ -111,7 +111,7 @@ class MonitorStore {
 					this.updatedAt = Date.now();
 				}
 				if (data && health) {
-					if (opened && opened === this.#opened) this.#live = true;
+					if (opened && opened === this.#opened) this.live = true;
 				} else if (this.#opened) {
 					this.#lost();
 					clearTimeout(this.#retry);
@@ -255,8 +255,8 @@ class MonitorStore {
 	}
 
 	#lost() {
-		if (this.#live) this.#lostAt = this.#now = Date.now();
-		this.#live = false;
+		if (this.live) this.#lostAt = this.#now = Date.now();
+		this.live = false;
 	}
 
 	#disconnect() {

@@ -202,9 +202,11 @@ func (w *Worker) deliver(ctx context.Context, j store.DueNotifyJobsRow) {
 		return
 	}
 	result := store.SetNotificationErrorParams{ID: j.NotificationID} // sent: clears the error
+	delivery := "sent"
 	if err == nil {
 		w.sent.Add(1)
 	} else {
+		delivery = "failed"
 		w.failed.Add(1)
 		w.log.Error("notify gave up", "notification", j.NotificationID, "job", j.ID, "event", e.Event, "err", err)
 		msg, at := err.Error(), now.UnixMilli()
@@ -212,6 +214,9 @@ func (w *Worker) deliver(ctx context.Context, j store.DueNotifyJobsRow) {
 	}
 	finish(outcome{save: func(q *store.Queries) error {
 		if err := q.DeleteNotifyJob(db, j.ID); err != nil {
+			return err
+		}
+		if err := q.SetIncidentNotificationOutcome(db, store.SetIncidentNotificationOutcomeParams{Outcome: &delivery, JobID: j.ID}); err != nil {
 			return err
 		}
 		return q.SetNotificationError(db, result)

@@ -3,6 +3,7 @@
 	import Bell from '@lucide/svelte/icons/bell';
 	import CircleQuestionMark from '@lucide/svelte/icons/circle-question-mark';
 	import Container from '@lucide/svelte/icons/container';
+	import History from '@lucide/svelte/icons/history';
 	import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 	import MemoryStick from '@lucide/svelte/icons/memory-stick';
 	import LogOut from '@lucide/svelte/icons/log-out';
@@ -31,6 +32,12 @@
 					under: '/monitors/',
 					label: t.nav.monitors,
 					icon: Activity
+				},
+				{
+					href: resolve('/incidents'),
+					under: '/incidents/',
+					label: t.nav.incidents,
+					icon: History
 				},
 				{
 					href: resolve('/containers'),

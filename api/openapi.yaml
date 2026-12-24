@@ -404,6 +404,71 @@ paths:
                     items: { $ref: "#/components/schemas/RecentChange" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /incidents:
+    get:
+      tags: [monitors]
+      operationId: listIncidents
+      summary: Outages of all monitors, newest first
+      description: |
+        An incident is one outage of one monitor. It starts at the status change to `down` and
+        ends at the monitor's next change to any other status:
+
+        - `up`: the monitor recovered.
+        - `paused`: somebody paused it. The checks stop, so Noct does not know when it recovered.
+        - `pending`: somebody changed its check settings, which starts it over. If it still fails,
+          a new incident starts, with a new alert.
+        - `maintenance`: reserved.
+
+        A restart of Noct does not end an incident. Deleting a monitor removes its incidents, and
+        an incident is removed 366 days after it ended.
+
+        To read everything, request pages with the same filters and pass each `nextCursor` as
+        `cursor` until it is null. Incidents that start or end meanwhile cause no duplicates and
+        no gaps.
+      parameters:
+        - name: monitorId
+          in: query
+          schema: { type: integer, format: int64, minimum: 1 }
+          description: Only incidents of this monitor
+        - name: ongoing
+          in: query
+          schema: { type: boolean }
+          description: "true: only incidents that have not ended. false: only those that have"
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+          description: >
+            Leave out incidents that ended before this time. One that started earlier and was
+            still going on is included.
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+          description: Leave out incidents that started at or after this time
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          schema: { type: string, maxLength: 100 }
+          description: The previous page's `nextCursor`
+      responses:
+        "200":
+          description: One page of incidents
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Incident" }
+                  nextCursor:
+                    type: [string, "null"]
+                    description: null = no more pages
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
   /overview:
     get:
       tags: [monitors]
@@ -1557,6 +1622,73 @@ components:
           properties:
             monitorId: { type: integer, format: int64 }
             monitorName: { type: string }
+
+    Incident:
+      type: object
+      required: [id, monitor, startedAt, endedAt, endReason, durationSeconds, ongoing, cause, notified]
+      properties:
+        id: { type: integer, format: int64 }
+        monitor:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: integer, format: int64 }
+            name: { type: string }
+        startedAt: { type: string, format: date-time }
+        endedAt:
+          type: [string, "null"]
+          format: date-time
+          description: null = ongoing
+        endReason:
+          description: >
+            null: ongoing, or not recorded, because the incident is older than the version that
+            keeps this.
+          oneOf:
+            - $ref: "#/components/schemas/IncidentEndReason"
+            - type: "null"
+        durationSeconds:
+          type: integer
+          format: int64
+          description: Until `endedAt`, or until this answer while ongoing
+        ongoing: { type: boolean }
+        cause:
+          type: [string, "null"]
+          description: The message of the check that found the monitor down
+        notified:
+          type: [array, "null"]
+          description: >
+            The channels that the first down alert went to. Reminders during the outage and the
+            alert at its end are not included. Empty: the monitor had no channel. null:
+            not recorded, because the incident is older than the version that keeps this.
+          items: { $ref: "#/components/schemas/IncidentNotification" }
+
+    IncidentEndReason:
+      type: string
+      enum: [recovered, paused, edited]
+      x-enum-varnames: [EndRecovered, EndPaused, EndEdited] # Paused is a MonitorStatus
+      description: |
+        `recovered`: a check passed. `paused`: somebody paused the monitor. `edited`: somebody
+        changed its check settings, so it started over.
+
+    IncidentNotification:
+      type: object
+      required: [id, name, type, outcome]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: The channel, which may have been deleted since
+        name:
+          type: string
+          description: The channel's name when the alert was made
+        type: { $ref: "#/components/schemas/NotificationType" }
+        outcome:
+          type: string
+          enum: [sent, failed, pending]
+          x-enum-varnames: [OutcomeSent, OutcomeFailed, OutcomePending] # Pending is a MonitorStatus
+          description: |
+            `pending`: waiting to be sent or for a retry. `failed`: Noct gave up, or the channel
+            was deleted first.
 
     HeartbeatPoint:
       type: object
