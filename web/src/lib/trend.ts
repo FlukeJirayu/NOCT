@@ -24,8 +24,9 @@ export function ramTrend(points: MemoryPoint[], totalBytes: number, now: number)
 // Outages per hour over the last 24 hours (oldest first) and the change in their number
 // from the 24 hours before. times are the starts of outages in the last 48 hours.
 // complete is false when the list hit the API's page limit. watchingSince is the oldest
-// record Noct has from the last 48 hours; without one about that old, the day before is
-// not a full day and there is nothing fair to compare with.
+// record Noct has from the last 48 hours; without one about that old, Noct was not
+// running at the start of the day before and there is nothing fair to compare with. It
+// does not prove Noct ran without a break since then.
 export function outageTrend(
 	times: number[],
 	now: number,
@@ -35,8 +36,9 @@ export function outageTrend(
 	const hours = Array.from({ length: 24 }, () => 0);
 	let before = 0;
 	for (const t of times) {
-		const ago = Math.floor((now - t) / HOUR);
-		if (ago >= 0 && ago < 24) hours[23 - ago]++;
+		// The server's clock can run ahead of this one: such an outage belongs to the newest hour.
+		const ago = Math.max(0, Math.floor((now - t) / HOUR));
+		if (ago < 24) hours[23 - ago]++;
 		else if (ago >= 24 && ago < 48) before++;
 	}
 	const count = hours.reduce((a, b) => a + b, 0);

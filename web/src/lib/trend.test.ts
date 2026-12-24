@@ -44,3 +44,20 @@ void test('sparkPath scales to the box and draws flat data as a middle line', ()
 	assert.equal(sparkPath([7, 7], 100, 20), 'M0.0 10.0 L100.0 10.0');
 	assert.equal(sparkPath([7], 100, 20), '');
 });
+
+void test('outageTrend counts an outage stamped ahead of this clock in the newest hour', () => {
+	const r = outageTrend([now + 60_000], now, true, now - 72 * HOUR);
+	assert.equal(r.hours[23], 1);
+	assert.equal(r.count, 1);
+});
+
+void test('outageTrend puts the 24 and 48 hour edges in the day before and outside', () => {
+	const r = outageTrend([now - 24 * HOUR, now - 48 * HOUR], now, true, now - 72 * HOUR);
+	assert.equal(r.count, 0);
+	assert.equal(r.delta, -1);
+});
+
+void test('ramTrend takes the reading nearest to 24 hours ago, within 30 minutes', () => {
+	assert.equal(ramTrend([at(24.4, 10), at(24.1, 40), at(0, 50)], 100, now).delta, 10);
+	assert.equal(ramTrend([at(24.6, 10), at(0, 50)], 100, now).delta, null);
+});

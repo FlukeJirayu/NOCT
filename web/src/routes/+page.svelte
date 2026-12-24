@@ -550,7 +550,7 @@
 
 		<MetricCard
 			title={L.outages}
-			value={outages.length === MAX_OUTAGES ? L.atLeast(outageStats.count) : outageStats.count}
+			value={outageStats.count === MAX_OUTAGES ? L.atLeast(outageStats.count) : outageStats.count}
 			unit={L.times}
 			delta={outageStats.delta === null
 				? null
