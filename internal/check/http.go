@@ -146,6 +146,8 @@ func (h *HTTP) Check(ctx context.Context, cfg HTTPConfig, timeout time.Duration)
 	return r
 }
 
+// describe turns an error into a short message for the history and alerts, without the URL or
+// text the server sent.
 func describe(ctx context.Context, err error, timeout time.Duration) string {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return fmt.Sprintf("timeout after %s", timeout)
@@ -155,7 +157,26 @@ func describe(ctx context.Context, err error, timeout time.Duration) string {
 	if errors.As(err, &ue) {
 		err = ue.Err
 	}
-	return err.Error()
+	msg := err.Error()
+	// net/http has no type for these; both come from a redirect, as a monitor's URL is validated.
+	if strings.HasPrefix(msg, "failed to parse Location header") || strings.HasPrefix(msg, "unsupported protocol scheme") {
+		return "invalid redirect"
+	}
+	// Go quotes the response bytes it rejects. Certificate errors quote only a reason and a name.
+	var ce *tls.CertificateVerificationError
+	if !errors.As(err, &ce) {
+		msg, _, _ = strings.Cut(msg, `"`)
+		msg = strings.TrimRight(msg, " :=")
+	}
+	return clip(msg)
+}
+
+// clip shortens s to maxMessage characters and marks the cut.
+func clip(s string) string {
+	if r := []rune(s); len(r) > maxMessage {
+		return string(r[:maxMessage]) + "…"
+	}
+	return s
 }
 
 // statusAccepted matches code against entries like "200-299" or "401". Entries are
