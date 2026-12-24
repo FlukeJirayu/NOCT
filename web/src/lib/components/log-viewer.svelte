@@ -182,11 +182,7 @@
 	<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
 		<p class="flex items-center gap-1.5 text-sm text-muted-foreground" aria-live="polite">
 			<span
-				class="size-2 rounded-full {status === 'live'
-					? 'bg-status-up'
-					: status === 'lost'
-						? 'bg-status-down'
-						: 'bg-status-pending'}"
+				class="size-2 rounded-full {status === 'live' ? 'bg-status-up' : 'bg-status-pending'}"
 				aria-hidden="true"
 			></span>
 			{statusText}
@@ -247,7 +243,7 @@
 			role="log"
 			aria-label={L.logLabel(list.join(', '))}
 			tabindex="0"
-			class="h-full overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-5"
+			class="h-full overflow-auto rounded-xl border bg-card p-3 font-mono text-xs leading-5"
 		>
 			{#if trimmed}<p class="mb-2 text-muted-foreground">{L.trimmed(MAX_LINES)}</p>{/if}
 			{#if shown.length === 0}

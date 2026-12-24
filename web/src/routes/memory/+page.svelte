@@ -150,7 +150,9 @@
 			</span>
 			<span class="text-sm tabular-nums">{formatBytes(c.usedBytes)}</span>
 			<span class="col-span-2 h-1 rounded-xs bg-muted" aria-hidden="true">
-				<span class="block h-full rounded-xs bg-primary/70" style="width: {pct(c.usedBytes, max)}%"
+				<span
+					class="block h-full rounded-xs {nearLimit(c) ? 'bg-status-pending' : 'bg-primary/70'}"
+					style="width: {pct(c.usedBytes, max)}%"
 				></span>
 			</span>
 		</button>
@@ -196,7 +198,7 @@
 			<section class="panel p-4 sm:p-4.5">
 				<h2 class="text-sm text-muted-foreground">{L.host}</h2>
 				{#if host}
-					<p class="mt-1 text-3xl tabular-nums">
+					<p class="mt-1 text-[1.625rem] leading-[2.125rem] font-semibold tabular-nums">
 						{formatBytes(host.usedBytes)}
 						<span class="text-base text-muted-foreground">
 							{L.of(formatBytes(host.totalBytes))}
@@ -224,7 +226,7 @@
 
 			<section class="panel p-4 sm:p-4.5">
 				<h2 class="text-sm text-muted-foreground">{L.containers}</h2>
-				<p class="mt-1 text-3xl tabular-nums">
+				<p class="mt-1 text-[1.625rem] leading-[2.125rem] font-semibold tabular-nums">
 					{formatBytes(total)}
 					<span class="text-base text-muted-foreground">{L.running(containers.length)}</span>
 				</p>
@@ -243,7 +245,7 @@
 
 			<section class="panel p-4 sm:p-4.5">
 				<h2 class="text-sm text-muted-foreground">{L.check}</h2>
-				<p class="mt-1 text-3xl tabular-nums">
+				<p class="mt-1 text-[1.625rem] leading-[2.125rem] font-semibold tabular-nums">
 					{growing.length + near.length}
 					<span class="text-base text-muted-foreground">{L.checkUnit}</span>
 				</p>
@@ -302,7 +304,7 @@
 
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-				<h2 class="font-medium">{picked.length ? L.chartCompare : L.chartHost}</h2>
+				<h2 class="font-semibold">{picked.length ? L.chartCompare : L.chartHost}</h2>
 				<RangePicker {ranges} bind:value={range} />
 			</div>
 			{#if picked.length}
@@ -336,7 +338,7 @@
 
 		<section class="overflow-hidden panel">
 			<div class="flex flex-wrap items-center justify-between gap-2 px-4 pt-5 pb-3 sm:px-4.5">
-				<h2 class="font-medium">{L.ranking}</h2>
+				<h2 class="font-semibold">{L.ranking}</h2>
 				<div class="flex gap-1" role="group" aria-label={t.containers.view}>
 					<Button
 						size="sm"

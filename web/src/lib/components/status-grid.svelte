@@ -1,6 +1,7 @@
 <script lang="ts">
-	import Clock from '@lucide/svelte/icons/clock';
+	import Check from '@lucide/svelte/icons/check';
 	import Pause from '@lucide/svelte/icons/pause';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import X from '@lucide/svelte/icons/x';
 
 	import type { Cell } from '#lib/status-grid.js';
@@ -16,11 +17,12 @@
 				href={c.href}
 				title={c.label}
 				aria-label={c.label}
-				class="cell {c.state} flex size-11 items-center justify-center rounded-md outline-offset-2 outline-ring hover:opacity-80 focus-visible:outline-2 sm:size-7"
+				class="cell {c.state} flex size-11 items-center justify-center rounded-md outline-offset-2 outline-ring hover:outline-2 focus-visible:outline-2 sm:size-7"
 			>
-				<!-- A problem always carries an icon, so the colour is not the only signal. -->
-				{#if c.state === 'down'}<X class="size-4" aria-hidden="true" />
-				{:else if c.state === 'pending'}<Clock class="size-4" aria-hidden="true" />
+				<!-- Every state carries an icon, so the colour is never the only signal. -->
+				{#if c.state === 'up'}<Check class="size-4" aria-hidden="true" />
+				{:else if c.state === 'down'}<X class="size-4" aria-hidden="true" />
+				{:else if c.state === 'pending'}<TriangleAlert class="size-4" aria-hidden="true" />
 				{:else if c.state === 'idle'}<Pause class="size-4" aria-hidden="true" />{/if}
 			</a>
 		</li>
@@ -30,6 +32,7 @@
 <style>
 	.up {
 		background: color-mix(in srgb, var(--status-up) 72%, var(--card));
+		color: var(--card);
 	}
 	:global(.dark) .up {
 		background: color-mix(in srgb, var(--status-up) 62%, var(--card));
