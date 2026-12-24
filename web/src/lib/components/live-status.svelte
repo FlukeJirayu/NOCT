@@ -29,13 +29,14 @@
 	const filter = $derived(kind === 'down' || kind === 'warning' ? monitors.counts.filter : null);
 </script>
 
+<!-- The text is cut on a narrow phone; the name and the title have all of it. -->
 <a
 	href={kind === 'unhealthy'
 		? resolve('/')
 		: resolve(filter ? `/monitors?status=${filter}` : '/monitors')}
-	class="flex min-h-11 items-center rounded-md whitespace-nowrap lg:min-h-8"
+	class="flex min-h-11 min-w-0 items-center rounded-md whitespace-nowrap lg:min-h-8 [&>:first-child]:min-w-0"
 	aria-label="{L.label}: {monitors.text}{more && `, ${more}`}"
-	title={more || undefined}
+	title={[monitors.text, more].filter(Boolean).join(', ')}
 >
 	<StatusBadge
 		status={kind === 'up' || kind === 'down' || kind === 'warning'

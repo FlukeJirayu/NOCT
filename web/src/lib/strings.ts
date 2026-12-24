@@ -48,6 +48,7 @@ const th = {
 		down: 'Monitor ที่ล่ม',
 		results: (n: number) => `พบ ${n} รายการ`,
 		none: (q: string) => `ไม่พบอะไรที่ตรงกับ “${q}”`,
+		containersFailed: 'โหลดรายการ container ไม่สำเร็จ เปิดค้นหาอีกครั้งเพื่อลองใหม่',
 		inMonitors: (q: string) => `ค้นหา “${q}” ในหน้า Monitor`,
 		allMonitors: (n: number) => `ดูทั้ง ${n} ตัวในหน้า Monitor`,
 		moreMonitors: (shown: number, n: number) => `แสดง ${shown} จาก ${n} ตัว · ไปที่หน้า Monitor`,
@@ -225,7 +226,7 @@ const th = {
 		summary: (n: number, parts: string) => `ผล ${n} ครั้งล่าสุด: ${parts}`
 	},
 	dashboard: {
-		search: 'ค้นหาชื่อหรือ URL',
+		search: 'ค้นหาชื่อ URL tag ประเภท',
 		all: 'ทั้งหมด',
 		statusFilter: 'กรองตามสถานะ',
 		typeFilter: 'กรองตามประเภท',
@@ -849,6 +850,7 @@ const en: typeof th = {
 		down: 'Monitors that are down',
 		results: (n: number) => `${n} ${n === 1 ? 'result' : 'results'}`,
 		none: (q: string) => `No results for “${q}”`,
+		containersFailed: 'Containers could not be loaded. Open the search again to retry.',
 		inMonitors: (q: string) => `Search the monitor list for “${q}”`,
 		allMonitors: (n: number) => `Show all ${n} in Monitors`,
 		moreMonitors: (shown: number, n: number) => `${shown} of ${n} shown. Open Monitors`,
@@ -1031,7 +1033,7 @@ const en: typeof th = {
 		summary: (n: number, parts: string) => `Last ${n} results: ${parts}`
 	},
 	dashboard: {
-		search: 'Search name or URL',
+		search: 'Name, URL, tag or type',
 		all: 'All',
 		statusFilter: 'Filter by status',
 		typeFilter: 'Filter by type',

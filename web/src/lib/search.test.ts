@@ -36,6 +36,23 @@ void test('Thai matches inside a word, and accents match in either form', () => 
 	assert.deepEqual(names([{ name: 'Café' }], 'CAFE\u0301'), ['Café']);
 });
 
+void test('the language of the browser does not change what matches', (t) => {
+	t.mock.method(String.prototype, 'toLocaleLowerCase', function (this: string) {
+		return this.replaceAll('I', 'ı').replaceAll('İ', 'i').toLowerCase(); // as in Turkish
+	});
+	assert.deepEqual(names([{ name: 'ISTANBUL API' }], 'istanbul api'), ['ISTANBUL API']);
+	assert.deepEqual(names([{ name: 'istanbul' }], 'ISTANBUL'), ['istanbul']);
+	assert.deepEqual(names([{ name: 'İzmir' }, { name: 'ılık' }], 'IZMİR'), ['İzmir']);
+	assert.deepEqual(names([{ name: 'İzmir' }, { name: 'ılık' }], 'ılık'), ['ılık']);
+});
+
+void test('Thai sara am matches in either form', () => {
+	const split = 'น\u0e49\u0e4d\u0e32'; // tone mark, then the two halves
+	assert.deepEqual(names([{ name: 'ถังน้ำ' }], split), ['ถังน้ำ']);
+	assert.deepEqual(names([{ name: 'น\u0e4d\u0e49\u0e32' }], 'น้ำ'), ['น\u0e4d\u0e49\u0e32']);
+	assert.deepEqual(names([{ name: 'ท\u0e4d\u0e32งาน' }], 'ทำ'), ['ท\u0e4d\u0e32งาน']);
+});
+
 void test('without text everything is kept, problems first', () => {
 	const items = [
 		{ name: 'up', problem: 2 },

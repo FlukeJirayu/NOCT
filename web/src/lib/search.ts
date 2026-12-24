@@ -1,5 +1,12 @@
 // Matching for the search box. No word boundaries: Thai is written without spaces.
-const norm = (s: string) => s.normalize('NFC').toLocaleLowerCase();
+// Not toLocaleLowerCase: a Turkish browser makes the I of "API" another letter than i.
+// NFC keeps the two ways to write sara am apart, also with a tone mark in between.
+const norm = (s: string) =>
+	s
+		.normalize('NFC')
+		.replace(/\u0e4d([\u0e48-\u0e4b]?)\u0e32/g, '$1\u0e33')
+		.toLowerCase()
+		.replaceAll('i\u0307', 'i'); // what İ becomes
 
 export const searchWords = (q: string): string[] => norm(q).split(/\s+/).filter(Boolean);
 

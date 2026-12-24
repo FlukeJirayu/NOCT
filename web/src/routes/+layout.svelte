@@ -57,8 +57,17 @@
 			>
 				<Menu />
 			</Button>
-			<a href={resolve('/')} class="rounded-sm" aria-label={t.appName}><AppLogo /></a>
-			<div class="ml-auto flex items-center gap-1 sm:gap-3"><SearchTrigger /><LiveStatus /></div>
+			<!-- Only the mark on phones: the status next to it can be long. -->
+			<a
+				href={resolve('/')}
+				class="shrink-0 rounded-sm max-[27rem]:[&_img]:w-10.5 max-[27rem]:[&_img]:object-cover max-[27rem]:[&_img]:object-left"
+				aria-label={t.appName}
+			>
+				<AppLogo />
+			</a>
+			<div class="ml-auto flex min-w-0 items-center gap-1 sm:gap-3">
+				<SearchTrigger /><LiveStatus />
+			</div>
 		</header>
 		<div class="min-w-0">{@render children()}</div>
 	</div>
