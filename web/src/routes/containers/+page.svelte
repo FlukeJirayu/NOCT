@@ -12,7 +12,13 @@
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { formatBytes } from '#lib/memory.js';
-	import { containerKind as kind, groupByProject } from '#lib/containers.js';
+	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
+	import {
+		containerKind as kind,
+		filterContainers,
+		groupByProject,
+		type ContainerKind
+	} from '#lib/containers.js';
 	import type { components } from '#lib/api/schema.js';
 	import { t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
@@ -21,11 +27,22 @@
 	let { data }: PageProps = $props();
 	const L = t.containers;
 	let q = $state('');
-	const shown = $derived(
-		data.containers.filter((c) =>
-			(c.name + ' ' + c.image).toLowerCase().includes(q.trim().toLowerCase())
-		)
-	);
+	let only = $state<ContainerKind | null>(null);
+	const ALL = '*'; // not a valid Compose project name
+	let project = $state(ALL);
+	const kinds: ContainerKind[] = ['up', 'pending', 'paused'];
+	const counts = $derived(Object.groupBy(data.containers, (c) => kind(c)));
+	// In the order of the groups below: by name, the containers without a project last.
+	const projects = $derived(groupByProject(data.containers).map((g) => g.project));
+	// A project that is gone after a reload must not leave the list empty.
+	const inProject = $derived(projects.includes(project) ? project : undefined);
+	const shown = $derived(filterContainers(data.containers, { q, kind: only, project: inProject }));
+	const filtered = $derived(!!q.trim() || only !== null || inProject !== undefined);
+	function clear() {
+		q = '';
+		only = null;
+		project = ALL;
+	}
 
 	const VIEW_KEY = 'noct.containers.view';
 	let grouped = $state(localStorage.getItem(VIEW_KEY) !== 'separate');
@@ -63,7 +80,7 @@
 				up,
 				state,
 				used,
-				open: !!q.trim() || (toggled[g.project] ?? up < g.items.length)
+				open: filtered || (toggled[g.project] ?? up < g.items.length)
 			};
 		})
 	);
@@ -144,6 +161,39 @@
 				aria-label={L.search}
 				class="max-w-xs"
 			/>
+			<div class="flex flex-wrap gap-1" role="group" aria-label={L.stateFilter}>
+				<Button
+					size="sm"
+					variant={only === null ? 'secondary' : 'ghost'}
+					aria-pressed={only === null}
+					onclick={() => (only = null)}
+				>
+					{L.all} <span class="tabular-nums">{data.containers.length}</span>
+				</Button>
+				{#each kinds.filter((k) => counts[k] || only === k) as k (k)}
+					<Button
+						size="sm"
+						variant={only === k ? 'secondary' : 'ghost'}
+						aria-pressed={only === k}
+						onclick={() => (only = only === k ? null : k)}
+					>
+						<span class="text-status-{k}">
+							{#if k === 'up'}<CircleCheck aria-hidden="true" />
+							{:else if k === 'pending'}<Clock aria-hidden="true" />
+							{:else}<CirclePause aria-hidden="true" />{/if}
+						</span>
+						{L.kinds[k]} <span class="tabular-nums">{counts[k]?.length ?? 0}</span>
+					</Button>
+				{/each}
+			</div>
+			{#if projects.length > 1}
+				<NativeSelect.Root bind:value={project} size="sm" aria-label={L.projectFilter}>
+					<NativeSelect.Option value={ALL}>{L.allProjects}</NativeSelect.Option>
+					{#each projects as p (p)}
+						<NativeSelect.Option value={p}>{p || L.noProject}</NativeSelect.Option>
+					{/each}
+				</NativeSelect.Root>
+			{/if}
 			<div class="flex gap-1" role="group" aria-label={L.view}>
 				<Button
 					size="sm"
@@ -170,7 +220,7 @@
 			<div class="panel px-4 py-16 text-center">
 				{#if data.containers.length}
 					<p class="mb-3 text-muted-foreground">{L.noSearchMatch}</p>
-					<Button variant="outline" onclick={() => (q = '')}>{L.clearSearch}</Button>
+					<Button variant="outline" onclick={clear}>{L.clearSearch}</Button>
 				{:else}
 					<p class="mb-3 text-muted-foreground">{L.empty}</p>
 					<Button variant="outline" onclick={() => invalidate('app:containers')}>{L.retry}</Button>

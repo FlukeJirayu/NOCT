@@ -18,3 +18,19 @@ export function containerKind(c: {
 	if (c.state === 'running' || c.state === 'restarting') return 'pending';
 	return 'paused';
 }
+
+export type ContainerKind = ReturnType<typeof containerKind>;
+
+// The containers page's filters. project undefined keeps every project; '' keeps the
+// containers that have none.
+export function filterContainers<
+	T extends { name: string; image: string; project: string; state: string; health?: string | null }
+>(items: T[], f: { q: string; kind: ContainerKind | null; project?: string }): T[] {
+	const q = f.q.trim().toLowerCase();
+	return items.filter(
+		(c) =>
+			(!q || (c.name + ' ' + c.image).toLowerCase().includes(q)) &&
+			(!f.kind || containerKind(c) === f.kind) &&
+			(f.project === undefined || c.project === f.project)
+	);
+}
