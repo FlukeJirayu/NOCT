@@ -650,7 +650,7 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 				k.troubled = call.end
 			}
 			if (k.down || s.inWindow(e.id, call.end)) && mayBeAlone(e.id, call.end) {
-				k.alone = true
+				k.alone, k.byQuestion = true, true // no new alert, but it is checked when Docker answers
 			}
 			k.verdict = e.at
 			continue
@@ -882,6 +882,7 @@ func TestDockerPlays(t *testing.T) {
 			1100046,   // Docker answers a question right after the check of the same monitor had no answer
 			1300637,   // Docker answers every question about a monitor, and none of its checks
 			982341707, // a monitor that alerted alone at a question is checked when Docker answers about it
+			982377777, // the same for a monitor that was down already
 		} {
 			runPlay(t, newPlay(seed), count)
 		}
