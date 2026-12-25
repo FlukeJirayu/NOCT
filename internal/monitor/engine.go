@@ -22,6 +22,9 @@ type State struct {
 	LastConfirmed Status
 	Retries       int // consecutive failures; keeps counting while down
 	DownCount     int // checks since the last down alert, for resendEveryChecks
+	// Failed: the last check failed. The counters cannot say so after a maintenance window, which
+	// clears them.
+	Failed bool
 }
 
 // Config is the part of a monitor's settings the engine reads.
@@ -70,12 +73,13 @@ func Next(st State, cfg Config, res Result) Outcome {
 	ok := res.OK != cfg.UpsideDown // invert before deciding
 
 	next := st
+	next.Failed = !ok
 	switch {
 	case ok:
 		next.Status, next.Retries = Up, 0
 	case res.Maintenance:
 		// Expected, so nothing is counted, recorded or sent, whatever came before.
-		next = State{Status: Maintenance, LastConfirmed: st.LastConfirmed}
+		next = State{Status: Maintenance, LastConfirmed: st.LastConfirmed, Failed: true}
 		return Outcome{State: next, StatusChanged: st.Status != Maintenance}
 	// Already down stays down: there is no down -> pending edge.
 	case !res.SkipRetries && st.Status != Down && st.Retries < cfg.Retries:
@@ -120,7 +124,7 @@ func Next(st State, cfg Config, res Result) Outcome {
 // is failing shows maintenance at once; LastConfirmed stays, so an outage that was alerted before
 // the window goes on, and the check that ends it sends the recovery alert.
 func StartMaintenance(st State) State {
-	if st.Status == Down || st.Status == Pending && st.Retries > 0 {
+	if st.Failed {
 		st.Status = Maintenance
 	}
 	st.Retries, st.DownCount = 0, 0

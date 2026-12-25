@@ -220,11 +220,11 @@ func TestMaintenance(t *testing.T) {
 	cfg := Config{Retries: 1, ResendEveryChecks: 1}
 	fail, pass := Result{Maintenance: true}, Result{OK: true, Maintenance: true}
 	for _, st := range []State{
-		{Status: Pending}, {Status: Pending, LastConfirmed: Up, Retries: 1}, {Status: Up, LastConfirmed: Up},
-		{Status: Down, LastConfirmed: Down, Retries: 4, DownCount: 3}, {Status: Maintenance, LastConfirmed: Down},
+		{Status: Pending}, {Status: Pending, LastConfirmed: Up, Retries: 1, Failed: true}, {Status: Up, LastConfirmed: Up},
+		{Status: Down, LastConfirmed: Down, Retries: 4, DownCount: 3, Failed: true}, {Status: Maintenance, LastConfirmed: Down, Failed: true},
 	} {
 		for _, res := range []Result{fail, {SkipRetries: true, Maintenance: true}} {
-			want := Outcome{State: State{Status: Maintenance, LastConfirmed: st.LastConfirmed}, StatusChanged: st.Status != Maintenance}
+			want := Outcome{State: State{Status: Maintenance, LastConfirmed: st.LastConfirmed, Failed: true}, StatusChanged: st.Status != Maintenance}
 			if out := Next(st, cfg, res); out != want {
 				t.Errorf("failure in %+v = %+v, want %+v", st, out, want)
 			}
@@ -248,8 +248,9 @@ func TestMaintenance(t *testing.T) {
 	for _, c := range []struct{ before, during, after State }{
 		{State{Status: Up, LastConfirmed: Up}, State{Status: Up, LastConfirmed: Up}, State{Status: Up, LastConfirmed: Up}},
 		{State{Status: Pending}, State{Status: Pending}, State{Status: Pending}},
-		{State{Status: Pending, LastConfirmed: Up, Retries: 1}, State{Status: Maintenance, LastConfirmed: Up}, State{Status: Pending, LastConfirmed: Up}},
-		{State{Status: Down, LastConfirmed: Down, Retries: 4, DownCount: 3}, State{Status: Maintenance, LastConfirmed: Down}, State{Status: Down, LastConfirmed: Down}},
+		{State{Status: Pending, LastConfirmed: Up, Retries: 1, Failed: true}, State{Status: Maintenance, LastConfirmed: Up, Failed: true}, State{Status: Pending, LastConfirmed: Up, Failed: true}},
+		{State{Status: Pending, Failed: true}, State{Status: Maintenance, Failed: true}, State{Status: Pending, Failed: true}}, // failed in a window that just ended
+		{State{Status: Down, LastConfirmed: Down, Retries: 4, DownCount: 3, Failed: true}, State{Status: Maintenance, LastConfirmed: Down, Failed: true}, State{Status: Down, LastConfirmed: Down, Failed: true}},
 	} {
 		if got := StartMaintenance(c.before); got != c.during {
 			t.Errorf("start in %+v = %+v, want %+v", c.before, got, c.during)

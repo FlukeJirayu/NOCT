@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -236,6 +237,58 @@ func TestMaintenanceRestart(t *testing.T) {
 		b.until(13*m + time.Second)
 		b.expect("down", "monitor.down 13m0s")
 	})
+}
+
+// Failures from before a window do not count after it, also when Noct was stopped for all of it.
+func TestMaintenanceWhileStopped(t *testing.T) {
+	p := tcp
+	p.Retries = 1
+	inBubble(t, p, func(b *bench) {
+		b.window(2*m, 3*m)
+		b.until(30 * time.Second)
+		b.ok.Store(false)
+		b.until(90 * time.Second)
+		b.expect("pending") // one failure of the two it needs
+		b.stop()
+		time.Sleep(time.Until(b.begin.Add(4 * m)))
+		b.boot()
+		b.until(4*m + 30*time.Second)
+		b.expect("pending")
+		b.until(5*m + time.Second)
+		b.expect("down", "monitor.down 5m0s")
+	})
+}
+
+// A window that starts just after another one ended, before the next check: the monitor failed in
+// the first, so it is in maintenance in the second. Without a confirmed status too, and also when
+// Noct restarts in between.
+func TestMaintenanceBackToBack(t *testing.T) {
+	for _, passed := range []bool{true, false} {
+		for _, restart := range []bool{true, false} {
+			t.Run(fmt.Sprintf("passed=%v restart=%v", passed, restart), func(t *testing.T) {
+				inBubble(t, store.CreateMonitorParams{Type: "push", Config: "{}"}, func(b *bench) {
+					b.until(time.Second)
+					if passed {
+						b.must(b.r.Push(b.id, true, "", nil))
+					}
+					b.window(10*time.Second, 5*m)
+					b.window(5*m+time.Second, 10*m)
+					b.until(4 * m)
+					b.expect("maintenance") // nothing came
+					b.until(5*m + 500*time.Millisecond)
+					b.expect("pending")
+					if restart {
+						b.stop()
+						b.boot()
+					}
+					b.until(5*m + 30*time.Second)
+					b.expect("maintenance")
+					b.until(9*m + 59*time.Second)
+					b.expect("maintenance")
+				})
+			})
+		}
+	}
 }
 
 // A missed signal and a reported failure are both quiet in the window. After it the monitor has

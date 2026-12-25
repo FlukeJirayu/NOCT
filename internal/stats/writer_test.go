@@ -256,7 +256,7 @@ func TestLoadState(t *testing.T) {
 		want monitor.State
 	}{
 		{"never checked", fresh, monitor.State{Status: monitor.Pending}},
-		{"down, counters from latest beat", down, monitor.State{Status: monitor.Down, LastConfirmed: monitor.Down, Retries: 4, DownCount: 1}},
+		{"down, counters from latest beat", down, monitor.State{Status: monitor.Down, LastConfirmed: monitor.Down, Retries: 4, DownCount: 1, Failed: true}},
 		{"resumed after the last beat", resumed, monitor.State{Status: monitor.Pending}},
 		{"reset while pending", resetPending, monitor.State{Status: monitor.Pending}},
 	} {

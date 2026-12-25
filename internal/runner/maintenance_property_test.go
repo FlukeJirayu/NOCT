@@ -215,23 +215,32 @@ func (m *subject) expect(plan []planned, now time.Time) expected {
 }
 
 func TestMaintenanceRandomPlays(t *testing.T) {
-	plays := 15 // about a second each with -race; PLAYS=2000 looks harder
+	// Two that once failed: a window that starts right after another. Then 15 others, about a second
+	// each with -race; PLAYS=2000 looks harder, and SEED=100000 elsewhere.
+	seeds := []uint64{100742, 103683}
+	plays, base := 15, uint64(0)
 	if n, err := strconv.Atoi(os.Getenv("PLAYS")); err == nil {
 		plays = n
 	}
+	if n, err := strconv.ParseUint(os.Getenv("SEED"), 10, 64); err == nil {
+		base = n
+	}
+	for i := range plays {
+		seeds = append(seeds, base+uint64(i))
+	}
 	begin := time.Now()
 	var checks, alerts, ends int
-	for seed := range plays {
+	for _, seed := range seeds {
 		dir := t.TempDir()
 		synctest.Test(t, func(t *testing.T) {
-			c, a, e := play(t, uint64(seed), filepath.Join(dir, "t.db"))
+			c, a, e := play(t, seed, filepath.Join(dir, "t.db"))
 			checks, alerts, ends = checks+c, alerts+a, ends+e
 		})
 		if t.Failed() {
-			t.Fatalf("play %d", seed)
+			t.Fatalf("SEED=%d", seed)
 		}
 	}
-	t.Logf("%d plays, %d checks, %d alerts, %d ends of maintenance in %v", plays, checks, alerts, ends, time.Since(begin).Round(time.Millisecond))
+	t.Logf("%d plays, %d checks, %d alerts, %d ends of maintenance in %v", len(seeds), checks, alerts, ends, time.Since(begin).Round(time.Millisecond))
 }
 
 func play(t *testing.T, seed uint64, path string) (nChecks, nAlerts, nEnds int) {
