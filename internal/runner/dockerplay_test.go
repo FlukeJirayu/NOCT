@@ -526,13 +526,9 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 		return ""
 	}
 	// mayBeAlone reports whether monitor id may alert for want of answers (R3): three times and
-	// two minutes without one, while Docker answered about another monitor, or answered the
-	// watch about this one, but not its checks.
+	// two minutes without one, while Docker answered about another monitor.
 	mayBeAlone := func(id int, now time.Duration) bool {
 		k := &tracks[id-1]
-		if k.heard && k.lacks >= 3 && now-k.lackAt >= aloneRule {
-			return true
-		}
 		if k.missing < 3 || now-k.missingAt < aloneRule {
 			return false
 		}
@@ -581,6 +577,9 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 			for _, id := range e.told {
 				if !tracks[id-1].active || s.windowEnd(int(id), e.at-time.Millisecond) > tracks[id-1].seen {
 					return fmt.Sprintf("R6: unreachable at %v for monitor %d, active %v, in or after maintenance", e.at, id, tracks[id-1].active)
+				}
+				if tracks[id-1].missing == 0 { // R5: only for monitors that got no answer themselves
+					return fmt.Sprintf("R5: unreachable at %v for monitor %d, which lacks no answer", e.at, id)
 				}
 			}
 			for c := range alerts {

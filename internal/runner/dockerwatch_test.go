@@ -407,6 +407,7 @@ func TestDockerWatchSteadyWithOnlyAlertedMonitors(t *testing.T) {
 			}
 		}
 		w.missed(2, false, at(s+6), false)
+		w.missed(1, false, at(s+7), false)
 	}
 	w.forget(2)
 	w.asked(true, at(1000))
@@ -474,5 +475,28 @@ func TestDockerWatchBackNeedsAnAnsweredMonitor(t *testing.T) {
 	}
 	if news, _ := w.answered(3, at(245), false); !news.up.Equal(at(100)) {
 		t.Errorf("%+v when the monitor got its answer, want back since 100 s", news)
+	}
+}
+
+// R5: after an answer, what monitors missed before it is no evidence of an outage any more.
+// Every one of them has to go without an answer again.
+func TestDockerWatchAsksEveryoneAgainAfterAnAnswer(t *testing.T) {
+	w := silentWatch(3)
+	for s := 10; !w.down; s += 10 {
+		if s > 60 {
+			t.Fatal("no outage")
+		}
+		tick(t, &w, s)
+	}
+	w.answered(3, at(100), true) // Docker is there after all
+	if w.down {
+		t.Fatal("an outage although Docker answered")
+	}
+	if news, _ := w.missed(3, false, at(130), false); !news.down.IsZero() {
+		t.Fatalf("%+v: an outage again, but nobody asked about monitors 1 and 2 since Docker answered", news)
+	}
+	w.missed(1, false, at(151), true)
+	if news, _ := w.missed(2, false, at(152), true); news.down.IsZero() {
+		t.Error("no outage although every monitor went without an answer again")
 	}
 }

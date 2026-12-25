@@ -903,8 +903,15 @@ its monitor and alerts as usual, also while Docker comes and goes.
   the same channels, even if Noct restarted in between.
 - **If Docker answers other monitors, but not this one**, that monitor alerts alone, once, as
   `monitor.down` with the text `Docker does not answer about` and the name. That single check
-  counts as down, and the next ones as unknown. The same happens when Docker answers Noct's
-  questions about the container, but the checks of the monitor still get no answer.
+  counts as down, and the next ones as unknown. An answer about one of several containers of a
+  monitor is an answer too: such a monitor alerts alone, and it is no outage of Docker.
+- **An answer to one of Noct's questions counts like an answer to a check.** While Docker
+  answers those about a container, its monitor does not alert for want of answers, even if its
+  own checks happen to get none: it shows as unknown until a check gets through. A Docker that
+  answers only some requests can still leave a monitor without any answer for 2 minutes. Then
+  that monitor alerts alone, and recovers with the next answer.
+- **A monitor that you add or resume while Docker is unreachable** is told of the outage only
+  when its own first check got no answer.
 
 The timing is fixed:
 

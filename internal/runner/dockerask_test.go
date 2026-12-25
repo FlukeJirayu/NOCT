@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"sync"
@@ -106,8 +107,9 @@ func (f *halfDocker) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // Docker answers every other time for an hour, and a container comes and goes. However often
 // the watch asks, its monitor is judged once per interval: no alert follows another sooner, and
-// no two checks that count are closer. And nobody stays unknown without an alert: a monitor whose
-// checks get no answer although the watch gets one alerts alone.
+// no two checks that count are closer. A monitor whose checks happen to get no answer, while
+// the watch gets one about the same container, does not alert: an answer is an answer (R2).
+// The README says that such a monitor stays unknown.
 func TestDockerAnswersEveryOtherTime(t *testing.T) {
 	const every = 5 * time.Minute
 	for _, list := range []int{200, 504} {
@@ -140,9 +142,6 @@ func TestDockerAnswersEveryOtherTime(t *testing.T) {
 				}
 				last = events[i].Time
 			}
-			if len(names) == 0 {
-				t.Errorf("list %d: an hour in which half of the checks of a had no answer, and no alert", list)
-			}
 			rows, err := d.st.R.Query("SELECT time FROM heartbeats_raw WHERE monitor_id = ? AND time >= ? AND status != 'unknown' AND message NOT LIKE 'Docker does not answer%' ORDER BY time", a, begin.UnixMilli())
 			if err != nil {
 				t.Fatal(err)
@@ -162,8 +161,11 @@ func TestDockerAnswersEveryOtherTime(t *testing.T) {
 			if err := rows.Err(); err != nil {
 				t.Fatal(err)
 			}
-			if got := d.tally(other); got["monitor.down b"] == 0 || got["monitor.down c"] == 0 || got["monitor.down d"] == 0 {
-				t.Errorf("list %d: alerts %v, want one of each monitor whose checks never got an answer", list, got)
+			if got := d.tally(other); len(got) != 0 {
+				t.Errorf("list %d: alerts %v, want none: Docker answered about every container all the time", list, got)
+			}
+			if n := d.count("SELECT count(*) FROM monitors WHERE name != 'a' AND status != 'up'"); n != 0 {
+				t.Errorf("list %d: %d monitors whose containers ran all the time are not up", list, n)
 			}
 		})
 	}
@@ -496,5 +498,138 @@ func TestDockerNewsComesAfterItsCheck(t *testing.T) {
 			return
 		}
 		t.Error("no news that Docker is back")
+	})
+}
+
+// Docker gets slow for two monitors with a short timeout, and counts as unreachable. A monitor
+// that is made or resumed then, and that Docker answers every time, hears nothing of it: an
+// outage is told for the sake of monitors that got no answer (R5).
+func TestDockerNewMonitorInOutageHearsNothing(t *testing.T) {
+	for _, resumed := range []bool{false, true} {
+		dockerTest(t, running(3), func(d *dockerRig) {
+			ch, fresh := d.channel(), d.channel()
+			d.monitor(store.CreateMonitorParams{Name: "c00", TimeoutS: 5}, ch)
+			time.Sleep(7 * time.Second)
+			d.monitor(store.CreateMonitorParams{Name: "c01", TimeoutS: 5}, ch)
+			time.Sleep(7 * time.Second)
+			var id int64
+			if resumed {
+				id = d.monitor(store.CreateMonitorParams{Name: "c02", TimeoutS: 10}, fresh).ID
+				time.Sleep(2 * time.Minute)
+				if err := d.r.Pause(context.Background(), id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			time.Sleep(2 * time.Minute)
+			d.fake.set(func() { d.fake.inspectTakes, d.fake.listTakes = 8*time.Second, 8*time.Second })
+			time.Sleep(5*time.Minute + 3*time.Second)
+			d.expect("slow for both", ch, lost)
+			if resumed {
+				if err := d.r.Resume(context.Background(), id); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				id = d.monitor(store.CreateMonitorParams{Name: "c02", TimeoutS: 10}, fresh).ID
+			}
+			time.Sleep(20 * time.Minute)
+			if n := d.count("SELECT count(*) FROM heartbeats_raw WHERE monitor_id = ? AND status != 'up' AND time > ?", id, time.Now().Add(-20*time.Minute).UnixMilli()); n != 0 {
+				t.Fatalf("resumed %v: %d checks of c02 were not up", resumed, n)
+			}
+			d.expect(fmt.Sprintf("resumed %v: Docker answered every check of c02", resumed), fresh)
+			// The others alert alone now: Docker answers about another container.
+			if got := d.tally(ch); got["monitor.down c00"] != 1 || got["monitor.down c01"] != 1 {
+				t.Errorf("resumed %v: alerts %v, want c00 and c01 down alone", resumed, got)
+			}
+		})
+	}
+}
+
+// Monitor a gets no answer. Monitor b has two containers, and Docker answers about one of them
+// every time. That is no outage: b alerts alone, and so does a, because Docker answers (R2, R5).
+func TestDockerPartAnswerIsNoOutage(t *testing.T) {
+	for _, list := range []int{0, 502} {
+		dockerTest(t, map[string]string{"a": "running", "b1": "running", "b2": "running"}, func(d *dockerRig) {
+			cha, chb := d.channel(), d.channel()
+			d.monitor(store.CreateMonitorParams{Name: "a"}, cha)
+			time.Sleep(7 * time.Second)
+			d.monitor(store.CreateMonitorParams{Name: "b", Type: "docker", Config: `{"containers":["b1","b2"]}`}, chb)
+			time.Sleep(3 * time.Minute)
+			d.fake.set(func() { d.fake.list = list; d.fake.containers["a"] = "504"; d.fake.containers["b2"] = "504" })
+			time.Sleep(20 * time.Minute)
+			d.expect(fmt.Sprintf("list %d: a", list), cha, "monitor.down a")
+			d.expect(fmt.Sprintf("list %d: b", list), chb, "monitor.down b")
+			// The same when b has its alert already: what Docker says about b1 still counts.
+			d.fake.set(func() { d.fake.containers["a"] = "running" })
+			time.Sleep(10 * time.Minute)
+			d.fake.set(func() { d.fake.containers["a"] = "504" })
+			time.Sleep(20 * time.Minute)
+			d.expect(fmt.Sprintf("list %d: a, again", list), cha, "monitor.down a", "monitor.up a", "monitor.down a")
+			d.expect(fmt.Sprintf("list %d: b, still", list), chb, "monitor.down b")
+		})
+	}
+}
+
+// lossyDocker answers a share of all requests, at random, and gives a 502 to the others.
+type lossyDocker struct {
+	fake  *fakeDocker
+	mu    sync.Mutex
+	r     *rand.Rand
+	share float64
+}
+
+func (f *lossyDocker) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.mu.Lock()
+	lost := f.r.Float64() >= f.share
+	f.mu.Unlock()
+	if lost {
+		return &http.Response{StatusCode: 502, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+	}
+	return f.fake.RoundTrip(r)
+}
+
+// Docker answers only most of the requests for two hours, and every container runs. Nobody is
+// told anything: the watch asks about a monitor without an answer every dockerAsk, and one
+// answer ends its silence (R2).
+func TestDockerThatAnswersMostly(t *testing.T) {
+	dockerTest(t, running(10), func(d *dockerRig) {
+		ld := &lossyDocker{fake: d.fake, r: rand.New(rand.NewPCG(1, 2)), share: 1}
+		d.dc.SetTransport(ld)
+		ch := d.channel()
+		d.spread(10, 1, ch)
+		time.Sleep(3 * time.Minute)
+		ld.mu.Lock()
+		ld.share = 0.8
+		ld.mu.Unlock()
+		time.Sleep(2 * time.Hour)
+		ld.mu.Lock()
+		ld.share = 1
+		ld.mu.Unlock()
+		time.Sleep(15 * time.Minute)
+		if got := d.tally(ch); len(got) != 0 {
+			t.Errorf("alerts %v, want none", got)
+		}
+		if up := d.count("SELECT count(*) FROM monitors WHERE status = 'up'"); up != 10 {
+			t.Errorf("%d monitors up at the end, want 10", up)
+		}
+	})
+}
+
+// Each time Docker is back, a monitor whose check had no answer is checked at once, also the
+// second time: with an interval of ten minutes it does not stay unknown for ten minutes.
+func TestDockerBackTwiceChecksTwice(t *testing.T) {
+	dockerTest(t, running(2), func(d *dockerRig) {
+		ch := d.channel()
+		a := d.monitorEvery(10*time.Minute, store.CreateMonitorParams{Name: "c00"}, ch).ID
+		d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "c01"}, ch)
+		time.Sleep(time.Minute)
+		for round := 1; round <= 2; round++ {
+			d.docker(true, 12*time.Minute)
+			if got := d.count("SELECT count(*) FROM heartbeats_raw WHERE monitor_id = ? AND status = 'unknown' AND time > ?", a, time.Now().Add(-12*time.Minute).UnixMilli()); got == 0 {
+				t.Fatalf("round %d: the test is wrong: c00 was not checked while Docker was away", round)
+			}
+			d.docker(false, time.Minute)
+			d.status(fmt.Sprintf("round %d, a minute after Docker is back", round), a, "up up")
+			time.Sleep(50 * time.Minute)
+		}
 	})
 }
