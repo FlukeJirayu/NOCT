@@ -113,21 +113,34 @@ func (q *Queries) ListStatusPageEntries(ctx context.Context) ([]ListStatusPageEn
 }
 
 const statusPageDays = `-- name: StatusPageDays :many
-SELECT h.monitor_id, CAST(h.bucket / 86400000 AS INTEGER) AS day
-FROM status_page_entries e CROSS JOIN heartbeats_1h h ON h.monitor_id = e.monitor_id
-WHERE h.bucket >= ?1
-GROUP BY h.monitor_id, day
+WITH RECURSIVE days AS (
+    SELECT CAST(?1 AS INTEGER) AS day
+    UNION ALL
+    SELECT n.day + 1 FROM days n WHERE n.day < CAST(?2 AS INTEGER)
+)
+SELECT e.monitor_id, d.day
+FROM status_page_entries e CROSS JOIN days d
+WHERE EXISTS (
+    SELECT 1 FROM heartbeats_1h h
+    WHERE h.monitor_id = e.monitor_id AND h.bucket >= d.day * 86400000 AND h.bucket < (d.day + 1) * 86400000
+)
 `
+
+type StatusPageDaysParams struct {
+	FirstDay int64
+	LastDay  int64
+}
 
 type StatusPageDaysRow struct {
 	MonitorID int64
 	Day       int64
 }
 
-// The UTC days, numbered from 1970, on which a monitor has a result. Not how many results: the
-// page must not depend on that.
-func (q *Queries) StatusPageDays(ctx context.Context, since int64) ([]StatusPageDaysRow, error) {
-	rows, err := q.db.QueryContext(ctx, statusPageDays, since)
+// The UTC days, numbered from 1970, from first_day to last_day, on which a monitor has a
+// result. Not how many results: the page must not depend on that. One look into the index for
+// each day, and not at every result of the 90 days.
+func (q *Queries) StatusPageDays(ctx context.Context, arg StatusPageDaysParams) ([]StatusPageDaysRow, error) {
+	rows, err := q.db.QueryContext(ctx, statusPageDays, arg.FirstDay, arg.LastDay)
 	if err != nil {
 		return nil, err
 	}

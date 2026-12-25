@@ -140,7 +140,8 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 	firstDay := today.AddDate(0, 0, 1-publicDays)
 	// From the day before: a day counts when it or the day before has a result, so that the
 	// first check of a day does not show.
-	days, err := q.StatusPageDays(ctx, firstDay.AddDate(0, 0, -1).UnixMilli())
+	dayOf := func(t time.Time) int64 { return t.Unix() / int64(oneDay.Seconds()) }
+	days, err := q.StatusPageDays(ctx, store.StatusPageDaysParams{FirstDay: dayOf(firstDay) - 1, LastDay: dayOf(today)})
 	if err != nil {
 		return PublicStatus{}, err
 	}

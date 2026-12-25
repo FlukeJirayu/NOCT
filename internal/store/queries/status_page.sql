@@ -21,12 +21,20 @@ FROM status_page_entries e JOIN monitors m ON m.id = e.monitor_id
 ORDER BY e.position;
 
 -- name: StatusPageDays :many
--- The UTC days, numbered from 1970, on which a monitor has a result. Not how many results: the
--- page must not depend on that.
-SELECT h.monitor_id, CAST(h.bucket / 86400000 AS INTEGER) AS day
-FROM status_page_entries e CROSS JOIN heartbeats_1h h ON h.monitor_id = e.monitor_id
-WHERE h.bucket >= @since
-GROUP BY h.monitor_id, day;
+-- The UTC days, numbered from 1970, from first_day to last_day, on which a monitor has a
+-- result. Not how many results: the page must not depend on that. One look into the index for
+-- each day, and not at every result of the 90 days.
+WITH RECURSIVE days AS (
+    SELECT CAST(@first_day AS INTEGER) AS day
+    UNION ALL
+    SELECT n.day + 1 FROM days n WHERE n.day < CAST(@last_day AS INTEGER)
+)
+SELECT e.monitor_id, d.day
+FROM status_page_entries e CROSS JOIN days d
+WHERE EXISTS (
+    SELECT 1 FROM heartbeats_1h h
+    WHERE h.monitor_id = e.monitor_id AND h.bucket >= d.day * 86400000 AND h.bucket < (d.day + 1) * 86400000
+);
 
 -- name: StatusPageIncidents :many
 -- Those of the monitors on the page that were going on at or after since, the ongoing ones
