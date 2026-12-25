@@ -1266,3 +1266,30 @@ func TestDockerMaintenanceDuringCheck(t *testing.T) {
 		d.expect("it had no answer", planned, lost)
 	})
 }
+
+// Nor when it was made in the window and waits for its first check.
+func TestDockerMaintenanceBeforeFirstCheck(t *testing.T) {
+	ctx := context.Background()
+	dockerTest(t, running(2), func(d *dockerRig) {
+		ch, planned := d.channel(), d.channel()
+		d.monitor(store.CreateMonitorParams{Name: "c00"}, ch)
+		time.Sleep(30 * time.Second)
+		d.docker(true, 5*time.Minute)
+		row, err := d.st.CreateMonitor(ctx, store.CreateMonitorParams{
+			Name: "c01", Type: "docker", Config: `{"containers":["c01"]}`, IntervalS: 60, TimeoutS: 10, Status: "pending", Tags: "[]",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.st.AddMonitorNotification(ctx, store.AddMonitorNotificationParams{MonitorID: row.ID, NotificationID: planned}); err != nil {
+			t.Fatal(err)
+		}
+		d.maintain(20*time.Minute, row.ID)
+		if err := d.r.AddedWithin(row, 1000*time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(30 * time.Second)
+		d.expect("no window", ch, lost)
+		d.expect("in the window", planned)
+	})
+}
