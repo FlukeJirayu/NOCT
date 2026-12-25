@@ -50,6 +50,10 @@ type Beat struct {
 	// whatever its result. Each check counts by itself, so a bucket that is partly in a window
 	// has the uptime of its checks outside the window.
 	Maintenance bool
+	// Probe: no check, but a question of the Docker watch about the containers of the monitor,
+	// at Time. Nothing is stored. It takes this way so that it is seen in order with the beats
+	// around it.
+	Probe bool
 	// StatusOnly: no check, only the new Status of a monitor whose maintenance window started
 	// or ended. It takes this way so that it lands in order with the beats around it.
 	StatusOnly bool
@@ -202,6 +206,9 @@ func write(q *store.Queries, beats []Beat) error {
 			if err := dockerBeat(ctx, q, b); err != nil {
 				return err
 			}
+			continue
+		}
+		if b.Probe {
 			continue
 		}
 		if b.StatusOnly {

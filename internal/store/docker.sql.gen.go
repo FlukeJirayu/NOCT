@@ -68,18 +68,6 @@ func (q *Queries) AddDockerSeen(ctx context.Context, arg AddDockerSeenParams) er
 	return err
 }
 
-const countActiveDockerMonitors = `-- name: CountActiveDockerMonitors :one
-SELECT count(*) FROM monitors WHERE type = 'docker' AND status != 'paused' AND id != ?1
-`
-
-// Without the monitor except, which may be 0.
-func (q *Queries) CountActiveDockerMonitors(ctx context.Context, exceptID int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countActiveDockerMonitors, exceptID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const deleteDockerSeen = `-- name: DeleteDockerSeen :exec
 DELETE FROM docker_seen WHERE name = ?
 `

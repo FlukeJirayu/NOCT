@@ -32,11 +32,11 @@ func boot(t *testing.T, path string) (st *store.Store, r *Runner, w *stats.Write
 func bootDocker(t *testing.T, path string, dc *docker.Client, onCommit func([]stats.Beat)) (st *store.Store, r *Runner, w *stats.Writer, stop func()) {
 	t.Helper()
 	checker := check.NewChecker(dc, nil)
-	var answers func(context.Context) bool
+	var api DockerAPI
 	if dc != nil {
-		answers = checker.Docker.Answers
+		api = checker.Docker
 	}
-	return bootAll(t, path, checker.Probe, answers, onCommit)
+	return bootAll(t, path, checker.Probe, api, onCommit)
 }
 
 func bootWith(t *testing.T, path string, probe Probe) (st *store.Store, r *Runner, w *stats.Writer, stop func()) {
@@ -44,7 +44,7 @@ func bootWith(t *testing.T, path string, probe Probe) (st *store.Store, r *Runne
 	return bootAll(t, path, probe, nil, nil)
 }
 
-func bootAll(t *testing.T, path string, probe Probe, dockerAnswers func(context.Context) bool, onCommit func([]stats.Beat)) (st *store.Store, r *Runner, w *stats.Writer, stop func()) {
+func bootAll(t *testing.T, path string, probe Probe, dockerAPI DockerAPI, onCommit func([]stats.Beat)) (st *store.Store, r *Runner, w *stats.Writer, stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	st, err := store.Open(ctx, path)
@@ -55,7 +55,7 @@ func bootAll(t *testing.T, path string, probe Probe, dockerAnswers func(context.
 	w = stats.NewWriter(st, log, onCommit)
 	go w.Run()
 	r = New(ctx, st, w, probe, log)
-	r.DockerAnswers = dockerAnswers
+	r.Docker = dockerAPI
 	if err := r.Start(); err != nil {
 		t.Fatal(err)
 	}

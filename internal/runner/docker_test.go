@@ -33,6 +33,7 @@ type fakeDocker struct {
 	list       int  // HTTP status of the container list, 0 for 200
 	calls      int  // to flaky containers
 	asked      int  // how often the list was asked for
+	inspects   map[string]int
 	containers map[string]string
 
 	deaf                    bool // every inspect waits until the caller gives up
@@ -61,6 +62,10 @@ func (f *fakeDocker) RoundTrip(r *http.Request) (*http.Response, error) {
 func (f *fakeDocker) answer(path string) (code int, body string) {
 	name := strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/json")
 	state, ok := f.containers[name]
+	if f.inspects == nil {
+		f.inspects = map[string]int{}
+	}
+	f.inspects[name]++
 	if state == "flaky" {
 		if f.calls++; f.calls%2 == 0 {
 			return 500, ""
@@ -85,6 +90,13 @@ func (f *fakeDocker) answer(path string) (code int, body string) {
 }
 
 func (f *fakeDocker) set(fn func()) { f.mu.Lock(); defer f.mu.Unlock(); fn() }
+
+// inspected is how often Docker was asked about a container.
+func (f *fakeDocker) inspected(name string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.inspects[name]
+}
 
 // dockerRig is a runner on a fake Docker. Alerts stay in notify_jobs, where they can be counted.
 type dockerRig struct {
@@ -514,6 +526,9 @@ func TestDockerOutageWithoutMonitors(t *testing.T) {
 					d.dc = dc
 				}
 				d.docker(false, 9*24*time.Hour)
+				if how != "docker off" {
+					d.expect("Docker is back and no monitor is left", ch, lost, back)
+				}
 				d.docker(true, time.Second)
 				switch how {
 				case "pause", "pause and restart":
@@ -526,11 +541,15 @@ func TestDockerOutageWithoutMonitors(t *testing.T) {
 					d.start()
 				}
 				time.Sleep(5 * time.Minute)
-				d.expect("second outage", ch, lost, lost)
+				want := []string{lost, back, lost} // the question whether Docker is there ended the first
+				if how == "docker off" {
+					want = []string{lost, lost} // nothing could ask
+				}
+				d.expect("second outage", ch, want...)
 				d.docker(false, 3*time.Minute)
-				d.expect("second outage over", ch, lost, lost, back)
-				if _, e := d.alerts(ch); len(e) > 2 && *e[2].DowntimeSeconds > 600 {
-					t.Errorf("downtime %d s counts from the first outage", *e[2].DowntimeSeconds)
+				d.expect("second outage over", ch, append(want, back)...)
+				if _, e := d.alerts(ch); len(e) > len(want) && *e[len(want)].DowntimeSeconds > 600 {
+					t.Errorf("downtime %d s counts from the first outage", *e[len(want)].DowntimeSeconds)
 				}
 			})
 		})
@@ -1222,13 +1241,15 @@ func TestDockerMaintenanceWithoutCheck(t *testing.T) {
 		checkedInside bool
 	}{{"the window started after the latest check", false}, {"the latest check was in the window and passed", true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			dockerTest(t, running(3), func(d *dockerRig) {
+			dockerTest(t, running(4), func(d *dockerRig) {
 				ch, planned := d.channel(), d.channel()
 				p := d.monitorEvery(4*time.Minute, store.CreateMonitorParams{Name: "c00"}, planned).ID
 				time.Sleep(time.Second)
 				d.monitor(store.CreateMonitorParams{Name: "c01"}, ch)
 				d.monitor(store.CreateMonitorParams{Name: "c02"}, ch)
-				time.Sleep(30 * time.Second)
+				time.Sleep(10 * time.Second)
+				d.monitor(store.CreateMonitorParams{Name: "c03"}, ch) // the one to ask again, not c00
+				time.Sleep(20 * time.Second)
 				d.maintain(20*time.Minute, p)
 				if tc.checkedInside {
 					time.Sleep(3*time.Minute + 45*time.Second)
@@ -1262,7 +1283,7 @@ func TestDockerMaintenanceDuringCheck(t *testing.T) {
 		d.expect("resumed", planned)
 		time.Sleep(5 * time.Minute) // 45 s after the window
 		d.expect("the first check after the window goes on", planned)
-		time.Sleep(10 * time.Second)
+		time.Sleep(20 * time.Second) // it began when the one from the window gave up, 10 s into it
 		d.expect("it had no answer", planned, lost)
 	})
 }

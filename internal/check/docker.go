@@ -49,12 +49,24 @@ const answerTimeout = 5 * time.Second
 // look "running" at every check still shows. Every container is looked at even after one
 // fails, so the message names all that are down.
 func (d *Docker) Check(ctx context.Context, cfg DockerConfig, timeout time.Duration) Result {
+	return d.look(ctx, cfg, timeout, true)
+}
+
+// Asks reports whether Docker answers about the containers of cfg, as a Check at this moment
+// would find. It changes nothing: the restart that the next Check should report is still news
+// to it. So whoever only wants to know whether Docker is there can ask as often as it likes.
+func (d *Docker) Asks(ctx context.Context, cfg DockerConfig, timeout time.Duration) Result {
+	return d.look(ctx, cfg, timeout, false)
+}
+
+// look is Check. Unless keep is set, it does not remember the restart counts that it saw.
+func (d *Docker) look(ctx context.Context, cfg DockerConfig, timeout time.Duration, keep bool) Result {
 	if d.Client == nil {
 		return Result{Message: "Docker is not configured (set DOCKER_HOST)"}
 	}
 	start := time.Now()
 	states, msg, err := d.inspect(ctx, cfg.Containers, timeout)
-	failed, last := d.judgeAll(cfg.Containers, states)
+	failed, last := d.judgeAll(cfg.Containers, states, keep)
 	switch {
 	case errors.Is(err, docker.ErrUnreachable) && len(failed) == 0:
 		silence := DockerSilent
@@ -93,7 +105,7 @@ func (d *Docker) inspect(ctx context.Context, names []string, timeout time.Durat
 
 // judgeAll names the containers that are not as they should be. states may be shorter than
 // names. last is what the last container says.
-func (d *Docker) judgeAll(names []string, states []*docker.State) (failed []string, last string) {
+func (d *Docker) judgeAll(names []string, states []*docker.State, keep bool) (failed []string, last string) {
 	group := strings.Join(names, ",")
 	for i, st := range states {
 		ok := false
@@ -102,7 +114,7 @@ func (d *Docker) judgeAll(names []string, states []*docker.State) (failed []stri
 		} else {
 			// Keyed by group too: a container may also have a monitor of its own, and
 			// each must see the restart.
-			ok, last = judge(*st, d.restarted(group+"/"+names[i], st.RestartCount))
+			ok, last = judge(*st, d.restarted(group+"/"+names[i], st.RestartCount, keep))
 		}
 		if !ok {
 			failed = append(failed, names[i]+": "+last)
@@ -152,13 +164,16 @@ func judge(st docker.State, restarted bool) (ok bool, msg string) {
 	}
 }
 
-func (d *Docker) restarted(key string, count int) bool {
+// restarted reports whether count is more than at the latest call that kept it.
+func (d *Docker) restarted(key string, count int, keep bool) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.restarts == nil {
 		d.restarts = map[string]int{}
 	}
 	prev, seen := d.restarts[key]
-	d.restarts[key] = count
+	if keep {
+		d.restarts[key] = count
+	}
 	return seen && count > prev
 }

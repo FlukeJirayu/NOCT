@@ -66,7 +66,7 @@ func newTestServerDocker(t *testing.T, publicURL string, tls bool, dc *docker.Cl
 	checker := check.NewChecker(dc, s.Memory.Latest)
 	s.Runner = runner.New(ctx, st, w, checker.Probe, log)
 	if dc != nil {
-		s.Runner.DockerAnswers = checker.Docker.Answers
+		s.Runner.Docker = checker.Docker
 	}
 	s.Runner.OnMaintenance = s.PublishMonitors
 	if err := s.Runner.Start(); err != nil {

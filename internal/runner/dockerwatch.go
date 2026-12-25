@@ -23,6 +23,8 @@ const (
 	// longestCheck is the largest timeout of a monitor. An answer that comes later than this
 	// after a check failed is to a request that began after it failed.
 	longestCheck = time.Minute
+	// dockerAsks is how many questions about containers may wait for Docker at a time.
+	dockerAsks = 50
 )
 
 // dockerWatch decides what it means that Docker does not answer a check. These rules hold:
@@ -31,22 +33,36 @@ const (
 //     did before; only the watch's own question whether Docker is there has a fixed one.
 //   - R2: every answer, to that question or to any check, ends the silence.
 //   - R3: no answer is never evidence that a container is down. The check is unknown, and the
-//     monitor is checked again soon. After dockerBlind and dockerMisses checks it is one alert:
-//     of that monitor alone if Docker answered another one meanwhile, else of Docker, for all.
+//     watch asks about the container again soon. After dockerBlind and dockerMisses times
+//     without an answer it is one alert: of that monitor alone if Docker answered another one
+//     meanwhile, else of Docker, for all. A monitor also alerts alone when its checks go without
+//     an answer that long and that often, although Docker answered the watch about its
+//     containers in between: then Docker is there, and it is not known why the checks fail.
 //   - R4: nothing has to be restarted. Once Docker behaves, every monitor shows what a new
 //     process would show, after its interval and timeout plus the times above.
 //   - R5: an outage is alerted only when no monitor can be checked: the one that got the latest
-//     answer was asked again in vain. So all docker monitors are affected, and their channels
-//     are the ones to tell.
+//     answer was asked again in vain, and so were two that lacked nothing, which the watch
+//     picked to ask, if there are that many. Then it goes on asking those that lack nothing, one
+//     by one, and an answer ends the claim. So all docker monitors are affected, and their
+//     channels are the ones to tell.
 //   - R6: a monitor in a maintenance window is evidence like any other, but nobody is told for
 //     its sake: not about it alone, and not on its channels about Docker. What it missed in the
 //     window does not count after it. Its channels hear of an outage that goes on from its first
 //     check after the window.
+//   - R7: the watch never has a monitor checked to learn whether Docker is there. It asks
+//     Docker itself (Runner.askMonitor), with the timeout of the monitor, and such a question
+//     changes nothing: no status, no retry, no uptime, and not what the next check finds. A
+//     monitor is checked when its check is due, and one time more in two cases: when Docker
+//     answers the watch about a monitor whose latest check had no answer, and when the watch
+//     got no answer about a monitor for so long that it would alert alone (R3). So what Docker
+//     says about a container is used once per interval, however often the watch asks.
 //
 // It has no clock and no lock.
 type dockerWatch struct {
 	looks  map[int64]*look // every active docker monitor
 	silent time.Time       // since when nothing got an answer, zero while Docker answers
+	probes int             // monitors that lacked nothing, were picked and asked in vain, since Docker answered about one
+	tokens uint64          // the latest look.ask
 	listed bool            // the latest question whether Docker is there got an answer
 	down   bool            // no monitor can be checked now: confirmed, and not disproved since
 	deaf   bool            // while down: Docker is there, but answers no check
@@ -55,15 +71,23 @@ type dockerWatch struct {
 	up     time.Time       // while open: since when Docker answers without a break, else zero
 }
 
-// look is what the checks of one monitor learned.
+// look is what the checks of one monitor, and the questions of the watch about it, learned.
 type look struct {
-	busy     bool      // a check is running or about to
-	at       time.Time // when the latest check ended
+	busy     bool      // a check is running
+	ask      uint64    // the watch is asking about it: the token of that question, else 0
+	probe    bool      // it lacked nothing and was picked, see other: the question that is out, or the check that began after it
+	at       time.Time // when the latest check or question ended
 	answered time.Time // when the latest answer came, zero if none did yet
 	missing  time.Time // when the first check without an answer since then ended, else zero
 	misses   int       // how many there were
 	alerted  bool      // the monitor has its own alert, so nobody waits for it any more
-	quiet    bool      // a maintenance window covers the monitor, or did since its latest check
+	// unchecked is when the first check without an answer ended, since the latest check with
+	// one, and checks is how many there were. Questions do not count, and their answers change
+	// neither: they are for the case that Docker answers the watch, but not the checks.
+	unchecked time.Time
+	checks    int
+	told      bool // since unchecked, Docker answered a question about the monitor
+	quiet     bool // a maintenance window covers the monitor, or did since its latest check
 }
 
 func (l *look) waits() bool { return !l.missing.IsZero() && !l.alerted }
@@ -85,10 +109,38 @@ func (w *dockerWatch) look(id int64) *look {
 	return w.looks[id]
 }
 
-func (w *dockerWatch) begins(id int64) { w.look(id).busy = true }
+// asking is a question that the watch wants asked about the containers of a monitor.
+type asking struct {
+	id    int64
+	token uint64
+}
 
-// forget drops a monitor that is no longer checked.
-func (w *dockerWatch) forget(id int64) { delete(w.looks, id) }
+// begins takes that a check of monitor id starts. It will say more than a question that is
+// still out, so the answer to that one is not used, and the check stands in for it.
+func (w *dockerWatch) begins(id int64) {
+	l := w.look(id)
+	l.busy, l.ask = true, 0
+}
+
+// told takes that question a has its answer. It is false if nobody waits for it any more: the
+// monitor was checked, paused, edited or deleted meanwhile.
+func (w *dockerWatch) told(a asking) bool {
+	l := w.looks[a.id]
+	if l == nil || l.ask != a.token {
+		return false
+	}
+	l.ask = 0
+	return true
+}
+
+// forget drops a monitor that is no longer checked. An outage stays open without monitors: the
+// question whether Docker is there ends it, since no check can.
+func (w *dockerWatch) forget(id int64) {
+	delete(w.looks, id)
+	if len(w.looks) == 0 {
+		w.deaf = false
+	}
+}
 
 // covered takes whether a maintenance window covers monitor id. The first check after a window
 // says that it is over.
@@ -100,6 +152,7 @@ func (w *dockerWatch) covered(id int64, on bool) {
 	l.quiet = on
 	if !on {
 		l.missing, l.misses, l.alerted = time.Time{}, 0, false
+		l.unchecked, l.checks, l.told = time.Time{}, 0, false
 	}
 }
 
@@ -113,11 +166,25 @@ func (w *dockerWatch) affected() (ids []int64) {
 	return ids
 }
 
-// answered takes a check of monitor id that got an answer.
-func (w *dockerWatch) answered(id int64, now time.Time) dockerNews {
-	*w.look(id) = look{at: now, answered: now, quiet: w.look(id).quiet}
-	w.deaf = false
-	return w.heard(now)
+// answered takes a check of monitor id that got an answer, or with ask a question about it.
+// unchecked means that the latest check of the monitor had none.
+func (w *dockerWatch) answered(id int64, now time.Time, ask bool) (news dockerNews, unchecked bool) {
+	l := w.look(id)
+	unchecked = !l.unchecked.IsZero()
+	next := look{at: now, answered: now, quiet: l.quiet}
+	if ask && !l.unchecked.IsZero() {
+		next.unchecked, next.checks, next.told = l.unchecked, l.checks, true
+	}
+	*l = next
+	w.deaf, w.probes = false, 0
+	return w.heard(now), unchecked
+}
+
+// dropped takes a check of monitor id whose result nobody uses.
+func (w *dockerWatch) dropped(id int64) {
+	if l := w.looks[id]; l != nil {
+		l.busy, l.probe = false, false
+	}
 }
 
 // heard takes any answer (R2).
@@ -132,6 +199,9 @@ func (w *dockerWatch) heard(now time.Time) dockerNews {
 			if l.waits() {
 				l.missing, l.misses = now, 0
 			}
+			if !l.unchecked.IsZero() && !l.alerted {
+				l.unchecked, l.checks, l.told = now, 0, false
+			}
 		}
 	}
 	if !w.open {
@@ -140,7 +210,7 @@ func (w *dockerWatch) heard(now time.Time) dockerNews {
 	if w.up.IsZero() {
 		w.up = now
 	}
-	if now.Sub(w.up) < dockerSteady || len(w.waiting()) > 0 || w.latest().answered.IsZero() {
+	if now.Sub(w.up) < dockerSteady || len(w.waiting()) > 0 || len(w.looks) > 0 && w.latest().answered.IsZero() {
 		return dockerNews{}
 	}
 	news := dockerNews{up: w.up}
@@ -148,14 +218,23 @@ func (w *dockerWatch) heard(now time.Time) dockerNews {
 	return news
 }
 
-// missed takes a check of monitor id that got no answer. partly means that Docker did answer
-// about other containers of the same monitor. alone means that the monitor has to alert.
-func (w *dockerWatch) missed(id int64, partly bool, now time.Time) (news dockerNews, alone bool) {
+// missed takes a check of monitor id, or a question about it, that got no answer. partly means
+// that Docker did answer about other containers of the same monitor. ask means a question. alone means that the monitor has to alert, and after a question
+// that it would have to if this were a check.
+func (w *dockerWatch) missed(id int64, partly bool, now time.Time, ask bool) (news dockerNews, alone bool) {
 	l := w.look(id)
-	l.busy, l.at = false, now
+	first, probe := l.missing.IsZero(), l.probe
+	l.probe = false
+	l.at = now
 	l.misses++
-	if l.missing.IsZero() {
+	if first {
 		l.missing = now
+	}
+	if !ask {
+		l.busy = false
+		if l.checks++; l.unchecked.IsZero() {
+			l.unchecked = now
+		}
 	}
 	if l.alerted {
 		return dockerNews{}, false
@@ -168,16 +247,21 @@ func (w *dockerWatch) missed(id int64, partly bool, now time.Time) (news dockerN
 		if w.silent.IsZero() {
 			w.silent = now
 		}
+		if first && probe {
+			w.probes++
+		}
 	}
 	long := l.misses >= dockerMisses && now.Sub(l.missing) >= dockerBlind
+	unchecked := l.told && l.checks >= dockerMisses && now.Sub(l.unchecked) >= dockerBlind
 	switch all := !partly && w.nobodyAnswered(); {
 	case w.down:
 	case all && now.Sub(w.silent) >= dockerConfirm:
 		w.lost(w.silent, false)
 	case all && long:
 		w.lost(l.missing, w.listed)
-	case long && (partly || w.othersAnswer(l)):
-		l.alerted = true
+	case long && (partly || w.othersAnswer(l)), unchecked:
+		// A question decides nothing about the monitor: its check does, which is made now.
+		l.alerted = !ask
 		return dockerNews{}, true
 	}
 	return w.repeat(), false
@@ -209,7 +293,9 @@ func (w *dockerWatch) latest() *look {
 }
 
 // nobodyAnswered reports whether no monitor can be checked (R5), as far as is known: the one
-// that got the latest answer gets none now, nor does a second one, if there is one.
+// that got the latest answer gets none now, and neither does any other, or two that the watch
+// picked because they lacked nothing. Monitors that fail by themselves are not enough, nor is
+// one of them that the watch happened to pick, nor one beside a monitor with its own alert.
 func (w *dockerWatch) nobodyAnswered() bool {
 	missing := 0
 	for _, l := range w.looks {
@@ -218,7 +304,7 @@ func (w *dockerWatch) nobodyAnswered() bool {
 		}
 	}
 	latest := w.latest()
-	return (latest.answered.IsZero() || !latest.missing.IsZero()) && (missing > 1 || missing == len(w.looks))
+	return (latest.answered.IsZero() || !latest.missing.IsZero()) && (missing == len(w.looks) || w.probes > 1)
 }
 
 // othersAnswer reports whether Docker surely answers another monitor while it does not answer l.
@@ -246,12 +332,13 @@ func (w *dockerWatch) pick(fit func(*look) bool, key func(*look) time.Time, sign
 	return best
 }
 
-// asked takes the answer to the question whether Docker is there. recheck are monitors to check
-// now. idle means that there is nothing left to ask for.
+// asked takes the answer to the question whether Docker is there. ask are the questions to ask
+// Docker now, each about the containers of a monitor. idle means that there is nothing left to ask for.
 //
 // Silence here is only a hint, because a proxy may block the question and nothing else: it takes
 // checks to make an outage of it.
-func (w *dockerWatch) asked(ok bool, now time.Time) (news dockerNews, recheck []int64, idle bool) {
+func (w *dockerWatch) asked(ok bool, now time.Time) (news dockerNews, ask []asking, idle bool) {
+	var about []int64
 	w.listed = ok
 	if ok {
 		news = w.heard(now)
@@ -259,45 +346,74 @@ func (w *dockerWatch) asked(ok bool, now time.Time) (news dockerNews, recheck []
 	if w.down {
 		news = w.repeat()
 	}
+	if !ok && len(w.looks) == 0 { // no check can say that Docker is away again
+		w.up = time.Time{}
+	}
 	waiting := w.waiting()
 	if len(waiting) == 0 && !w.open {
-		w.silent = time.Time{}
+		w.silent, w.probes = time.Time{}, 0
 		return news, nil, true
 	}
 	oldest := w.pick((*look).waits, func(l *look) time.Time { return l.at }, 1)
+	var probe int64
 	switch {
 	case len(waiting) == 0:
 		if !ok || w.down || w.latest().answered.IsZero() {
-			recheck = []int64{w.other()}
+			probe = w.other()
 		}
 	case w.down: // now and then, in case that Docker is back but too slow for the question
 		if now.Sub(w.looks[oldest].at) >= longestCheck {
-			recheck = []int64{oldest}
+			about = []int64{oldest}
 		}
+		probe = w.other() // and whoever was not asked yet: one answer says that Docker is there
 	default:
-		recheck = []int64{oldest}
+		about = []int64{oldest}
 		if ok || now.Sub(w.latest().answered) < 3*dockerAsk {
-			recheck = waiting
+			about = waiting
 		}
 		unsure := slices.ContainsFunc(waiting, func(id int64) bool {
 			return now.Sub(w.looks[id].missing) >= longestCheck && !w.othersAnswer(w.looks[id])
 		})
 		if (unsure || !w.silent.IsZero()) && !w.nobodyAnswered() {
-			recheck = append(recheck, w.other())
+			probe = w.other()
 		}
 	}
-	recheck = slices.DeleteFunc(recheck, func(id int64) bool {
-		return id == 0 || w.looks[id].busy || now.Sub(w.looks[id].at) < time.Second // the same moment
-	})
-	slices.SortFunc(recheck, cmp.Compare[int64])
-	for _, id := range recheck {
-		w.looks[id].busy = true
+	if probe != 0 {
+		about = append(about, probe)
 	}
-	return news, recheck, false
+	out := 0
+	for _, l := range w.looks {
+		if l.ask != 0 {
+			out++
+		}
+	}
+	about = slices.DeleteFunc(about, func(id int64) bool {
+		l := w.looks[id]
+		return id == 0 || l.busy || l.ask != 0 || now.Sub(l.at) < time.Second // the same moment
+	})
+	// If there are too many, the picked one first, then those that have waited longest.
+	slices.SortFunc(about, func(a, b int64) int {
+		return cmp.Or(cmp.Compare(b2i(a != probe), b2i(b != probe)), w.looks[a].at.Compare(w.looks[b].at), cmp.Compare(a, b))
+	})
+	about = about[:max(0, min(len(about), dockerAsks-out))]
+	slices.SortFunc(about, cmp.Compare[int64])
+	for _, id := range about {
+		w.tokens++
+		w.looks[id].ask, w.looks[id].probe = w.tokens, id == probe
+		ask = append(ask, asking{id, w.tokens})
+	}
+	return news, ask, false
 }
 
-// other is the monitor whose next answer says most about Docker: of those that do not lack one,
-// the one that got the latest.
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// other is the monitor whose next answer says most about Docker: of those that do not lack one
+// and are neither being checked nor asked about, the one that got the latest.
 func (w *dockerWatch) other() int64 {
-	return w.pick(func(l *look) bool { return l.missing.IsZero() }, func(l *look) time.Time { return l.answered }, -1)
+	return w.pick(func(l *look) bool { return l.missing.IsZero() && !l.busy && l.ask == 0 }, func(l *look) time.Time { return l.answered }, -1)
 }

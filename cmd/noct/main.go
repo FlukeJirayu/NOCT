@@ -150,7 +150,7 @@ func main() {
 	checker := check.NewChecker(dc, server.Memory.Latest)
 	server.Runner = runner.New(ctx, st, writer, checker.Probe, log)
 	if dc != nil {
-		server.Runner.DockerAnswers = checker.Docker.Answers
+		server.Runner.Docker = checker.Docker
 	}
 	server.Runner.OnMaintenance = server.PublishMonitors
 	if err := server.Runner.Start(); err != nil {

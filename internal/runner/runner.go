@@ -21,6 +21,14 @@ import (
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
+// DockerAPI answers the questions of the Docker watch. Neither changes anything.
+type DockerAPI interface {
+	// Answers reports whether Docker is there.
+	Answers(ctx context.Context) bool
+	// Asks reports what a check with cfg would find now, see check.Docker.Asks.
+	Asks(ctx context.Context, cfg check.DockerConfig, timeout time.Duration) check.Result
+}
+
 // Probe checks one monitor once. Tests swap it to avoid the network.
 type Probe func(ctx context.Context, cfg check.Config, timeout time.Duration) check.Result
 
@@ -31,9 +39,9 @@ var ErrNotFound = errors.New("monitor not found or paused")
 const pushGrace = time.Second
 
 type Runner struct {
-	// DockerAnswers asks Docker whether it is there, nil if Docker is not configured. Set it
-	// before Start.
-	DockerAnswers func(context.Context) bool
+	// Docker is what the Docker watch asks, nil if Docker is not configured. Set it before
+	// Start.
+	Docker DockerAPI
 
 	st    *store.Store
 	w     *stats.Writer
@@ -89,6 +97,10 @@ type live struct {
 	// inWindow: a maintenance window covers this monitor, as of synced. See sync.
 	inWindow bool
 	synced   time.Time
+
+	// catchUp: the Docker watch asked for a check now, see askMonitor, and no check has begun
+	// since.
+	catchUp bool
 }
 
 const workers = 50 // concurrent checks, and as many of docker monitors
@@ -156,7 +168,9 @@ func (r *Runner) Start() error {
 			if row.Type == "push" {
 				delay = interval(row) // a full window from now, see live.lastPush
 			}
+			l.mu.Lock()
 			r.addDocker(l)
+			l.mu.Unlock()
 			r.schedule(row.ID, delay)
 		}
 	}
@@ -277,7 +291,9 @@ func (r *Runner) job(ctx context.Context, id int64) time.Duration {
 		}
 		return r.record(l, time.Now(), check.Result{Message: "No heartbeat in the time window"}, false)
 	}
+	caught := false
 	if l.docker {
+		caught, l.catchUp = l.catchUp, false
 		r.dockerMu.Lock()
 		r.docker.begins(id)
 		r.dockerMu.Unlock()
@@ -293,12 +309,24 @@ func (r *Runner) job(ctx context.Context, id int64) time.Duration {
 	// Shutdown, a pause/reset/delete or the end of a maintenance window during the check:
 	// record nothing (no false down).
 	if ctx.Err() != nil || l.gen != gen {
+		if l.docker {
+			r.dockerMu.Lock()
+			r.docker.dropped(id)
+			r.dockerMu.Unlock()
+		}
 		return l.retryAware()
 	}
-	if res.Docker != 0 {
-		return r.recordDocker(l, start, res)
+	if res.Docker == 0 {
+		return r.record(l, start, res, false)
 	}
-	return r.record(l, start, res, false)
+	next := r.recordDocker(l, start, res)
+	if caught {
+		// This check is the one that the watch asked for, whether it began for that reason or
+		// was due anyway. The scheduler may still hold the request: without this the monitor
+		// would be checked twice in a row.
+		r.schedule(id, next)
+	}
+	return next
 }
 
 // retryAware is the next delay for l's current state. Call with l.mu held.
@@ -368,7 +396,9 @@ func (r *Runner) AddedWithin(row store.Monitor, spread time.Duration) error {
 		if delay == 0 && spread > 0 {
 			delay = scheduler.Jitter(spread)
 		}
+		l.mu.Lock()
 		r.addDocker(l)
+		l.mu.Unlock()
 		r.schedule(row.ID, delay)
 	}
 	return nil
@@ -378,10 +408,10 @@ func (r *Runner) AddedWithin(row store.Monitor, spread time.Duration) error {
 // still waiting to be written. Call with l.mu held.
 func (r *Runner) stop(id int64, l *live) error {
 	l.gen++
+	r.forgetDocker(id) // before the rest, or the watch could schedule it again
 	r.mu.Lock()
 	l.due = time.Time{}
 	r.mu.Unlock()
-	r.forgetDocker(id) // before Remove, or a recheck could schedule it again
 	r.scheduler(l).Remove(r.ctx, id)
 	return r.w.Sync()
 }
@@ -443,17 +473,10 @@ func (r *Runner) transition(ctx context.Context, id int64, apply func(*live) (mo
 	err := r.stop(id, l)
 	ctx = context.WithoutCancel(ctx) // the row is already saved; a client hang-up must not skip this
 	now := time.Now()
-	dockerIdle := false
 	if err == nil { // else a beat retried later would overwrite the new status
 		err = r.st.Tx(ctx, func(q *store.Queries) error {
 			if err := q.SetMonitorStatus(ctx, store.SetMonitorStatusParams{Status: string(out.State.Status), ID: id}); err != nil {
 				return err
-			}
-			if l.docker && out.State.Status == monitor.Paused {
-				var err error
-				if dockerIdle, err = endIdleOutage(ctx, q, id); err != nil {
-					return err
-				}
 			}
 			return stats.InsertChange(ctx, q, id, now, *out.Change, nil)
 		})
@@ -464,9 +487,6 @@ func (r *Runner) transition(ctx context.Context, id int64, apply func(*live) (mo
 			r.schedule(id, 0) // keep checking; the transition did not happen
 		}
 		return err
-	}
-	if dockerIdle {
-		r.resetDocker()
 	}
 	l.state = out.State
 	l.inWindow, l.synced = false, now // the next sync starts over
@@ -493,16 +513,4 @@ func (r *Runner) Remove(id int64) {
 	// Beats still waiting may land after the row is gone: they queue no alert, and the purge
 	// job removes their rows.
 	_ = r.stop(id, l)
-	if !l.docker {
-		return
-	}
-	idle := false
-	if err := r.st.Tx(context.WithoutCancel(r.ctx), func(q *store.Queries) (err error) {
-		idle, err = endIdleOutage(context.WithoutCancel(r.ctx), q, id)
-		return err
-	}); err != nil {
-		r.log.Error("clear docker outage", "err", err)
-	} else if idle {
-		r.resetDocker()
-	}
 }

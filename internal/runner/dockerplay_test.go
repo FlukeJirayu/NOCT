@@ -260,6 +260,7 @@ type event struct {
 	alert  monitor.Alert
 	step   *playStep
 	told   []int64 // of news that Docker is away: the monitors for whose sake
+	probe  bool    // no check, but a question of the watch about the monitor
 }
 
 // stage is a play as it runs.
@@ -309,7 +310,7 @@ func newStage(t *testing.T, path string, p *dockerPlay) *stage {
 			if b.StatusOnly {
 				continue
 			}
-			e := event{at: b.Time.Sub(s.start), id: int(b.MonitorID), status: b.Status, alert: b.Alert}
+			e := event{at: b.Time.Sub(s.start), id: int(b.MonitorID), status: b.Status, alert: b.Alert, probe: b.Probe}
 			if !b.DockerDownSince.IsZero() {
 				e.told = b.DockerMonitors
 			}
@@ -426,6 +427,11 @@ type track struct {
 	playMonitor
 	active     bool
 	fails      int           // checks that Docker answered with a failure, since the last success
+	last       time.Duration // when the latest check began; -1: the next one may come at any time
+	caught     bool          // Docker answered a question about it after its latest check had no answer
+	lacks      int           // checks without an answer in a row, questions aside
+	lackAt     time.Duration
+	heard      bool          // Docker answered a question about it since lackAt
 	down       bool          // the monitor's own alert is open
 	begun      time.Duration // the latest check; -1: none since it started over
 	alone      bool          // it alerted for want of answers, and got none since
@@ -438,7 +444,7 @@ type track struct {
 }
 
 func (k *track) startOver(now time.Duration) {
-	*k = track{playMonitor: k.playMonitor, active: true, begun: -1, answeredAt: -1, troubled: -1, linked: k.linked, seen: now}
+	*k = track{playMonitor: k.playMonitor, active: true, begun: -1, last: -1, answeredAt: -1, troubled: -1, linked: k.linked, seen: now}
 	for c, at := range k.linked {
 		if at >= 0 {
 			k.linked[c] = now
@@ -450,7 +456,7 @@ func (k *track) startOver(now time.Duration) {
 func (s *stage) judge(alerts [playChannels][]playAlert) string {
 	tracks := make([]track, len(s.p.monitors))
 	for i, m := range s.p.monitors {
-		tracks[i] = track{playMonitor: m, linked: []time.Duration{-1, -1}, answeredAt: -1, troubled: -1}
+		tracks[i] = track{playMonitor: m, linked: []time.Duration{-1, -1}, last: -1, answeredAt: -1, troubled: -1}
 	}
 	var open [playChannels]bool
 	last := [playChannels]time.Duration{-gapRule, -gapRule}
@@ -518,6 +524,24 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 		}
 		return ""
 	}
+	// mayBeAlone reports whether monitor id may alert for want of answers (R3): three times and
+	// two minutes without one, while Docker answered about another monitor, or answered the
+	// watch about this one, but not its checks.
+	mayBeAlone := func(id int, now time.Duration) bool {
+		k := &tracks[id-1]
+		if k.heard && k.lacks >= 3 && now-k.lackAt >= aloneRule {
+			return true
+		}
+		if k.missing < 3 || now-k.missingAt < aloneRule {
+			return false
+		}
+		for i := range tracks {
+			if i != id-1 && tracks[i].answeredAt > k.missingAt {
+				return true
+			}
+		}
+		return false
+	}
 	for i, e := range s.story {
 		s.told = i + 1
 		if e.step != nil {
@@ -530,6 +554,7 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 						k.fails = 0
 					}
 					k.begun, k.answeredAt, k.missing, k.alone, k.seen = -1, -1, 0, false, e.at
+					k.last, k.caught, k.lacks, k.heard = -1, false, 0, false // a new process checks at a moment of its choice
 				}
 			case "create":
 				for _, c := range k.channels {
@@ -539,10 +564,7 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 			case "resume", "edit":
 				k.startOver(e.at)
 			case "pause", "delete":
-				k.active = false
-				if !slices.ContainsFunc(tracks, func(k track) bool { return k.active }) {
-					open = [playChannels]bool{} // nobody would see Docker come back
-				}
+				k.active = false // an outage stays open: the question whether Docker is there ends it
 			case "link":
 				if k.linked[e.step.channel] < 0 {
 					k.linked[e.step.channel] = e.at
@@ -588,17 +610,59 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 		if msg := covered(call.end); msg != "" {
 			return msg
 		}
+		if took := call.end - call.begin; took != min(call.reply.after, k.timeout) {
+			return fmt.Sprintf("R1: the check of monitor %d at %v took %v, not its timeout %v or the %v that Docker took", e.id, e.at, took, k.timeout, call.reply.after)
+		}
+		if e.probe {
+			// R7: a question of the watch. It says whether Docker answers, and nothing else: no
+			// status, no alert, and it is not the check that ends a window.
+			if e.status != "" || e.alert != monitor.NoAlert {
+				return fmt.Sprintf("R7: the question about monitor %d at %v has status %q and alert %q", e.id, e.at, e.status, e.alert)
+			}
+			if call.answered {
+				k.caught = k.caught || k.lacks > 0
+				k.heard = k.heard || k.lacks > 0
+				k.missing, k.alone, k.answeredAt, silent = 0, false, call.end, -1
+				continue
+			}
+			if silent < 0 {
+				silent = call.end
+			}
+			if k.missing++; k.missing == 1 {
+				k.missingAt = call.end
+			}
+			if !k.alone {
+				steady = call.end
+			}
+			if k.troubled < 0 {
+				k.troubled = call.end
+			}
+			if (k.down || s.inWindow(e.id, call.end)) && mayBeAlone(e.id, call.end) {
+				k.alone = true
+			}
+			continue
+		}
 		planned, ended := s.inWindow(e.id, call.end), s.windowEnd(e.id, call.end) > k.seen
 		if ended = ended && !planned; ended { // what failed in the window does not count (R6)
-			k.fails, k.missing, k.alone, k.begun = 0, 0, false, -1
+			k.fails, k.missing, k.alone, k.begun, k.last, k.lacks, k.caught, k.heard = 0, 0, false, -1, -1, 0, false, false
 		}
 		k.seen = call.end
 		if k.begun >= 0 && e.at-k.begun < time.Second {
 			return fmt.Sprintf("monitor %d is checked at %v and %v", e.id, k.begun, e.at)
 		}
 		k.begun = e.at
-		if took := call.end - call.begin; took != min(call.reply.after, k.timeout) {
-			return fmt.Sprintf("R1: the check of monitor %d at %v took %v, not its timeout %v or the %v that Docker took", e.id, e.at, took, k.timeout, call.reply.after)
+		// R7: what Docker says about a container is used once per interval. A check comes sooner
+		// only when Docker answers the watch about a monitor whose latest check had no answer,
+		// or when the monitor went without answers for so long that it may alert alone.
+		// The check at the end of a window (M4) may end in the next one.
+		if k.last >= 0 && !k.caught && !mayBeAlone(e.id, e.at) && s.windowEnd(e.id, e.at) <= k.last && e.at-k.last < k.every-time.Second {
+			return fmt.Sprintf("R7: monitor %d is checked at %v and %v, every %v, for no reason", e.id, k.last, e.at, k.every)
+		}
+		k.last, k.caught = e.at, false
+		if call.answered {
+			k.lacks, k.heard = 0, false
+		} else if k.lacks++; k.lacks == 1 {
+			k.lackAt = call.end
 		}
 		want := monitor.NoAlert
 		switch {
@@ -621,12 +685,8 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 			if e.status != monitor.Down || e.alert != monitor.AlertDown || k.down {
 				return fmt.Sprintf("R3: monitor %d is %s at %v (alert %q), but Docker did not answer", e.id, e.status, e.at, e.alert)
 			}
-			other := false
-			for i := range tracks {
-				other = other || i != e.id-1 && tracks[i].answeredAt > k.missingAt
-			}
-			if !other || k.missing < 3 || call.end-k.missingAt < aloneRule {
-				return fmt.Sprintf("R3: monitor %d alerts alone at %v after %d checks since %v, another got an answer: %v", e.id, call.end, k.missing, k.missingAt, other)
+			if !mayBeAlone(e.id, call.end) {
+				return fmt.Sprintf("R3: monitor %d alerts alone at %v after %d times without an answer since %v, and %d checks since %v, with an answer to the watch: %v", e.id, call.end, k.missing, k.missingAt, k.lacks, k.lackAt, k.heard)
 			}
 			want, k.down = monitor.AlertDown, true
 		case e.status == monitor.Unknown:
@@ -656,10 +716,8 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 		}
 		// A monitor that is down has its alert, so nobody waits for it once it could be alone.
 		// Nor in a window, where it alerts nobody.
-		if (k.down || planned) && k.missing >= 3 && call.end-k.missingAt >= aloneRule {
-			for i := range tracks {
-				k.alone = k.alone || i != e.id-1 && tracks[i].answeredAt > k.missingAt
-			}
+		if (k.down || planned) && mayBeAlone(e.id, call.end) {
+			k.alone = true
 		}
 	}
 	for c := range alerts {
@@ -792,6 +850,8 @@ func TestDockerPlays(t *testing.T) {
 	t.Run("regressions", func(t *testing.T) {
 		for _, seed := range []uint64{
 			101029, // an edit during a check longer than the interval: two checks at the same moment
+			332,    // the last monitor without an answer gets one: its beat comes before the news
+			5014,   // the monitor that got the latest answer is being checked, and others lack one
 		} {
 			runPlay(t, newPlay(seed), count)
 		}

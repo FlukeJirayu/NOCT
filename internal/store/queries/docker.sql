@@ -29,7 +29,3 @@ UPDATE docker_outage SET open = 0 WHERE open = 1 RETURNING notification_id, sinc
 -- name: DockerOutageSince :one
 -- 0 when there is no outage.
 SELECT CAST(coalesce(max(since), 0) AS INTEGER) FROM docker_outage WHERE open = 1;
-
--- name: CountActiveDockerMonitors :one
--- Without the monitor except, which may be 0.
-SELECT count(*) FROM monitors WHERE type = 'docker' AND status != 'paused' AND id != sqlc.arg(except_id);

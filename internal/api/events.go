@@ -27,7 +27,7 @@ func (s *Server) PublishBeats(beats []stats.Beat) {
 			s.publishMonitor(context.Background(), b.MonitorID)
 			continue
 		}
-		if b.MonitorID == 0 { // about Docker, not a heartbeat
+		if b.MonitorID == 0 || b.Probe { // about Docker, not a heartbeat
 			continue
 		}
 		// Millisecond time, as stored and as GET /monitors returns it, so clients can compare.
