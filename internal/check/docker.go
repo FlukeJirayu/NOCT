@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -65,18 +66,18 @@ func (d *Docker) look(ctx context.Context, cfg DockerConfig, timeout time.Durati
 		return Result{Message: "Docker is not configured (set DOCKER_HOST)"}
 	}
 	start := time.Now()
-	states, msg, err := d.inspect(ctx, cfg.Containers, timeout)
-	failed, last := d.judgeAll(cfg.Containers, states, keep)
-	switch {
-	case errors.Is(err, docker.ErrUnreachable) && len(failed) == 0:
+	states, silent, msg, err := d.inspect(ctx, cfg.Containers, timeout)
+	if err != nil && !errors.Is(err, docker.ErrUnreachable) {
+		return Result{Message: msg, Docker: DockerAnswered}
+	}
+	failed, last := d.judgeAll(cfg.Containers, states, silent, keep)
+	if len(silent) > 0 && len(failed) == 0 {
 		silence := DockerSilent
-		if len(states) > 0 {
+		if len(silent) < len(cfg.Containers) {
 			silence = DockerPartly
 		}
-		name := cfg.Containers[len(states)]
+		name := cfg.Containers[silent[0]]
 		return Result{Message: fmt.Sprintf("Docker does not answer about %s: %s", name, strings.TrimPrefix(msg, "docker unreachable: ")), Docker: silence}
-	case err != nil && !errors.Is(err, docker.ErrUnreachable):
-		return Result{Message: msg, Docker: DockerAnswered}
 	}
 	return Result{
 		OK: len(failed) == 0, ResponseMs: elapsedMs(start), Docker: DockerAnswered,
@@ -84,30 +85,51 @@ func (d *Docker) look(ctx context.Context, cfg DockerConfig, timeout time.Durati
 	}
 }
 
-// inspect reads the state of every container, nil for one that does not exist. It stops at
-// any other error, which msg describes, and then returns the states it did read.
-func (d *Docker) inspect(ctx context.Context, names []string, timeout time.Duration) (states []*docker.State, msg string, err error) {
+// inspect reads the state of every container, nil for one that does not exist. It asks about
+// all of them side by side, in the same timeout: one that gets no answer must not hide that
+// Docker answers about another, whichever comes first. silent are the positions of those
+// without an answer. err is the first error that is not silence, or else the first silence, and
+// msg describes it.
+func (d *Docker) inspect(ctx context.Context, names []string, timeout time.Duration) (states []*docker.State, silent []int, msg string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	for _, name := range names {
-		st, err := d.Client.Inspect(ctx, name)
+	states = make([]*docker.State, len(names))
+	errs := make([]error, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Go(func() {
+			st, err := d.Client.Inspect(ctx, name)
+			switch {
+			case err == nil:
+				states[i] = &st
+			case !errors.Is(err, docker.ErrNotFound):
+				errs[i] = err
+			}
+		})
+	}
+	wg.Wait()
+	for i, e := range errs {
 		switch {
-		case err == nil:
-			states = append(states, &st)
-		case errors.Is(err, docker.ErrNotFound):
-			states = append(states, nil)
+		case e == nil:
+		case !errors.Is(e, docker.ErrUnreachable):
+			return states, nil, describe(ctx, e, timeout), e
 		default:
-			return states, describe(ctx, err, timeout), err
+			if silent = append(silent, i); err == nil {
+				msg, err = describe(ctx, e, timeout), e
+			}
 		}
 	}
-	return states, "", nil
+	return states, silent, msg, err
 }
 
-// judgeAll names the containers that are not as they should be. states may be shorter than
-// names. last is what the last container says.
-func (d *Docker) judgeAll(names []string, states []*docker.State, keep bool) (failed []string, last string) {
+// judgeAll names the containers that are not as they should be, of those that Docker answered
+// about. last is what the last of them says.
+func (d *Docker) judgeAll(names []string, states []*docker.State, silent []int, keep bool) (failed []string, last string) {
 	group := strings.Join(names, ",")
 	for i, st := range states {
+		if slices.Contains(silent, i) {
+			continue
+		}
 		ok := false
 		if st == nil {
 			last = "container not found"
