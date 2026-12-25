@@ -182,6 +182,7 @@ func TestMaintenanceValidation(t *testing.T) {
 		{"longer", all, onceFrom(now, now.Add(7*24*time.Hour+time.Second)), "schedule.endsAt"},
 		{"over already", all, onceFrom(now.Add(-2*time.Hour), now.Add(-time.Hour)), "schedule.endsAt"},
 		{"weekly without a zone", all, with(weekly, "timeZone", nil), "schedule.timeZone"},
+		{"a zone in another case", all, with(weekly, "timeZone", "asia/bangkok"), "schedule.timeZone"},
 		{"no such zone", all, with(weekly, "timeZone", "Asia/Nowhere"), "schedule.timeZone"},
 		{"the zone of the server", all, with(weekly, "timeZone", "Local"), "schedule.timeZone"},
 		{"no days", all, with(weekly, "days", []string{}), "schedule.days"},
@@ -195,6 +196,25 @@ func TestMaintenanceValidation(t *testing.T) {
 		res := c.do("POST", "/maintenance", object{"name": "w", "target": tt.target, "schedule": tt.schedule}, &p)
 		if tt.field == "" && res.StatusCode != 201 || tt.field != "" && (res.StatusCode != 422 || p.Errors == nil || (*p.Errors)[0].Field != tt.field) {
 			t.Errorf("%s = %d %+v, want field %q", tt.name, res.StatusCode, p.Errors, tt.field)
+		}
+	}
+
+	var w MaintenanceWindow
+	if c.do("POST", "/maintenance", object{"name": " w ", "target": all, "schedule": once}, &w); w.Name != "w" {
+		t.Errorf("name = %q, want it trimmed", w.Name)
+	}
+	blank := object{"name": " \t", "target": all, "schedule": once}
+	for _, r := range []struct {
+		method, path string
+		body         object
+	}{
+		{"POST", "/maintenance", blank},
+		{"PUT", fmt.Sprintf("/maintenance/%d", w.Id), blank},
+		{"POST", "/maintenance/start", object{"name": " \t", "monitorIds": []int64{id}, "minutes": 5}},
+	} {
+		var p Problem
+		if res := c.do(r.method, r.path, r.body, &p); res.StatusCode != 422 || p.Errors == nil || (*p.Errors)[0].Field != "name" {
+			t.Errorf("%s %s with a blank name = %d %+v", r.method, r.path, res.StatusCode, p.Errors)
 		}
 	}
 }

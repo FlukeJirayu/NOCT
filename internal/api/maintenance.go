@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/maintenance"
@@ -93,8 +94,11 @@ func windowRow(in MaintenanceInput, monitors []store.Monitor, now time.Time) (st
 		}
 	}
 	t, sch := in.Target, in.Schedule
-	row := store.MaintenanceWindow{Name: in.Name, Note: val(in.Note), Target: string(t.Type), Tag: t.Tag, Kind: string(sch.Type)}
+	row := store.MaintenanceWindow{Name: strings.TrimSpace(in.Name), Note: val(in.Note), Target: string(t.Type), Tag: t.Tag, Kind: string(sch.Type)}
 
+	if row.Name == "" {
+		add("name", "must not be blank")
+	}
 	only("target.tag", t.Tag != nil, t.Type == TargetTag, row.Target)
 	only("target.monitorIds", len(val(t.MonitorIds)) > 0, t.Type == TargetMonitors, row.Target)
 	errs = append(errs, unknownMonitors("target.monitorIds", val(t.MonitorIds), monitors)...)
@@ -276,8 +280,8 @@ func (s *Server) StartMaintenance(ctx context.Context, req StartMaintenanceReque
 	end := now.Add(time.Duration(in.Minutes) * time.Minute)
 	w, errs, err := s.addWindow(ctx, MaintenanceInput{Name: name, Note: in.Note, Target: MaintenanceTarget{Type: TargetMonitors, MonitorIds: &in.MonitorIds},
 		Schedule: MaintenanceSchedule{Type: ScheduleOnce, StartsAt: &now, EndsAt: &end}}, now)
-	for i := range errs { // only the ids can be wrong
-		errs[i].Field = errs[i].Field[len("target."):]
+	for i := range errs { // here the ids are not in a target
+		errs[i].Field = strings.TrimPrefix(errs[i].Field, "target.")
 	}
 	if errs != nil {
 		return StartMaintenance422ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse(validation(errs))}, nil
