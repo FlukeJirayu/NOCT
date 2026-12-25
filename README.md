@@ -798,14 +798,20 @@ that you choose work, and nothing about how or where they run. It is off until y
 | | Notification channels, your user name and the version of Noct |
 
 - A service in a maintenance window shows maintenance and not down, and the time in the window
-  is no downtime. A failed check that is still being retried is not shown as down.
+  is no downtime, also when the outage began before the window: the length of the outage and
+  the uptime leave it out. Noct takes the windows as they are stored now, so a window that you
+  delete or change later no longer counts for the past. A failed check that is still being
+  retried is not shown as down.
 - The uptime on the page is the share of time without an outage, with outages counted to the
-  minute. It is not the share of checks that passed, which you see when you are logged in, so
-  the two numbers differ a little. A day on which Noct has no result of a service is left out.
+  minute, and as a minute at least. It is not the share of checks that passed, which you see
+  when you are logged in, so the two numbers differ a little. A day is left out when Noct has no
+  result of the service on it, nor on the day before.
 - While Noct cannot run its checks, every service shows "No data" and not its last status.
 - The page does not depend on how many checks there were, only on when outages began and ended,
-  to the minute. Somebody who collects the times of many outages can still estimate how often
-  you check.
+  to the minute. Somebody who watches the page all the time sees a status change within 15
+  seconds, and from the times of many outages can still estimate how often you check. When you
+  resume or edit a monitor, or add a new one, while its service fails, the page says "No data"
+  until the retries are used up: how long that takes is your retries times your retry interval.
 - A deleted monitor disappears from the page. That includes a monitor that Noct
   [created for a container](#automatic-monitors) and deletes with it.
 - The page is in Thai or English, light or dark, as the browser is set, and has a language button.

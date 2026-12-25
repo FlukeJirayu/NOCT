@@ -117,7 +117,6 @@ SELECT h.monitor_id, CAST(h.bucket / 86400000 AS INTEGER) AS day
 FROM status_page_entries e CROSS JOIN heartbeats_1h h ON h.monitor_id = e.monitor_id
 WHERE h.bucket >= ?1
 GROUP BY h.monitor_id, day
-HAVING sum(h.up) + sum(h.down) > 0
 `
 
 type StatusPageDaysRow struct {
@@ -125,8 +124,8 @@ type StatusPageDaysRow struct {
 	Day       int64
 }
 
-// The UTC days, numbered from 1970, on which a monitor has a result outside maintenance. Not how
-// many results: the page must not depend on that.
+// The UTC days, numbered from 1970, on which a monitor has a result. Not how many results: the
+// page must not depend on that.
 func (q *Queries) StatusPageDays(ctx context.Context, since int64) ([]StatusPageDaysRow, error) {
 	rows, err := q.db.QueryContext(ctx, statusPageDays, since)
 	if err != nil {
@@ -152,10 +151,15 @@ func (q *Queries) StatusPageDays(ctx context.Context, since int64) ([]StatusPage
 
 const statusPageIncidents = `-- name: StatusPageIncidents :many
 SELECT i.monitor_id, i.started_at, i.ended_at
-FROM incidents i INDEXED BY incidents_ended CROSS JOIN status_page_entries e ON e.monitor_id = i.monitor_id
+FROM status_page_entries e CROSS JOIN incidents i INDEXED BY incidents_monitor_started ON i.monitor_id = e.monitor_id
 WHERE i.ended_at >= CAST(?1 AS INTEGER) OR i.ended_at IS NULL
-ORDER BY i.ended_at IS NOT NULL, i.started_at DESC, i.id DESC
+ORDER BY i.ended_at IS NOT NULL, i.started_at DESC, i.id DESC LIMIT ?2
 `
+
+type StatusPageIncidentsParams struct {
+	Since int64
+	Max   int64
+}
 
 type StatusPageIncidentsRow struct {
 	MonitorID int64
@@ -163,9 +167,10 @@ type StatusPageIncidentsRow struct {
 	EndedAt   *int64
 }
 
-// Those that were going on at or after since, the ongoing ones first, then the latest.
-func (q *Queries) StatusPageIncidents(ctx context.Context, since int64) ([]StatusPageIncidentsRow, error) {
-	rows, err := q.db.QueryContext(ctx, statusPageIncidents, since)
+// Those of the monitors on the page that were going on at or after since, the ongoing ones
+// first, then the latest. From the entries, so that the outages of other monitors are not read.
+func (q *Queries) StatusPageIncidents(ctx context.Context, arg StatusPageIncidentsParams) ([]StatusPageIncidentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, statusPageIncidents, arg.Since, arg.Max)
 	if err != nil {
 		return nil, err
 	}

@@ -362,7 +362,7 @@ func TestPublicStatusContent(t *testing.T) {
 	noon := today.Add(12 * time.Hour)
 	day := func(n int) time.Time { return today.AddDate(0, 0, n-89) }
 	c.hourly(ids["up"], today, 1999, 1, 0)                 // a failed check without an outage
-	c.hourly(ids["up"], today.AddDate(0, 0, -1), 0, 0, 60) // only maintenance
+	c.hourly(ids["up"], today.AddDate(0, 0, -1), 0, 0, 60) // only checks in maintenance
 	c.hourly(ids["up"], day(87), 1, 0, 0)
 	c.hourly(ids["up"], day(50), 1, 0, 0)
 	c.hourly(ids["up"], day(49), 1, 0, 0)
@@ -376,15 +376,17 @@ func TestPublicStatusContent(t *testing.T) {
 	page := c.build(now)
 	half := c.build(noon)
 	e := half.Entries[0]
-	want := map[int]PublicStatusDay{0: DayDown, 40: DayPartial, 49: DayPartial, 50: DayPartial, 87: DayOperational, 89: DayOperational}
+	// A day counts when it or the day before has a result.
+	want := map[int]PublicStatusDay{0: DayDown, 1: DayOperational, 40: DayPartial, 41: DayOperational, 49: DayPartial, 50: DayPartial,
+		51: DayOperational, 87: DayOperational, 88: DayOperational, 89: DayOperational}
 	for n, d := range e.Days {
 		if w, ok := want[n]; ok != (d != nil) || ok && *d != w {
 			t.Errorf("day %d = %s, want %q (%v)", n, toJSON(t, d), w, ok)
 		}
 	}
-	// 5.5 days with a result, of which 3 h, 1 min, 1 h and 30 min were in an outage.
-	if e.UptimePercent == nil || *e.UptimePercent != 96.6 || half.Entries[1].UptimePercent != nil {
-		t.Errorf("uptime = %s and %s, want 96.6 and null", toJSON(t, e.UptimePercent), toJSON(t, half.Entries[1].UptimePercent))
+	// 9.5 days, of which 3 h, 1 min, 1 h and 30 min were in an outage.
+	if e.UptimePercent == nil || *e.UptimePercent != 98 || half.Entries[1].UptimePercent != nil {
+		t.Errorf("uptime = %s and %s, want 98 and null", toJSON(t, e.UptimePercent), toJSON(t, half.Entries[1].UptimePercent))
 	}
 	if len(e.Days) != 90 {
 		t.Errorf("%d days", len(e.Days))
@@ -490,5 +492,119 @@ func TestPublicStatusHidesCheckCounts(t *testing.T) {
 		if !strings.Contains(page, `"uptimePercent":97.2`) { // 36 hours, one of them in an outage
 			t.Errorf("page = %s, want an uptime of 97.2", page)
 		}
+	}
+}
+
+// The first check of a day must not show on the page: a visitor who sees it every day learns how
+// often the checks are.
+func TestPublicStatusHidesFirstCheckOfDay(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("daily")
+	c.publish(publicEntry(id, "Shop"))
+	today := time.Now().UTC().Truncate(oneDay)
+	c.hourly(id, today.Add(-3*time.Hour), 1, 0, 0)
+	at := today.Add(10 * time.Minute)
+	before := toJSON(t, c.build(at))
+	c.hourly(id, today, 1, 0, 0)
+	if after := toJSON(t, c.build(at)); after != before {
+		t.Errorf("the first check of the day changes the page:\n%s\n%s", before, after)
+	}
+	if !strings.Contains(before, `"uptimePercent":100`) {
+		t.Errorf("page = %s, want today counted before its first check", before)
+	}
+}
+
+// Time in a maintenance window is no downtime, also when the outage began before the window and
+// goes on in it.
+func TestPublicStatusMaintenanceIsNoDowntime(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("worked on")
+	c.publish(publicEntry(id, "Shop"))
+	now := time.Now()
+	start := now.Add(-time.Hour).Truncate(time.Minute)
+	if err := c.store().StartIncident(context.Background(), store.StartIncidentParams{MonitorID: id, StartedAt: start.UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	c.hourly(id, now, 1, 1, 0)
+	c.hourly(id, now.Add(24*time.Hour), 1, 1, 0)
+	later := now.Add(6 * time.Hour)
+	plain := c.build(later)
+	if got := plain.Incidents[0].DurationMinutes; got != int(later.Sub(start).Minutes()) {
+		t.Fatalf("an outage of 7 hours has %d minutes", got)
+	}
+	from, to := now.Add(time.Second).Truncate(time.Second), now.Add(4*time.Hour).Truncate(time.Second)
+	if res := c.do("POST", "/maintenance", object{"name": "work", "target": object{"type": "monitors", "monitorIds": []int64{id}}, "schedule": onceFrom(from, to)}, nil); res.StatusCode != 201 {
+		t.Fatalf("window = %d", res.StatusCode)
+	}
+	page := c.build(later)
+	want := int((later.Sub(start) - to.Sub(from)).Minutes())
+	if got := page.Incidents[0].DurationMinutes; got != want || page.Incidents[0].EndedAt != nil || !page.Incidents[0].StartedAt.Equal(start) {
+		t.Errorf("incident = %s, want %d minutes: 7 hours without the 4 in the window", toJSON(t, page.Incidents[0]), want)
+	}
+	if a, b := *plain.Entries[0].UptimePercent, *page.Entries[0].UptimePercent; b <= a {
+		t.Errorf("uptime %v with the window, %v without it", b, a)
+	}
+	// In the window the downtime does not grow.
+	in1, in2 := c.build(now.Add(time.Hour)), c.build(now.Add(3*time.Hour))
+	if a, b := in1.Incidents[0].DurationMinutes, in2.Incidents[0].DurationMinutes; a != b || a != int(from.Sub(start).Minutes()) {
+		t.Errorf("the outage has %d minutes after one hour of the window and %d after three, want %d", a, b, int(from.Sub(start).Minutes()))
+	}
+}
+
+// What the page says of an outage fits together, also at the edges.
+func TestPublicStatusOutageEdges(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("edgy")
+	c.publish(publicEntry(id, "Shop"))
+	q := c.store().Queries
+	today := time.Now().UTC().Truncate(oneDay)
+	c.hourly(id, today.Add(-6*time.Hour), 1, 0, 0)
+	// Shorter than a minute: a minute on the list, and in the numbers.
+	outage(t, q, id, today.Add(-6*time.Hour+10*time.Second), today.Add(-6*time.Hour+20*time.Second))
+	page := c.build(today.Add(time.Hour))
+	if in := page.Incidents[0]; in.DurationMinutes != 1 || in.EndedAt == nil || in.EndedAt.Sub(in.StartedAt) != time.Minute {
+		t.Errorf("incident = %s, want one minute", toJSON(t, in))
+	}
+	if d := page.Entries[0].Days[publicDays-2]; d == nil || *d != DayPartial {
+		t.Errorf("yesterday = %s, want partial", toJSON(t, d))
+	}
+	// It goes on over midnight: today is down from its first second.
+	if err := q.StartIncident(context.Background(), store.StartIncidentParams{MonitorID: id, StartedAt: today.Add(-time.Hour).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, after := range []time.Duration{0, time.Second, 5 * time.Second, 59 * time.Second, time.Minute, time.Hour} {
+		page := c.build(today.Add(after))
+		if d := page.Entries[0].Days[publicDays-1]; d == nil || *d != DayDown {
+			t.Errorf("%v after midnight in an outage: today = %s, want down", after, toJSON(t, d))
+		}
+	}
+}
+
+// The work for one answer has a limit, and outages of monitors that are not on the page are not
+// read for it.
+func TestPublicStatusOutagesAreBounded(t *testing.T) {
+	c := loggedIn(t)
+	id, other := c.tagged("flapping"), c.tagged("not listed")
+	c.publish(publicEntry(id, "Shop"))
+	now := time.Now()
+	c.hourly(id, now.Add(-10*oneDay), 1, 1, 0)
+	if _, err := c.store().W.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60000)
+		INSERT INTO incidents (monitor_id, started_at, ended_at, alerts_recorded) SELECT ?1, ?2 - i * 120000, ?2 - i * 120000 + 60000, 1 FROM n`, id, now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := c.store().StatusPageIncidents(context.Background(), store.StatusPageIncidentsParams{Since: 0, Max: maxPublicOutages})
+	if err != nil || len(rows) != maxPublicOutages {
+		t.Fatalf("%d outages read, %v, want the limit of %d", len(rows), err, maxPublicOutages)
+	}
+	with := toJSON(t, c.build(now))
+	if _, err := c.store().W.Exec(`INSERT INTO incidents (monitor_id, started_at, ended_at, alerts_recorded) SELECT ?1, started_at, ended_at, 1 FROM incidents`, other); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	if got := toJSON(t, c.build(now)); got != with {
+		t.Error("outages of a monitor that is not on the page change it")
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("the page took %v", took)
 	}
 }

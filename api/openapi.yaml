@@ -2450,8 +2450,13 @@ components:
         endedAt:
           type: [string, "null"]
           format: date-time
-          description: To the minute. null while the outage is ongoing
-        durationMinutes: { type: integer }
+          description: >
+            To the minute, and a minute after `startedAt` at least. null while the outage is ongoing
+        durationMinutes:
+          type: integer
+          description: >
+            From `startedAt` to `endedAt`, or to now, without the time in maintenance windows as
+            they are stored now
 
     PublicStatusDay:
       type: string
@@ -2478,14 +2483,14 @@ components:
           type: [number, "null"]
           format: float
           description: >
-            The share of time without an outage, over those of the 90 days of `days` that have a
-            result, to one decimal. Outages count to the minute, as in `incidents`. 100 means no
-            outage. Time in maintenance is no outage. null without any result
+            The share of time without an outage, over those of the 90 days of `days` that are not
+            null, to one decimal. Outages count as in `incidents`. 100 means no outage. Time in
+            maintenance is no outage. null without any result
         days:
           type: array
           minItems: 90
           maxItems: 90
-          description: Each UTC day, today last. null for a day without any result
+          description: Each UTC day, today last. null for a day that has no result, and the day before it has none either
           items:
             oneOf:
               - $ref: "#/components/schemas/PublicStatusDay"

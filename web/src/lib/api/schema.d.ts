@@ -1749,9 +1749,10 @@ export interface components {
             startedAt: string;
             /**
              * Format: date-time
-             * @description To the minute. null while the outage is ongoing
+             * @description To the minute, and a minute after `startedAt` at least. null while the outage is ongoing
              */
             endedAt: string | null;
+            /** @description From `startedAt` to `endedAt`, or to now, without the time in maintenance windows as they are stored now */
             durationMinutes: number;
         };
         /**
@@ -1770,10 +1771,10 @@ export interface components {
             status: "operational" | "down" | "maintenance" | "unknown" | "not_monitored";
             /**
              * Format: float
-             * @description The share of time without an outage, over those of the 90 days of `days` that have a result, to one decimal. Outages count to the minute, as in `incidents`. 100 means no outage. Time in maintenance is no outage. null without any result
+             * @description The share of time without an outage, over those of the 90 days of `days` that are not null, to one decimal. Outages count as in `incidents`. 100 means no outage. Time in maintenance is no outage. null without any result
              */
             uptimePercent: number | null;
-            /** @description Each UTC day, today last. null for a day without any result */
+            /** @description Each UTC day, today last. null for a day that has no result, and the day before it has none either */
             days: (components["schemas"]["PublicStatusDay"] | null)[];
         };
         /** @enum {string} */

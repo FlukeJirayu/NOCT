@@ -189,6 +189,22 @@ func localTime(day time.Time, hour, minute int, zone *time.Location) time.Time {
 	return to
 }
 
+// Spans lists the occurrences that overlap the time from from to to, in the order of their
+// start, as the window is stored now: it does not know how it was before somebody changed it.
+// None begins before the window was made.
+func (w Window) Spans(from, to time.Time) (spans []Span) {
+	made := time.UnixMilli(w.CreatedAt)
+	for _, s := range w.occurrences(to, int(to.Sub(from)/(24*time.Hour))+3, 1) {
+		if s.Start.Before(made) {
+			s.Start = made
+		}
+		if s.End.After(s.Start) && s.End.After(from) && s.Start.Before(to) {
+			spans = append(spans, s)
+		}
+	}
+	return spans
+}
+
 // At is the occurrence that is going on at t. Of two that overlap (a 24-hour window on a day of
 // 23 hours) it is the one that ends last.
 func (w Window) At(t time.Time) (Span, bool) {
