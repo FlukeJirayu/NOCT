@@ -901,3 +901,55 @@ func TestPublicStatusJoinsAtTheFirstMinute(t *testing.T) {
 		}
 	}
 }
+
+// A long chain of short outages that touch, before the days of the page, and then one that goes
+// on: it keeps its start when the chain leaves the days.
+func TestPublicStatusJoinsALongChain(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("m")
+	c.publish(publicEntry(id, "Shop"))
+	today := time.Now().UTC().Truncate(oneDay)
+	edge := today.AddDate(0, 0, -89)
+	const n = 12 * 90 // 12 hours: 20 s down of every 40 s
+	for i := 1; i <= n; i++ {
+		at := edge.Add(-time.Duration(i) * 40 * time.Second)
+		outage(t, c.store().Queries, id, at, at.Add(20*time.Second))
+	}
+	if err := c.store().StartIncident(context.Background(), store.StartIncidentParams{MonitorID: id, StartedAt: edge.Add(-10 * time.Second).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	for d := -91; d <= 0; d++ {
+		c.hourly(id, today.AddDate(0, 0, d), 0, 1, 0)
+	}
+	a, b := c.build(today.Add(-12 * time.Hour)).Incidents[0], c.build(today.Add(12 * time.Hour)).Incidents[0]
+	want := edge.Add(-n * 40 * time.Second).Truncate(time.Minute)
+	if !a.StartedAt.Equal(want) || !b.StartedAt.Equal(want) || b.DurationMinutes != a.DurationMinutes+24*60 {
+		t.Errorf("the outage began at %s (%d min) yesterday and at %s (%d min) today, want %s both times and a day more",
+			a.StartedAt.Format(time.RFC3339), a.DurationMinutes, b.StartedAt.Format(time.RFC3339), b.DurationMinutes, want.Format(time.RFC3339))
+	}
+}
+
+// Of a window that begins before the 366 days, only what is in them is left out.
+func TestPublicStatusMaintenanceAcrossTheLimit(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("m")
+	c.publish(publicEntry(id, "Shop"))
+	now := time.Now().Add(500 * oneDay).UTC().Truncate(oneDay).Add(12 * time.Hour)
+	if err := c.store().StartIncident(context.Background(), store.StartIncidentParams{MonitorID: id, StartedAt: now.Add(-400 * oneDay).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	c.hourly(id, now, 1, 1, 0)
+	plain := c.build(now).Incidents[0].DurationMinutes
+	from := now.Add(-368 * oneDay)
+	if _, err := c.store().W.Exec(`INSERT INTO maintenance_windows (name, note, target, kind, starts_at, ends_at, created_at, updated_at) VALUES ('w','','all','once',?,?,0,0)`,
+		from.UnixMilli(), from.Add(4*oneDay).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.server().Runner.ReloadMaintenance(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The window is from 368 to 364 days ago, and the 366 days begin a minute after now did then.
+	if got, want := plain-c.build(now).Incidents[0].DurationMinutes, 2*24*60-1; got != want {
+		t.Errorf("%d minutes of maintenance left out, want %d: only what is in the last 366 days", got, want)
+	}
+}

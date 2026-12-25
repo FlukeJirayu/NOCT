@@ -197,28 +197,38 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 	// An outage that began before the days of the page may be one with outages that ended
 	// before them. Those are read too, as far as they join, so that it keeps its start.
 	for i, row := range rows {
-		before := firstDay // the outages that ended before this are not read yet
-		for range maxPublicJoins {
-			first := horizon
-			for _, o := range outages[i] {
-				if o.start.Before(first) {
-					first = o.start
-				}
+		first := horizon
+		for _, o := range outages[i] {
+			if o.start.Before(first) {
+				first = o.start
 			}
-			// One that ended in the minute before the first start touches it.
-			since := first.Add(-time.Minute)
-			if !since.Before(before) {
+		}
+		// One that ended in the minute before the first start may touch it. They are read from
+		// the latest on, as long as the chain goes on.
+		started := firstDay.Add(time.Minute)
+		for range maxPublicJoins {
+			if !first.Add(-time.Minute).Before(firstDay) {
 				break
 			}
 			earlier, err := q.StatusPageIncidentsBefore(ctx, store.StatusPageIncidentsBeforeParams{
-				MonitorID: row.MonitorID, Since: since.UnixMilli(), Before: before.UnixMilli(), Max: maxPublicJoins})
+				MonitorID: row.MonitorID, Started: started.UnixMilli(), Before: firstDay.UnixMilli(), Max: maxPublicJoins})
 			if err != nil {
 				return PublicStatus{}, err
 			}
+			goesOn := false
 			for _, in := range earlier {
+				started = time.UnixMilli(in.StartedAt)
+				if goesOn = *in.EndedAt >= first.Add(-time.Minute).UnixMilli(); !goesOn {
+					continue
+				}
 				add(i, in.StartedAt, in.EndedAt)
+				if at := started.UTC().Truncate(time.Minute); at.Before(first) {
+					first = at
+				}
 			}
-			before = since
+			if !goesOn || len(earlier) < maxPublicJoins {
+				break
+			}
 		}
 	}
 	// The occurrences of a window, also before the days of the page: an outage that began
@@ -231,6 +241,11 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 	spansOf := func(k int) []maintenance.Span {
 		if !known[k] {
 			spans[k], known[k] = windows[k].Spans(oldest, horizon), true
+			for n := range spans[k] { // what is before the limit counts as downtime
+				if spans[k][n].Start.Before(oldest) {
+					spans[k][n].Start = oldest
+				}
+			}
 		}
 		return spans[k]
 	}

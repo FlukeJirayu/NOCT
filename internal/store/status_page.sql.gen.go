@@ -209,14 +209,14 @@ const statusPageIncidentsBefore = `-- name: StatusPageIncidentsBefore :many
 SELECT i.started_at, i.ended_at
 FROM incidents i INDEXED BY incidents_monitor_started
 WHERE i.monitor_id = ?1 AND i.started_at < CAST(?2 AS INTEGER)
-    AND i.ended_at >= CAST(?3 AS INTEGER) AND i.ended_at < CAST(?2 AS INTEGER)
+    AND i.ended_at < CAST(?3 AS INTEGER)
 ORDER BY i.started_at DESC LIMIT ?4
 `
 
 type StatusPageIncidentsBeforeParams struct {
 	MonitorID int64
+	Started   int64
 	Before    int64
-	Since     int64
 	Max       int64
 }
 
@@ -225,13 +225,13 @@ type StatusPageIncidentsBeforeRow struct {
 	EndedAt   *int64
 }
 
-// The outages of a monitor that ended from since to before: those that the page may have to
-// join with one that began before its days.
+// The outages of a monitor that ended before the days of the page and began before started,
+// the latest first: those that the page may have to join with one that began before its days.
 func (q *Queries) StatusPageIncidentsBefore(ctx context.Context, arg StatusPageIncidentsBeforeParams) ([]StatusPageIncidentsBeforeRow, error) {
 	rows, err := q.db.QueryContext(ctx, statusPageIncidentsBefore,
 		arg.MonitorID,
+		arg.Started,
 		arg.Before,
-		arg.Since,
 		arg.Max,
 	)
 	if err != nil {

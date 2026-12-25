@@ -830,8 +830,9 @@ proxies may keep the data for another 15 seconds, so a change can take 30 second
 
 The numbers have limits that you will hardly meet. With more than 50,000 outages of the listed
 services in 90 days, the oldest are not counted. Within the outages of one service, at most the
-5000 latest separate times of maintenance are left out. And in an outage that has lasted more than
-366 days, maintenance before those days still counts as downtime.
+5000 latest separate times of maintenance are left out. In an outage that has lasted more than
+366 days, maintenance before those days still counts as downtime. And an outage that began before
+the 90 days is joined with at most 10,000 older ones that touch it.
 
 The page reads only `GET /api/v1/public/status`, which you can use too. It needs no login and sets
 no cookie. The settings are at `GET` and `PUT /api/v1/status-page`; a read-only API key can read them.
