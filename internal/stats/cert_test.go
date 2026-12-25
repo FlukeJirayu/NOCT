@@ -149,6 +149,26 @@ func TestCertAlertWaitsForChannel(t *testing.T) {
 	}
 }
 
+// A maintenance window is about the checks, not about a date.
+func TestCertAlertInMaintenance(t *testing.T) {
+	ctx := context.Background()
+	st := open(t, filepath.Join(t.TempDir(), "t.db"))
+	defer func() { _ = st.Close() }()
+	m, _ := st.CreateMonitor(ctx, store.CreateMonitorParams{Name: "web", Type: "http", IntervalS: 60, TimeoutS: 10, Status: "up", Tags: "[]", Config: "{}"})
+	n, _ := st.CreateNotification(ctx, store.CreateNotificationParams{Name: "d", Type: "discord", Config: "{}"})
+	_ = st.AddMonitorNotification(ctx, store.AddMonitorNotificationParams{MonitorID: m.ID, NotificationID: n.ID})
+	exp := time.Now().Add(5 * 24 * time.Hour)
+	run(st, Beat{MonitorID: m.ID, Time: time.Now(), Status: monitor.Up, Maintenance: true, CertAlert: true, Cert: &check.Cert{ExpiresAt: exp, Fingerprint: "aa"}})
+
+	var event string
+	if err := st.R.QueryRowContext(ctx, "SELECT json_extract(payload, '$.event') FROM notify_jobs").Scan(&event); err != nil || event != "cert.expiring" {
+		t.Errorf("queued %q, err %v, want cert.expiring", event, err)
+	}
+	if got, err := st.GetMonitor(ctx, m.ID); err != nil || got.CertExpiresAt == nil || *got.CertExpiresAt != exp.UnixMilli() {
+		t.Errorf("stored expiry = %v, err %v", got.CertExpiresAt, err)
+	}
+}
+
 func TestCertText(t *testing.T) {
 	e := notify.Event{Event: "cert.expiring", Monitor: notify.Monitor{Name: "เว็บหลัก"}, Message: "cert ของ example.com จะหมดอายุในอีก 14 วัน (2027-01-04)"}
 	if got := notify.Text(e); got != "[⚠️ Cert] เว็บหลัก: cert ของ example.com จะหมดอายุในอีก 14 วัน (2027-01-04)" {
