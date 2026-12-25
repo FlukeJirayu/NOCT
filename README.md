@@ -791,17 +791,21 @@ that you choose work, and nothing about how or where they run. It is off until y
 |---|---|
 | The title, the description, display names and groups | The name, ID, type and tags of a monitor |
 | For each service: operational, down, maintenance, no data, or not monitored (paused) | URLs, host names, IP addresses, ports, container and project names |
-| Uptime over 90 days to 0.1%, and for each UTC day whether there was no, some or much downtime (10% or more) | Check intervals and response times |
+| Uptime over 90 days to 0.1%, and for each UTC day whether there was no, some or much downtime (10% of the day or more) | Check intervals and response times |
 | Outages of the last 14 days, at most 100: start, end and length, to the minute | Error messages and status codes |
 | When maintenance of a listed service is going on or comes next | The name and note of a maintenance window |
 | When the page was updated | Monitors that are not on the page, or how many there are |
 | | Notification channels, your user name and the version of Noct |
 
 - A service in a maintenance window shows maintenance and not down, and the time in the window
-  does not count in the uptime. A failed check that is still being retried is not shown as down.
+  is no downtime. A failed check that is still being retried is not shown as down.
+- The uptime on the page is the share of time without an outage, with outages counted to the
+  minute. It is not the share of checks that passed, which you see when you are logged in, so
+  the two numbers differ a little. A day on which Noct has no result of a service is left out.
 - While Noct cannot run its checks, every service shows "No data" and not its last status.
-- The outages and the percentage come from your checks. Somebody who studies them for long can
-  estimate how often you check.
+- The page does not depend on how many checks there were, only on when outages began and ended,
+  to the minute. Somebody who collects the times of many outages can still estimate how often
+  you check.
 - A deleted monitor disappears from the page. That includes a monitor that Noct
   [created for a container](#automatic-monitors) and deletes with it.
 - The page is in Thai or English, light or dark, as the browser is set, and has a language button.

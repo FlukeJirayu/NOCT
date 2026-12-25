@@ -113,21 +113,20 @@ func (q *Queries) ListStatusPageEntries(ctx context.Context) ([]ListStatusPageEn
 }
 
 const statusPageDays = `-- name: StatusPageDays :many
-SELECT h.monitor_id, CAST(h.bucket / 86400000 AS INTEGER) AS day,
-    CAST(sum(h.up) AS INTEGER) AS up, CAST(sum(h.down) AS INTEGER) AS down
+SELECT h.monitor_id, CAST(h.bucket / 86400000 AS INTEGER) AS day
 FROM status_page_entries e CROSS JOIN heartbeats_1h h ON h.monitor_id = e.monitor_id
 WHERE h.bucket >= ?1
 GROUP BY h.monitor_id, day
+HAVING sum(h.up) + sum(h.down) > 0
 `
 
 type StatusPageDaysRow struct {
 	MonitorID int64
 	Day       int64
-	Up        int64
-	Down      int64
 }
 
-// Uptime counts per UTC day, numbered from 1970.
+// The UTC days, numbered from 1970, on which a monitor has a result outside maintenance. Not how
+// many results: the page must not depend on that.
 func (q *Queries) StatusPageDays(ctx context.Context, since int64) ([]StatusPageDaysRow, error) {
 	rows, err := q.db.QueryContext(ctx, statusPageDays, since)
 	if err != nil {
@@ -137,12 +136,7 @@ func (q *Queries) StatusPageDays(ctx context.Context, since int64) ([]StatusPage
 	var items []StatusPageDaysRow
 	for rows.Next() {
 		var i StatusPageDaysRow
-		if err := rows.Scan(
-			&i.MonitorID,
-			&i.Day,
-			&i.Up,
-			&i.Down,
-		); err != nil {
+		if err := rows.Scan(&i.MonitorID, &i.Day); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -160,13 +154,8 @@ const statusPageIncidents = `-- name: StatusPageIncidents :many
 SELECT i.monitor_id, i.started_at, i.ended_at
 FROM incidents i INDEXED BY incidents_ended CROSS JOIN status_page_entries e ON e.monitor_id = i.monitor_id
 WHERE i.ended_at >= CAST(?1 AS INTEGER) OR i.ended_at IS NULL
-ORDER BY i.ended_at IS NOT NULL, i.started_at DESC, i.id DESC LIMIT ?2
+ORDER BY i.ended_at IS NOT NULL, i.started_at DESC, i.id DESC
 `
-
-type StatusPageIncidentsParams struct {
-	Since int64
-	Max   int64
-}
 
 type StatusPageIncidentsRow struct {
 	MonitorID int64
@@ -174,9 +163,9 @@ type StatusPageIncidentsRow struct {
 	EndedAt   *int64
 }
 
-// Those that were going on at or after since, the ongoing ones first so that the limit keeps them.
-func (q *Queries) StatusPageIncidents(ctx context.Context, arg StatusPageIncidentsParams) ([]StatusPageIncidentsRow, error) {
-	rows, err := q.db.QueryContext(ctx, statusPageIncidents, arg.Since, arg.Max)
+// Those that were going on at or after since, the ongoing ones first, then the latest.
+func (q *Queries) StatusPageIncidents(ctx context.Context, since int64) ([]StatusPageIncidentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, statusPageIncidents, since)
 	if err != nil {
 		return nil, err
 	}

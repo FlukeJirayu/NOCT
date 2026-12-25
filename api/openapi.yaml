@@ -2458,8 +2458,8 @@ components:
       enum: [operational, partial, down]
       x-enum-varnames: [DayOperational, DayPartial, DayDown]
       description: >
-        `operational` when no check failed, `down` when 10% of them or more did, else `partial`.
-        Time in maintenance does not count
+        `operational` without any outage, `down` when outages took 10% of the day or more, else
+        `partial`. Of today, the part that is over. Time in maintenance is no outage
 
     PublicStatusEntry:
       type: object
@@ -2478,8 +2478,9 @@ components:
           type: [number, "null"]
           format: float
           description: >
-            Over the 90 days of `days`, to one decimal. 100 means that no check failed. Time in
-            maintenance does not count. null without any result
+            The share of time without an outage, over those of the 90 days of `days` that have a
+            result, to one decimal. Outages count to the minute, as in `incidents`. 100 means no
+            outage. Time in maintenance is no outage. null without any result
         days:
           type: array
           minItems: 90

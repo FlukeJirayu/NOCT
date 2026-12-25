@@ -1755,7 +1755,7 @@ export interface components {
             durationMinutes: number;
         };
         /**
-         * @description `operational` when no check failed, `down` when 10% of them or more did, else `partial`. Time in maintenance does not count
+         * @description `operational` without any outage, `down` when outages took 10% of the day or more, else `partial`. Of today, the part that is over. Time in maintenance is no outage
          * @enum {string}
          */
         PublicStatusDay: "operational" | "partial" | "down";
@@ -1770,7 +1770,7 @@ export interface components {
             status: "operational" | "down" | "maintenance" | "unknown" | "not_monitored";
             /**
              * Format: float
-             * @description Over the 90 days of `days`, to one decimal. 100 means that no check failed. Time in maintenance does not count. null without any result
+             * @description The share of time without an outage, over those of the 90 days of `days` that have a result, to one decimal. Outages count to the minute, as in `incidents`. 100 means no outage. Time in maintenance is no outage. null without any result
              */
             uptimePercent: number | null;
             /** @description Each UTC day, today last. null for a day without any result */

@@ -127,8 +127,7 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 	if err != nil {
 		return PublicStatus{}, err
 	}
-	incidents, err := q.StatusPageIncidents(ctx, store.StatusPageIncidentsParams{
-		Since: now.AddDate(0, 0, -publicIncidentDays).UnixMilli(), Max: maxPublicIncidents})
+	incidents, err := q.StatusPageIncidents(ctx, firstDay.UnixMilli())
 	if err != nil {
 		return PublicStatus{}, err
 	}
@@ -148,18 +147,52 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 	}
 	out.Status = publicOverall(out.Entries)
 
-	up, down := make([]int64, len(rows)), make([]int64, len(rows))
+	// The outages, to the minute: the exact times of the checks would tell their interval.
+	outages := make([][]publicOutage, len(rows))
+	for _, in := range incidents {
+		i, ok := position[in.MonitorID]
+		if !ok {
+			continue
+		}
+		o := publicOutage{entry: i, start: time.UnixMilli(in.StartedAt).UTC().Truncate(time.Minute), end: now}
+		if in.EndedAt != nil {
+			o.end, o.over = time.UnixMilli(*in.EndedAt).UTC().Truncate(time.Minute), true
+		}
+		outages[i] = append(outages[i], o)
+		if len(out.Incidents) < maxPublicIncidents && !o.end.Before(now.AddDate(0, 0, -publicIncidentDays)) {
+			item := PublicStatusIncident{Entry: i, StartedAt: o.start, DurationMinutes: int(max(0, o.end.Sub(o.start)).Minutes())}
+			if o.over {
+				item.EndedAt = &o.end
+			}
+			out.Incidents = append(out.Incidents, item)
+		}
+	}
+
+	// Uptime is time without an outage, and not the share of checks that passed: a number that
+	// moves with every check tells how often they are.
+	whole, lost := make([]time.Duration, len(rows)), make([]time.Duration, len(rows))
 	for _, d := range days {
 		i, ok := position[d.MonitorID]
 		n := int(d.Day - firstDay.Unix()/int64(oneDay.Seconds()))
-		if !ok || n >= publicDays { // listed between the queries, or the clock was set back
+		if !ok || n < 0 || n >= publicDays { // listed between the queries, or the clock was set back
 			continue
 		}
-		out.Entries[i].Days[n] = publicDay(d.Up, d.Down)
-		up[i], down[i] = up[i]+d.Up, down[i]+d.Down
+		from := firstDay.AddDate(0, 0, n)
+		to := from.Add(oneDay)
+		if to.After(now) { // today
+			if to = now; to.Before(from.Add(time.Minute)) {
+				to = from.Add(time.Minute)
+			}
+		}
+		var down time.Duration
+		for _, o := range outages[i] {
+			down += o.within(from, to)
+		}
+		out.Entries[i].Days[n] = publicDay(to.Sub(from), down)
+		whole[i], lost[i] = whole[i]+to.Sub(from), lost[i]+down
 	}
 	for i := range rows {
-		out.Entries[i].UptimePercent = publicPct(up[i], down[i])
+		out.Entries[i].UptimePercent = publicPct(whole[i], lost[i])
 	}
 
 	for _, w := range windows {
@@ -186,22 +219,30 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 		return cmp.Or(a.StartsAt.Compare(b.StartsAt), a.EndsAt.Compare(b.EndsAt))
 	})
 
-	for _, in := range incidents {
-		i, ok := position[in.MonitorID]
-		if !ok {
-			continue
-		}
-		// To the minute: the exact times of the checks would tell their interval.
-		item := PublicStatusIncident{Entry: i, StartedAt: time.UnixMilli(in.StartedAt).UTC().Truncate(time.Minute)}
-		end := now
-		if in.EndedAt != nil {
-			end = time.UnixMilli(*in.EndedAt).UTC().Truncate(time.Minute)
-			item.EndedAt = &end
-		}
-		item.DurationMinutes = int(max(0, end.Sub(item.StartedAt)).Minutes())
-		out.Incidents = append(out.Incidents, item)
-	}
 	return out, nil
+}
+
+// publicOutage is an outage as visitors may know it: to the minute. end is now while it goes on.
+type publicOutage struct {
+	entry      int
+	start, end time.Time
+	over       bool
+}
+
+// within is how much of the outage is between from and to. An outage counts as a minute at
+// least, so that a day with an outage on the page is not a day without downtime.
+func (o publicOutage) within(from, to time.Time) time.Duration {
+	end := o.end
+	if end.Before(o.start.Add(time.Minute)) {
+		end = o.start.Add(time.Minute)
+	}
+	if o.start.After(from) {
+		from = o.start
+	}
+	if end.Before(to) {
+		to = end
+	}
+	return max(0, to.Sub(from))
 }
 
 func publicEntryStatus(row store.ListStatusPageEntriesRow, inMaintenance, stalled bool) PublicStatusEntryStatus {
@@ -238,31 +279,29 @@ func publicOverall(entries []PublicStatusEntry) PublicStatusStatus {
 	}
 }
 
-// publicDay is not a percentage: a day with one failed check would give away how many checks a
-// day has, and so the interval.
-func publicDay(up, down int64) *PublicStatusDay {
+// publicDay is a day of which down was in an outage.
+func publicDay(whole, down time.Duration) *PublicStatusDay {
 	switch {
-	case up+down == 0:
-		return nil
 	case down == 0:
 		return new(DayOperational)
-	case down*10 < up+down:
+	case down*10 < whole:
 		return new(DayPartial)
 	default:
 		return new(DayDown)
 	}
 }
 
-// publicPct is pct to one decimal. More would tell the number of checks sooner.
-func publicPct(up, down int64) *float32 {
-	if up+down == 0 {
+// publicPct is the share of whole that was not in an outage, to one decimal. It is 100 only
+// without any outage.
+func publicPct(whole, down time.Duration) *float32 {
+	if whole == 0 {
 		return nil
 	}
-	v := math.Round(1000*float64(up)/float64(up+down)) / 10
+	v := math.Round(1000*float64(whole-down)/float64(whole)) / 10
 	if down > 0 {
 		v = min(v, 99.9)
 	}
-	if up > 0 {
+	if down < whole {
 		v = max(v, 0.1)
 	}
 	return new(float32(v))

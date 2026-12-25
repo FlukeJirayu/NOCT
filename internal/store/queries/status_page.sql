@@ -21,16 +21,17 @@ FROM status_page_entries e JOIN monitors m ON m.id = e.monitor_id
 ORDER BY e.position;
 
 -- name: StatusPageDays :many
--- Uptime counts per UTC day, numbered from 1970.
-SELECT h.monitor_id, CAST(h.bucket / 86400000 AS INTEGER) AS day,
-    CAST(sum(h.up) AS INTEGER) AS up, CAST(sum(h.down) AS INTEGER) AS down
+-- The UTC days, numbered from 1970, on which a monitor has a result outside maintenance. Not how
+-- many results: the page must not depend on that.
+SELECT h.monitor_id, CAST(h.bucket / 86400000 AS INTEGER) AS day
 FROM status_page_entries e CROSS JOIN heartbeats_1h h ON h.monitor_id = e.monitor_id
 WHERE h.bucket >= @since
-GROUP BY h.monitor_id, day;
+GROUP BY h.monitor_id, day
+HAVING sum(h.up) + sum(h.down) > 0;
 
 -- name: StatusPageIncidents :many
--- Those that were going on at or after since, the ongoing ones first so that the limit keeps them.
+-- Those that were going on at or after since, the ongoing ones first, then the latest.
 SELECT i.monitor_id, i.started_at, i.ended_at
 FROM incidents i INDEXED BY incidents_ended CROSS JOIN status_page_entries e ON e.monitor_id = i.monitor_id
 WHERE i.ended_at >= CAST(@since AS INTEGER) OR i.ended_at IS NULL
-ORDER BY i.ended_at IS NOT NULL, i.started_at DESC, i.id DESC LIMIT @max;
+ORDER BY i.ended_at IS NOT NULL, i.started_at DESC, i.id DESC;

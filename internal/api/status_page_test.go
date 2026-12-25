@@ -355,20 +355,39 @@ func TestPublicStatusContent(t *testing.T) {
 		t.Errorf("statuses = %v, want %v", got, want)
 	}
 
-	// Days: today, the first of the strip and the one before it.
+	// Days: the first of the strip and the one before it, and three in between. The page is
+	// built at noon, so that today is half a day.
+	q := c.store().Queries
 	today := now.UTC().Truncate(oneDay)
-	c.hourly(ids["up"], today, 1999, 1, 0)
+	noon := today.Add(12 * time.Hour)
+	day := func(n int) time.Time { return today.AddDate(0, 0, n-89) }
+	c.hourly(ids["up"], today, 1999, 1, 0)                 // a failed check without an outage
 	c.hourly(ids["up"], today.AddDate(0, 0, -1), 0, 0, 60) // only maintenance
-	c.hourly(ids["up"], today.AddDate(0, 0, -2), 1, 0, 0)
-	c.hourly(ids["up"], today.AddDate(0, 0, -89), 30, 30, 500)
-	c.hourly(ids["up"], today.AddDate(0, 0, -90), 0, 1000, 0)
+	c.hourly(ids["up"], day(87), 1, 0, 0)
+	c.hourly(ids["up"], day(50), 1, 0, 0)
+	c.hourly(ids["up"], day(49), 1, 0, 0)
+	c.hourly(ids["up"], day(40), 1, 0, 0)
+	c.hourly(ids["up"], day(0), 30, 30, 500)
+	c.hourly(ids["up"], day(-1), 0, 1000, 0)
+	outage(t, q, ids["up"], day(-1).Add(time.Hour), day(0).Add(3*time.Hour))                              // 3 hours of the first day
+	outage(t, q, ids["up"], day(40).Add(time.Hour+10*time.Second), day(40).Add(time.Hour+20*time.Second)) // less than a minute
+	outage(t, q, ids["up"], day(49).Add(23*time.Hour), day(50).Add(30*time.Minute))                       // an hour, then half an hour
+	outage(t, q, ids["up"], day(60), day(61))                                                             // a day without any result
 	page := c.build(now)
-	e := page.Entries[0]
-	if len(e.Days) != 90 || val(e.Days[89]) != DayPartial || e.Days[88] != nil || val(e.Days[87]) != DayOperational || val(e.Days[0]) != DayDown {
-		t.Errorf("days = %s", toJSON(t, e.Days))
+	half := c.build(noon)
+	e := half.Entries[0]
+	want := map[int]PublicStatusDay{0: DayDown, 40: DayPartial, 49: DayPartial, 50: DayPartial, 87: DayOperational, 89: DayOperational}
+	for n, d := range e.Days {
+		if w, ok := want[n]; ok != (d != nil) || ok && *d != w {
+			t.Errorf("day %d = %s, want %q (%v)", n, toJSON(t, d), w, ok)
+		}
 	}
-	if e.UptimePercent == nil || *e.UptimePercent != 98.5 || page.Entries[1].UptimePercent != nil {
-		t.Errorf("uptime = %s and %s, want 98.5 and null", toJSON(t, e.UptimePercent), toJSON(t, page.Entries[1].UptimePercent))
+	// 5.5 days with a result, of which 3 h, 1 min, 1 h and 30 min were in an outage.
+	if e.UptimePercent == nil || *e.UptimePercent != 96.6 || half.Entries[1].UptimePercent != nil {
+		t.Errorf("uptime = %s and %s, want 96.6 and null", toJSON(t, e.UptimePercent), toJSON(t, half.Entries[1].UptimePercent))
+	}
+	if len(e.Days) != 90 {
+		t.Errorf("%d days", len(e.Days))
 	}
 	if got, want := page.FirstDay.String(), today.AddDate(0, 0, -89).Format(time.DateOnly); got != want {
 		t.Errorf("first day = %s, want %s", got, want)
@@ -377,9 +396,7 @@ func TestPublicStatusContent(t *testing.T) {
 		t.Errorf("maintenance = %+v", page.Maintenance)
 	}
 
-	// Incidents: one that is over, one from too long ago, one that goes on since before.
-	q := c.store().Queries
-	outage(t, q, ids["up"], now.Add(-20*oneDay), now.Add(-19*oneDay))
+	// Incidents: one that is over, those from too long ago, one that goes on since before.
 	outage(t, q, ids["up"], now.Truncate(time.Hour).Add(-2*time.Hour+20*time.Second), now.Truncate(time.Hour).Add(-time.Hour+50*time.Second))
 	if err := q.StartIncident(context.Background(), store.StartIncidentParams{MonitorID: ids["down"], StartedAt: now.Add(-30 * oneDay).UnixMilli()}); err != nil {
 		t.Fatal(err)
@@ -445,5 +462,33 @@ func TestPublicStatusCache(t *testing.T) {
 	c.publish(publicEntry(id, "Renamed"))
 	if _, body := anonymous(t, c, "GET", publicURL); !strings.Contains(body, "Renamed") {
 		t.Errorf("a change does not show: %s", body)
+	}
+}
+
+// A visitor must not learn the check interval. The page is the same whether a day had four checks
+// or thousands, and however many of them failed without an outage: nothing on it moves with a
+// single check.
+func TestPublicStatusHidesCheckCounts(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("counted")
+	c.publish(publicEntry(id, "Shop"))
+	now := time.Now().UTC().Truncate(oneDay).Add(12 * time.Hour)
+	outage(t, c.store().Queries, id, now.Add(-3*time.Hour), now.Add(-2*time.Hour))
+	pages := map[string]bool{}
+	for _, n := range [][2]int{{3, 1}, {4, 1}, {10, 1}, {11, 1}, {666, 1}, {667, 1}, {4000, 1}, {4000, 300}, {1, 0}} {
+		if _, err := c.store().W.Exec("DELETE FROM heartbeats_1h"); err != nil {
+			t.Fatal(err)
+		}
+		c.hourly(id, now.Add(-3*time.Hour), n[0], n[1], 0)
+		c.hourly(id, now.Add(-30*time.Hour), n[0], 0, 0)
+		pages[toJSON(t, c.build(now))] = true
+	}
+	if len(pages) != 1 {
+		t.Errorf("the page differs with the number of checks:\n%s", strings.Join(slices.Sorted(maps.Keys(pages)), "\n"))
+	}
+	for page := range pages {
+		if !strings.Contains(page, `"uptimePercent":97.2`) { // 36 hours, one of them in an outage
+			t.Errorf("page = %s, want an uptime of 97.2", page)
+		}
 	}
 }
