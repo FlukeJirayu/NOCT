@@ -231,13 +231,35 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 		}
 		return spans[k]
 	}
+	// The maintenance of the entries that the same windows cover is the same, so it is worked
+	// out once for them: many services in the windows for all cost as much as one.
+	shared := map[string][]maintenance.Span{}
+	maintained := func(i int) []maintenance.Span {
+		key := make([]byte, len(windows))
+		for k := range windows {
+			if windows[k].Covers(rows[i].MonitorID, tags[i]) {
+				key[k] = 1
+			}
+		}
+		all, ok := shared[string(key)]
+		if !ok {
+			for k := range windows {
+				if key[k] == 1 {
+					all = append(all, spansOf(k)...)
+				}
+			}
+			all = joined(all)
+			shared[string(key)] = all
+		}
+		return all
+	}
 
 	// Uptime is time without an outage, and not the share of checks that passed: a number that
 	// moves with every check tells how often they are. Time in a maintenance window is no
 	// outage, also of an outage that began before it.
 	lost := make([][publicDays]time.Duration, len(rows))
 	var listed []publicOutage
-	for i, row := range rows {
+	for i := range rows {
 		if len(outages[i]) == 0 {
 			continue
 		}
@@ -255,19 +277,7 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 		}
 		// The maintenance within these outages. If that is more than maxPublicSpans separate
 		// times, the latest count, so that what the page says about now is right.
-		var quiet []maintenance.Span
-		for k := range windows {
-			if !windows[k].Covers(row.MonitorID, tags[i]) {
-				continue
-			}
-			for _, span := range spansOf(k) {
-				if during(span, merged) {
-					quiet = append(quiet, span)
-				}
-			}
-		}
-		quiet = joined(quiet)
-		quiet = quiet[max(0, len(quiet)-maxPublicSpans):]
+		quiet := during(maintained(i), merged, maxPublicSpans)
 		for _, o := range merged {
 			o.entry = i
 			if o.end.After(horizon) {
@@ -380,15 +390,32 @@ func joined(spans []maintenance.Span) (out []maintenance.Span) {
 	return out
 }
 
-// during reports whether span overlaps one of the outages, which are in order and apart.
-func during(span maintenance.Span, outages []publicOutage) bool {
-	n, _ := slices.BinarySearchFunc(outages, span.Start, func(o publicOutage, t time.Time) int {
-		if o.end.After(t) {
+// during returns those of the spans that overlap one of the outages, the latest ones if there
+// are more than most. Both are in order and apart, and so is the result.
+func during(spans []maintenance.Span, outages []publicOutage, most int) (in []maintenance.Span) {
+	ends := func(s maintenance.Span, t time.Time) int {
+		if s.End.After(t) {
 			return 1
 		}
 		return -1
-	})
-	return n < len(outages) && outages[n].start.Before(span.End)
+	}
+	begins := func(s maintenance.Span, t time.Time) int {
+		if s.Start.Before(t) {
+			return -1
+		}
+		return 1
+	}
+	rest := spans // those before the ones that are taken
+	for n := len(outages) - 1; n >= 0 && len(in) < most; n-- {
+		to, _ := slices.BinarySearchFunc(rest, outages[n].end, begins)
+		from, _ := slices.BinarySearchFunc(rest[:to], outages[n].start, ends)
+		for k := to - 1; k >= from && len(in) < most; k-- {
+			in = append(in, rest[k])
+		}
+		rest = rest[:from]
+	}
+	slices.Reverse(in)
+	return in
 }
 
 // without is what is left of span outside the windows, which are joined.

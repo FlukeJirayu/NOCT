@@ -845,3 +845,36 @@ func TestPublicStatusJoinsAcrossTheFirstDay(t *testing.T) {
 			a.StartedAt.Format(time.RFC3339), a.DurationMinutes, b.StartedAt.Format(time.RFC3339), b.DurationMinutes)
 	}
 }
+
+// Many windows for many services in long outages do not make an answer slow.
+func TestPublicStatusManyWindowsIsFast(t *testing.T) {
+	c := loggedIn(t)
+	var entries []object
+	now := time.Now().Add(400 * oneDay).UTC().Truncate(oneDay).Add(12 * time.Hour)
+	for i := range 100 {
+		id := c.tagged(fmt.Sprint("m", i))
+		entries = append(entries, publicEntry(id, fmt.Sprint("e", i)))
+		if err := c.store().StartIncident(context.Background(), store.StartIncidentParams{MonitorID: id, StartedAt: now.Add(-300 * oneDay).UnixMilli()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.publish(entries...)
+	for i := range 300 {
+		if _, err := c.store().W.Exec(`INSERT INTO maintenance_windows (name, note, target, kind, days, start_time, duration_min, zone, created_at, updated_at)
+			VALUES ('w', '', 'all', 'weekly', '["mon","tue","wed","thu","fri","sat","sun"]', ?, 1, 'UTC', 0, 0)`, fmt.Sprintf("%02d:%02d", i/30, i%30*2)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.server().Runner.ReloadMaintenance(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	page := c.build(now)
+	// 300 days and the running minute, without the latest 5000 minutes of maintenance.
+	if got, want := page.Incidents[0].DurationMinutes, 300*24*60+1-maxPublicSpans; got != want {
+		t.Errorf("the outage has %d minutes, want %d", got, want)
+	}
+	if took := time.Since(began); took > 3*time.Second {
+		t.Errorf("the page took %v", took)
+	}
+}
