@@ -498,6 +498,9 @@ func TestDockerWatchAsksEveryoneAgainAfterAnAnswer(t *testing.T) {
 	if news, _ := w.missed(3, false, at(130), false); !news.down.IsZero() {
 		t.Fatalf("%+v: an outage again, but nobody asked about monitors 1 and 2 since Docker answered", news)
 	}
+	for _, l := range w.looks { // the questions that end next began after the answer
+		l.asked = at(140)
+	}
 	w.missed(1, false, at(151), true)
 	if news, _ := w.missed(2, false, at(152), true); !news.down.IsZero() {
 		t.Fatalf("%+v: an outage again, but what monitor 3 missed is from the beginning of the silence", news)
@@ -580,5 +583,69 @@ func TestDockerWatchQuestionDuringCheck(t *testing.T) {
 	}
 	if _, alone := w.missed(1, false, at(125), false); !alone {
 		t.Error("the check does not make the monitor alert")
+	}
+}
+
+// The silence has to last dockerConfirm for every monitor, not a second less.
+func TestDockerWatchConfirmsAfterTwentySeconds(t *testing.T) {
+	var w dockerWatch
+	w.answered(1, at(80), false)
+	w.answered(2, at(80), false)
+	w.missed(1, false, at(100), false) // the silence begins
+	w.missed(2, false, at(101), false)
+	for _, l := range w.looks {
+		l.asked = at(110)
+	}
+	w.missed(1, false, at(119), true)
+	if w.missed(2, false, at(119), true); w.down {
+		t.Fatal("an outage 19 s into the silence")
+	}
+	w.missed(1, false, at(120), true)
+	if w.missed(2, false, at(120), true); !w.down {
+		t.Error("no outage 20 s into the silence")
+	}
+}
+
+// A monitor about which a question is out is not known to be without an answer.
+func TestDockerWatchWaitsForTheQuestionOfAnother(t *testing.T) {
+	var w dockerWatch
+	w.answered(1, at(80), false)
+	w.answered(2, at(80), false)
+	w.missed(1, false, at(100), false)
+	for s := 110; s <= 230; s += 10 {
+		_, ask, _ := w.asked(false, at(s))
+		for _, a := range ask {
+			if a.id == 1 && w.told(a) {
+				w.missed(1, false, at(s+1), true)
+			}
+		}
+		if w.down {
+			t.Fatalf("an outage at %d s, while the question about monitor 2 is out", s)
+		}
+	}
+}
+
+// A monitor alerts alone only if Docker answered about another a minute or more after it got
+// none, and lately.
+func TestDockerWatchAloneNeedsALateAndFreshAnswer(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		answer, verdict int
+		alone           bool
+	}{
+		{"an answer 50 s after the first miss", 150, 225, false},
+		{"an answer 65 s after it, 60 s ago", 165, 225, true},
+		{"an answer 65 s after it, 135 s ago", 165, 300, false},
+	} {
+		var w dockerWatch
+		w.answered(1, at(80), false)
+		w.answered(2, at(80), false)
+		w.missed(1, false, at(100), false)
+		w.missed(1, false, at(120), false)
+		w.answered(2, at(c.answer), false)
+		w.missed(1, false, at(c.answer+10), false)
+		if _, alone := w.missed(1, false, at(c.verdict), false); alone != c.alone || w.down {
+			t.Errorf("%s: alone %v and outage %v at %d s, want alone %v and no outage", c.name, alone, w.down, c.verdict, c.alone)
+		}
 	}
 }

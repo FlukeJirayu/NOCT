@@ -87,6 +87,7 @@ type look struct {
 	ask      uint64    // the watch is asking about it: the token of that question, else 0
 	asked    time.Time // while ask is not 0: since when
 	at       time.Time // when the latest check or question ended
+	from     time.Time // when it began
 	answered time.Time // when the latest answer came, zero if none did yet
 	missing  time.Time // when the first check without an answer since then ended, else zero
 	misses   int       // how many there were
@@ -153,15 +154,11 @@ func (w *dockerWatch) uncounted(id int64) {
 }
 
 // covered takes whether a maintenance window covers monitor id. The first check after a window
-// says that it is over.
+// says that it is over; what the monitor missed in it is gone since the window ended, see
+// uncounted.
 func (w *dockerWatch) covered(id int64, on bool) {
-	l := w.looks[id]
-	if l == nil || l.quiet == on {
-		return
-	}
-	l.quiet = on
-	if !on {
-		l.missing, l.misses, l.alerted = time.Time{}, 0, false
+	if l := w.looks[id]; l != nil {
+		l.quiet = on
 	}
 }
 
@@ -245,7 +242,13 @@ func (w *dockerWatch) heard(now time.Time) dockerNews {
 func (w *dockerWatch) missed(id int64, partly bool, now time.Time, ask bool) (news dockerNews, alone bool) {
 	l := w.look(id)
 	first := l.missing.IsZero()
-	l.at = now
+	l.at, l.from = now, l.began
+	if ask {
+		l.from = l.asked
+	}
+	if l.from.IsZero() || l.from.After(now) {
+		l.from = now
+	}
 	l.misses++
 	if first {
 		l.missing = now
@@ -322,12 +325,13 @@ func (w *dockerWatch) latest() *look {
 }
 
 // nobodyAnswered reports whether no monitor can be checked (R5): every one got no answer, to a
-// check or to a question that ended after the latest answer about any container, be it one of
-// several of a monitor. One that lacks nothing, also one whose check or question is on its
-// way, means that it is not known yet.
+// check or to a question that began after the latest answer about any container, be it one of
+// several of a monitor. A request that began before that answer says nothing about the time
+// after it. One that lacks nothing, also one whose check or question is on its way, means that
+// it is not known yet.
 func (w *dockerWatch) nobodyAnswered() bool {
 	for _, l := range w.looks {
-		if l.missing.IsZero() || !l.at.After(w.last) {
+		if l.missing.IsZero() || !l.from.After(w.last) {
 			return false
 		}
 	}

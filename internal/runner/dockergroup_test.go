@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net/http"
 	"os"
@@ -764,4 +765,65 @@ func (f *firstRequest) first() time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.at
+}
+
+// ruleDocker answers each request as rule says, from the name of the container ("" is the list)
+// and the time since start: with code, or never with 0.
+type ruleDocker struct {
+	start time.Time
+	rule  func(name string, since time.Duration) (code int)
+}
+
+func (f *ruleDocker) RoundTrip(r *http.Request) (*http.Response, error) {
+	name := ""
+	if r.URL.Path != "/containers/json" {
+		name = strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/containers/"), "/json")
+	}
+	code := f.rule(name, time.Since(f.start))
+	if code == 0 {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	}
+	body := "[]"
+	if name != "" {
+		body = fmt.Sprintf(`{"Name":"/%s","State":{"Status":"running"}}`, name)
+	}
+	return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+// A request about a that began before Docker's latest answer ends without one, after b and the
+// list got none for 20 seconds. Docker answers every other request about a, so this is no
+// outage: a request that began before an answer says nothing about the time after it (R5).
+func TestDockerRequestFromBeforeAnAnswer(t *testing.T) {
+	for _, code := range []int{502, 0} {
+		dockerTest(t, nil, func(d *dockerRig) {
+			cha, chb := d.channel(), d.channel()
+			f := &ruleDocker{start: time.Now()}
+			f.rule = func(name string, since time.Duration) int {
+				switch {
+				case name == "a" && since >= 120*time.Second && since < 121*time.Second:
+					return 0 // this one request hangs
+				case name == "a":
+					return 200
+				case since >= 141*time.Second:
+					return code // b and the list
+				}
+				return 200
+			}
+			d.dc.SetTransport(f)
+			d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "b", TimeoutS: 10}, chb)
+			time.Sleep(500 * time.Millisecond)
+			d.monitorEvery(2*time.Minute, store.CreateMonitorParams{Name: "a", TimeoutS: 60}, cha) // checks at 0.5, 120.5 s
+			time.Sleep(10 * time.Minute)
+			if n := d.tally(cha)[lost] + d.tally(chb)[lost]; n != 0 {
+				t.Errorf("with %d: %d docker.unreachable, although Docker answers about a", code, n)
+			}
+			if names, _ := d.alerts(cha); len(names) != 0 {
+				t.Errorf("with %d: the channel of a heard %v", code, names)
+			}
+			if names, _ := d.alerts(chb); len(names) != 1 || !strings.HasPrefix(names[0], "monitor.down") {
+				t.Errorf("with %d: the channel of b heard %v, want that b is down", code, names)
+			}
+		})
+	}
 }
