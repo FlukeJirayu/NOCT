@@ -48,7 +48,8 @@ type Server struct {
 
 	logStreams atomic.Int32
 	lastWrite  atomic.Pointer[time.Time] // see WatchHealth; nil until it runs
-	editMu     sync.Mutex                // keeps a PUT and the auto-monitor from changing monitors at the same time
+	public     publicPage
+	editMu     sync.Mutex // keeps a PUT and the auto-monitor from changing monitors at the same time
 }
 
 // NewHandler returns the /api/v1 handler. Middleware order, outermost first:
@@ -56,6 +57,9 @@ type Server struct {
 var _ StrictServerInterface = (*Server)(nil)
 
 func NewHandler(s *Server) (http.Handler, error) {
+	if err := s.loadPublicPage(context.Background()); err != nil {
+		return nil, err
+	}
 	spec, err := GetSwagger()
 	if err != nil {
 		return nil, err

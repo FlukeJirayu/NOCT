@@ -66,6 +66,11 @@ func csrf(next http.Handler) http.Handler {
 // httpsRequired is the problem type of a refusal by needsHTTPS. The web UI matches on it.
 const httpsRequired = "urn:noct:https-required"
 
+// publicOperations is the one list of operations that work without a login. contract asks every
+// other operation for a credential, also one that openapi.yaml calls public.
+var publicOperations = map[string]bool{"GetHealth": true, "Setup": true, "Login": true, "PushHeartbeat": true,
+	"PushHeartbeatPost": true, "GetPublicStatus": true}
+
 // needsHTTPS lists the operations that carry a password, the setup token, a new API key or a
 // configuration file, which can hold every secret.
 // With an https PUBLIC_URL they are refused over plain http. oapi-codegen capitalizes the ids.
@@ -111,6 +116,11 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 		rr := r.Clone(ctx)
 		rr.URL.Path = strings.TrimPrefix(r.URL.Path, basePath)
 		route, params, err := router.FindRoute(rr)
+		// The router ignores a slash at the end too.
+		if strings.TrimRight(rr.URL.Path, "/") == publicStatusPath {
+			s.servePublicStatus(w, r)
+			return
+		}
 		if err != nil {
 			// Refuse here instead of passing the request on: the mux's "GET /x" patterns
 			// also match HEAD, which would reach handlers without authentication.
@@ -142,7 +152,8 @@ func (s *Server) contract(router routers.Router, next http.Handler) http.Handler
 			return
 		}
 
-		if cookieOK, bearerOK := schemes(route); cookieOK || bearerOK {
+		if !publicOperations[route.Operation.OperationID] {
+			cookieOK, bearerOK := schemes(route)
 			var err error
 			if ctx, err = s.authenticate(w, r, ctx, cookieOK, bearerOK); err != nil {
 				if errors.Is(err, auth.ErrNoSession) || errors.Is(err, auth.ErrNoKey) {
@@ -264,7 +275,7 @@ func limitValues(r *http.Request) error {
 }
 
 // schemes reports which credentials the operation accepts (its own security list, or
-// the spec default). Neither means the operation is public.
+// the spec default). An operation that accepts neither is refused, unless it is in publicOperations.
 func schemes(route *routers.Route) (cookie, bearer bool) {
 	sec := route.Spec.Security
 	if route.Operation.Security != nil {

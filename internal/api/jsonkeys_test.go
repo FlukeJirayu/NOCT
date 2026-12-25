@@ -83,6 +83,7 @@ var validBodies = map[string][]string{
 	"UpdateMaintenance": maintenanceBodies,
 	"StartMaintenance":  {`{"monitorIds":[1],"minutes":15,"name":"w","note":"n"}`},
 	"CreateApiKey":      {`{"name":"k","expiresAt":"2999-01-01T00:00:00Z","scope":"read"}`},
+	"UpdateStatusPage":  {`{"enabled":true,"title":"t","description":"d","searchable":false,"entries":[{"monitorId":1,"displayName":"d","group":"g"}]}`},
 	"UpdateSettings":    {`{"alertLanguage":"th"}`},
 }
 

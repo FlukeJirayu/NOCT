@@ -1,0 +1,449 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/FlukeJirayu/NOCT/internal/store"
+)
+
+const publicURL = "/public/status"
+
+func publicEntry(id int64, name string) object { return object{"monitorId": id, "displayName": name} }
+
+// publish turns the page on with these entries.
+func (c *client) publish(entries ...object) {
+	c.t.Helper()
+	if res := c.do("PUT", "/status-page", object{"enabled": true, "title": "Service status", "entries": append([]object{}, entries...)}, nil); res.StatusCode != 200 {
+		c.t.Fatalf("publish = %d", res.StatusCode)
+	}
+}
+
+// anonymous sends a request without any credential or header of the web UI.
+func anonymous(t *testing.T, c *client, method, path string) (*http.Response, string) {
+	t.Helper()
+	req, _ := http.NewRequest(method, c.srv.URL+basePath+path, nil)
+	res, err := c.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res, string(b)
+}
+
+func (c *client) setStatus(id int64, status string) {
+	c.t.Helper()
+	if _, err := c.store().W.Exec("UPDATE monitors SET status = ? WHERE id = ?", status, id); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func (c *client) hourly(id int64, at time.Time, up, down, maint int) {
+	c.t.Helper()
+	if _, err := c.store().W.Exec("INSERT INTO heartbeats_1h (monitor_id, bucket, up, down, maintenance) VALUES (?, ?, ?, ?, ?)",
+		id, floorMs(at, time.Hour), up, down, maint); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+// build is the page at now, without the cache.
+func (c *client) build(now time.Time) PublicStatus {
+	c.t.Helper()
+	page, err := c.server().buildPublicStatus(context.Background(), now)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return page
+}
+
+func TestStatusPageSettings(t *testing.T) {
+	c := loggedIn(t)
+	one, two := c.tagged("one"), c.tagged("two")
+
+	var page StatusPage
+	if res := c.do("GET", "/status-page", nil, &page); res.StatusCode != 200 || page.Enabled || page.Searchable || page.Title != "" || page.Entries == nil || len(page.Entries) != 0 {
+		t.Fatalf("before the first change = %d %+v, want it off and empty", res.StatusCode, page)
+	}
+	in := object{"enabled": true, "title": " T ", "description": "D", "searchable": true,
+		"entries": []object{{"monitorId": two, "displayName": " Shop ", "group": "Web"}, publicEntry(one, "Mail")}}
+	c.do("PUT", "/status-page", in, nil)
+	c.do("GET", "/status-page", nil, &page)
+	want := StatusPage{Enabled: true, Title: "T", Description: "D", Searchable: true,
+		Entries: []StatusPageEntry{{MonitorId: two, DisplayName: "Shop", Group: "Web"}, {MonitorId: one, DisplayName: "Mail"}}}
+	if got := toJSON(t, page); got != toJSON(t, want) {
+		t.Errorf("saved = %s, want %s", got, toJSON(t, want))
+	}
+
+	for field, body := range map[string]object{
+		"title":                 {"enabled": true, "title": " ", "entries": []object{}},
+		"entries.0.displayName": {"enabled": true, "title": "x", "entries": []object{publicEntry(one, " ")}},
+		"entries.1.monitorId":   {"enabled": true, "title": "x", "entries": []object{publicEntry(one, "a"), publicEntry(one, "b")}},
+		"entries.0.monitorId":   {"enabled": true, "title": "x", "entries": []object{publicEntry(999, "a")}},
+	} {
+		var p Problem
+		if res := c.do("PUT", "/status-page", body, &p); res.StatusCode != 422 || p.Errors == nil || (*p.Errors)[0].Field != field {
+			t.Errorf("%s: %d %+v, want 422 for that field", field, res.StatusCode, p)
+		}
+	}
+	if c.do("GET", "/status-page", nil, &page); toJSON(t, page) != toJSON(t, want) {
+		t.Errorf("a refused change was saved: %+v", page)
+	}
+
+	c.do("DELETE", "/monitors/"+itoa(two), nil, nil)
+	if got := c.build(time.Now()).Entries; len(got) != 1 || got[0].DisplayName != "Mail" {
+		t.Errorf("after its monitor went, the page has %+v", got)
+	}
+
+	ro := newKey(t, c, map[string]any{"name": "ro", "scope": "read"}).Token
+	if res := bearer(t, c, "GET", basePath+"/status-page", ro); res.StatusCode != 200 {
+		t.Errorf("a read-only key reads the settings: %d, want 200", res.StatusCode)
+	}
+	if res := bearer(t, c, "PUT", basePath+"/status-page", ro); res.StatusCode != 403 {
+		t.Errorf("a read-only key changes the settings: %d, want 403", res.StatusCode)
+	}
+}
+
+// Off, the endpoint must not differ from a path that nobody has heard of, for any method and
+// after it has been on. On, only GET and HEAD work.
+func TestPublicStatusOff(t *testing.T) {
+	c := loggedIn(t)
+	same := func(when, method, path string) {
+		t.Helper()
+		page, body := anonymous(t, c, method, path)
+		unknown, wantBody := anonymous(t, c, method, strings.Replace(path, "status", "nobody", 1))
+		for _, h := range []http.Header{page.Header, unknown.Header} {
+			if len(h.Get("X-Request-Id")) != 16 {
+				t.Errorf("X-Request-Id = %q", h.Get("X-Request-Id"))
+			}
+			h.Del("X-Request-Id")
+			h.Del("Date")
+		}
+		if page.StatusCode != unknown.StatusCode || body != wantBody || !maps.EqualFunc(page.Header, unknown.Header, slices.Equal) {
+			t.Errorf("%s: %s %s = %d %s %v, an unknown path = %d %s %v", when, method, path, page.StatusCode, body, page.Header, unknown.StatusCode, wantBody, unknown.Header)
+		}
+	}
+	methods := []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+	for _, when := range []string{"never on", "off again"} {
+		for _, m := range methods {
+			same(when, m, publicURL)
+		}
+		same(when, "GET", publicURL+"/")
+		same(when, "GET", publicURL+"?x=1")
+		c.publish()
+		for _, m := range methods[2:] {
+			same("on", m, publicURL)
+		}
+		if res, body := anonymous(t, c, "HEAD", publicURL); res.StatusCode != 200 || body != "" {
+			t.Errorf("HEAD = %d %q", res.StatusCode, body)
+		}
+		c.do("PUT", "/status-page", object{"enabled": false, "title": "x", "entries": []object{}}, nil)
+	}
+}
+
+func TestPublicStatusHeaders(t *testing.T) {
+	c := loggedIn(t)
+	c.publish(publicEntry(c.tagged("one"), "Shop"))
+	res, body := anonymous(t, c, "GET", publicURL)
+	for name, want := range map[string]string{"Content-Type": "application/json", "Cache-Control": "public, max-age=15", "X-Robots-Tag": "noindex", "Set-Cookie": ""} {
+		if got := res.Header.Get(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	var asAdmin json.RawMessage
+	if in := c.do("GET", publicURL, nil, &asAdmin); in.Header.Get("Set-Cookie") != "" || string(asAdmin) != body {
+		t.Errorf("with a session = %s, without = %s", asAdmin, body)
+	}
+	if in := bearer(t, c, "GET", basePath+publicURL, "noct_wrong"); in.StatusCode != 200 {
+		t.Errorf("with a wrong key = %d, want 200", in.StatusCode)
+	}
+	c.do("PUT", "/status-page", object{"enabled": true, "searchable": true, "title": "x", "entries": []object{}}, nil)
+	if res, _ := anonymous(t, c, "GET", publicURL); res.Header.Values("X-Robots-Tag") != nil {
+		t.Error("noindex on a page that may be listed")
+	}
+}
+
+// Everything in openapi.yaml that is not on this list, also what is added later, must answer 401.
+func TestOnlyTheseOperationsArePublic(t *testing.T) {
+	c := loggedIn(t)
+	c.publish()
+	public := []string{"GetHealth", "GetPublicStatus", "Login", "PushHeartbeat", "PushHeartbeatPost", "Setup"}
+	if got := slices.Sorted(maps.Keys(publicOperations)); !slices.Equal(got, public) {
+		t.Errorf("public operations = %q, want %q: think about a visitor before adding one", got, public)
+	}
+	spec, err := GetSwagger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	anon, checked := newClient(t, c.srv), 0
+	for path, item := range spec.Paths.Map() {
+		for method, op := range item.Operations() {
+			if free := op.Security != nil && len(*op.Security) == 0; free != slices.Contains(public, op.OperationID) {
+				t.Errorf("%s %s: openapi.yaml says public = %v", method, path, free)
+			}
+			if slices.Contains(public, op.OperationID) {
+				continue
+			}
+			checked++
+			if res := anon.do(method, pathParam.ReplaceAllString(path, "1"), nil, nil); res.StatusCode != 401 {
+				t.Errorf("%s %s without a login = %d, want 401", method, path, res.StatusCode)
+			}
+		}
+	}
+	if checked < 30 {
+		t.Errorf("only %d operations checked", checked)
+	}
+}
+
+// Everything about a monitor that a visitor must not learn has a marker in it. seedMarked returns
+// two monitors: one for the page, one that is not on it.
+func seedMarked(t *testing.T, c *client) (listed, unlisted int64) {
+	t.Helper()
+	const m = "zqmarker"
+	var channel Notification
+	if res := c.do("POST", "/notifications", object{"name": m + "-channel", "type": "webhook", "webhook": object{"url": "http://127.0.0.1:1/" + m}}, &channel); res.StatusCode != 201 {
+		t.Fatalf("channel = %d", res.StatusCode)
+	}
+	ids := make([]int64, 2)
+	for i := range ids {
+		var mon Monitor
+		if res := c.do("POST", "/monitors", object{"name": m + "-name", "type": "http", "intervalSeconds": 7777, "tags": []string{m + "-tag"}, "notificationIds": []int64{channel.Id},
+			"http": object{"url": "http://" + m + ".invalid:47811/" + m, "keyword": m, "headers": object{"X-" + m: m}}}, &mon); res.StatusCode != 201 {
+			t.Fatalf("monitor = %d", res.StatusCode)
+		}
+		ids[i] = mon.Id
+		db := c.store().W
+		now := time.Now()
+		for _, q := range []string{
+			"UPDATE monitors SET cert_issuer = 'zqmarker-ca', auto_containers = '[\"zqmarker-container\"]' WHERE id = ?1",
+			"INSERT INTO status_changes VALUES (?1, 1, 'down', 'up', 'zqmarker-error 503')",
+			"INSERT INTO heartbeats_raw VALUES (?1, 1, 'down', 48123, 'zqmarker-error 503', 0, 0)",
+		} {
+			if _, err := db.Exec(q, mon.Id); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+		if _, err := db.Exec("INSERT INTO heartbeats_1h VALUES (?, ?, 5, 5, 0, 48123, 48123, 48123)", mon.Id, floorMs(now.Add(-48*time.Hour), time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.store().EndIncident(context.Background(), store.EndIncidentParams{MonitorID: mon.Id, At: now.UnixMilli()}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.store().StartIncident(context.Background(), store.StartIncidentParams{MonitorID: mon.Id, StartedAt: now.Add(-time.Hour).UnixMilli(), Cause: new(m + "-error 503")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One window for both, one for the unlisted monitor alone.
+	for _, target := range [][]int64{ids, ids[1:]} {
+		if res := c.do("POST", "/maintenance", object{"name": m + "-window", "note": m + "-note", "target": object{"type": "monitors", "monitorIds": target},
+			"schedule": onceFrom(time.Now().Add(time.Hour), time.Now().Add(2*time.Hour))}, nil); res.StatusCode != 201 {
+			t.Fatalf("window = %d", res.StatusCode)
+		}
+	}
+	return ids[0], ids[1]
+}
+
+func TestPublicStatusLeaksNothing(t *testing.T) {
+	c := loggedIn(t)
+	c.server().Version = "9.8.7-zqmarker"
+	for range 40 { // so that the id of a monitor is no number that occurs by chance
+		c.do("DELETE", "/monitors/"+itoa(c.tagged("x")), nil, nil)
+	}
+	listed, _ := seedMarked(t, c)
+	c.publish(publicEntry(listed, "Shop"))
+
+	res, body := anonymous(t, c, "GET", publicURL)
+	var page PublicStatus
+	if err := json.Unmarshal([]byte(body), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Entries) != 1 || len(page.Incidents) == 0 || len(page.Maintenance) != 1 || page.Entries[0].UptimePercent == nil {
+		t.Fatalf("the page lacks what the test is about: %s", body)
+	}
+	head, _ := anonymous(t, c, "HEAD", publicURL)
+	off, offBody := anonymous(t, c, "POST", publicURL)
+	for _, r := range []*http.Response{res, head, off} {
+		r.Header.Del("X-Request-Id") // random
+	}
+	all := strings.ToLower(body + offBody + toJSON(t, res.Header) + toJSON(t, head.Header) + toJSON(t, off.Header))
+	for _, marker := range []string{"zqmarker", ".invalid", "47811", "7777", "48123", "9.8.7", "admin", "127.0.0.1", "http"} {
+		if strings.Contains(strings.ReplaceAll(all, "application/problem+json", ""), marker) {
+			t.Errorf("a public answer has %q in it: %s", marker, all)
+		}
+	}
+
+	// The whole of what is public. Think about a visitor before adding to it.
+	want := []string{"description", "entries", "entries.days", "entries.displayName", "entries.group", "entries.status", "entries.uptimePercent",
+		"firstDay", "incidents", "incidents.durationMinutes", "incidents.endedAt", "incidents.entry", "incidents.startedAt",
+		"maintenance", "maintenance.active", "maintenance.endsAt", "maintenance.entries", "maintenance.startsAt", "status", "title", "updatedAt"}
+	var tree any
+	_ = json.Unmarshal([]byte(body), &tree)
+	got := map[string]bool{}
+	var walk func(v any, prefix string)
+	walk = func(v any, prefix string) {
+		switch v := v.(type) {
+		case []any:
+			for _, x := range v {
+				walk(x, prefix)
+			}
+		case object:
+			for k, x := range v {
+				got[prefix+k] = true
+				walk(x, prefix+k+".")
+			}
+		}
+	}
+	walk(tree, "")
+	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, want) {
+		t.Errorf("public fields = %q, want %q", keys, want)
+	}
+}
+
+func TestPublicStatusHidesUnlisted(t *testing.T) {
+	c := loggedIn(t)
+	listed, unlisted := seedMarked(t, c)
+	c.publish(publicEntry(listed, "Shop"))
+	now := time.Now()
+	with := toJSON(t, c.build(now))
+	c.do("DELETE", "/monitors/"+itoa(unlisted), nil, nil)
+	if without := toJSON(t, c.build(now)); with != without {
+		t.Errorf("a monitor that is not on the page changes it:\n%s\n%s", with, without)
+	}
+}
+
+func TestPublicStatusContent(t *testing.T) {
+	c := loggedIn(t)
+	now := time.Now()
+	names := []string{"up", "down", "in window", "paused", "new", "retrying"}
+	ids := map[string]int64{}
+	var entries []object
+	for _, n := range names {
+		ids[n] = c.tagged("internal " + n)
+		entries = append(entries, publicEntry(ids[n], n))
+	}
+	c.publish(entries...)
+	statuses := func() []PublicStatusEntryStatus {
+		var out []PublicStatusEntryStatus
+		for _, e := range c.build(now).Entries {
+			out = append(out, e.Status)
+		}
+		return out
+	}
+	if res := c.do("POST", "/maintenance/start", object{"monitorIds": []int64{ids["in window"]}, "minutes": 30}, nil); res.StatusCode != 201 {
+		t.Fatal(res.StatusCode)
+	}
+	now = time.Now()
+	c.setStatus(ids["up"], "up")
+	c.setStatus(ids["down"], "down")
+	c.setStatus(ids["in window"], "down")
+	c.setStatus(ids["paused"], "paused")
+	if err := c.store().InsertStatusChange(context.Background(), store.InsertStatusChangeParams{MonitorID: ids["retrying"], Time: 1, Status: "up"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := statuses(), []PublicStatusEntryStatus{EntryOperational, EntryDown, EntryMaintenance, EntryNotMonitored, EntryUnknown, EntryOperational}; !slices.Equal(got, want) {
+		t.Errorf("statuses = %v, want %v", got, want)
+	}
+
+	// Days: today, the first of the strip and the one before it.
+	today := now.UTC().Truncate(oneDay)
+	c.hourly(ids["up"], today, 1999, 1, 0)
+	c.hourly(ids["up"], today.AddDate(0, 0, -1), 0, 0, 60) // only maintenance
+	c.hourly(ids["up"], today.AddDate(0, 0, -2), 1, 0, 0)
+	c.hourly(ids["up"], today.AddDate(0, 0, -89), 30, 30, 500)
+	c.hourly(ids["up"], today.AddDate(0, 0, -90), 0, 1000, 0)
+	page := c.build(now)
+	e := page.Entries[0]
+	if len(e.Days) != 90 || val(e.Days[89]) != DayPartial || e.Days[88] != nil || val(e.Days[87]) != DayOperational || val(e.Days[0]) != DayDown {
+		t.Errorf("days = %s", toJSON(t, e.Days))
+	}
+	if e.UptimePercent == nil || *e.UptimePercent != 98.5 || page.Entries[1].UptimePercent != nil {
+		t.Errorf("uptime = %s and %s, want 98.5 and null", toJSON(t, e.UptimePercent), toJSON(t, page.Entries[1].UptimePercent))
+	}
+	if got, want := page.FirstDay.String(), today.AddDate(0, 0, -89).Format(time.DateOnly); got != want {
+		t.Errorf("first day = %s, want %s", got, want)
+	}
+	if len(page.Maintenance) != 1 || !page.Maintenance[0].Active || !slices.Equal(page.Maintenance[0].Entries, []int{2}) {
+		t.Errorf("maintenance = %+v", page.Maintenance)
+	}
+
+	// Incidents: one that is over, one from too long ago, one that goes on since before.
+	q := c.store().Queries
+	outage(t, q, ids["up"], now.Add(-20*oneDay), now.Add(-19*oneDay))
+	outage(t, q, ids["up"], now.Truncate(time.Hour).Add(-2*time.Hour+20*time.Second), now.Truncate(time.Hour).Add(-time.Hour+50*time.Second))
+	if err := q.StartIncident(context.Background(), store.StartIncidentParams{MonitorID: ids["down"], StartedAt: now.Add(-30 * oneDay).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	in := c.build(now).Incidents
+	if len(in) != 2 || in[0].Entry != 1 || in[0].EndedAt != nil || in[0].DurationMinutes < 30*24*60 ||
+		in[1].Entry != 0 || in[1].DurationMinutes != 60 || in[1].StartedAt.Second() != 0 || in[1].EndedAt.Second() != 0 {
+		t.Errorf("incidents = %s", toJSON(t, in))
+	}
+}
+
+func TestPublicOverall(t *testing.T) {
+	for want, statuses := range map[PublicStatusStatus][][]PublicStatusEntryStatus{
+		PageOperational: {{EntryOperational}, {EntryOperational, EntryNotMonitored}},
+		PageDown:        {{EntryMaintenance, EntryDown, EntryUnknown}},
+		PageMaintenance: {{EntryOperational, EntryUnknown, EntryMaintenance}},
+		PageUnknown:     {{}, {EntryNotMonitored}, {EntryOperational, EntryUnknown}},
+	} {
+		for _, list := range statuses {
+			entries := make([]PublicStatusEntry, len(list))
+			for i, s := range list {
+				entries[i].Status = s
+			}
+			if got := publicOverall(entries); got != want {
+				t.Errorf("%v = %s, want %s", list, got, want)
+			}
+		}
+	}
+}
+
+// Any number of visitors cause one set of queries per period; a change shows at once.
+func TestPublicStatusCache(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("one")
+	c.publish(publicEntry(id, "Shop"))
+	s, start := c.server(), time.Now()
+	updated := func(at time.Time) string {
+		body, _, err := s.publicStatus(context.Background(), at)
+		var page PublicStatus
+		if err != nil || json.Unmarshal(body, &page) != nil {
+			t.Errorf("page = %s, %v", body, err)
+		}
+		return page.UpdatedAt.Format(time.RFC3339Nano) // one for each time it is worked out
+	}
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	var wg sync.WaitGroup
+	for i := range 200 {
+		wg.Go(func() {
+			at := updated(start.Add(time.Duration(i) * time.Millisecond))
+			mu.Lock()
+			defer mu.Unlock()
+			seen[at] = true
+		})
+	}
+	wg.Wait()
+	if len(seen) != 1 {
+		t.Errorf("worked out %d times for 200 visitors, want once", len(seen))
+	}
+	if later := updated(start.Add(publicStatusTTL + time.Second)); seen[later] {
+		t.Error("the page is still the old one after the period")
+	}
+	c.publish(publicEntry(id, "Renamed"))
+	if _, body := anonymous(t, c, "GET", publicURL); !strings.Contains(body, "Renamed") {
+		t.Errorf("a change does not show: %s", body)
+	}
+}
