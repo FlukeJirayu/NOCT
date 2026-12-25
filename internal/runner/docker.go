@@ -90,7 +90,7 @@ func (r *Runner) askMonitor(a asking) {
 		return
 	}
 	l.mu.Lock()
-	cfg, timeout := l.cfg, time.Duration(l.row.TimeoutS)*time.Second
+	cfg, timeout, gen := l.cfg, time.Duration(l.row.TimeoutS)*time.Second, l.gen
 	l.mu.Unlock()
 	if cfg.Docker == nil {
 		return
@@ -106,7 +106,8 @@ func (r *Runner) askMonitor(a asking) {
 	r.sync(l)
 	r.dockerMu.Lock()
 	defer r.dockerMu.Unlock()
-	if !r.docker.told(a) {
+	// A window that began or ended meanwhile: as for a check, the result is not used.
+	if !r.docker.told(a) || l.gen != gen {
 		return
 	}
 	// The writer drops this beat. It goes through it so that who watches the writer sees the

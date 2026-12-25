@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
@@ -443,4 +444,324 @@ func TestDockerQuestionInAWindowStoresNothing(t *testing.T) {
 		}
 		d.expect("in the window", ch)
 	})
+}
+
+// hangDocker hangs for the containers named in hang, and passes the rest to the fake.
+type hangDocker struct {
+	fake *fakeDocker
+	mu   sync.Mutex
+	hang map[string]bool
+	ends []time.Time // when the requests that hung were given up
+}
+
+func (f *hangDocker) set(name string, on bool) { f.mu.Lock(); f.hang[name] = on; f.mu.Unlock() }
+
+func (f *hangDocker) RoundTrip(r *http.Request) (*http.Response, error) {
+	name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/containers/"), "/json")
+	f.mu.Lock()
+	hang := f.hang[name] && r.URL.Path != "/containers/json"
+	f.mu.Unlock()
+	if hang {
+		<-r.Context().Done()
+		f.mu.Lock()
+		f.ends = append(f.ends, time.Now())
+		f.mu.Unlock()
+		return nil, r.Context().Err()
+	}
+	return f.fake.RoundTrip(r)
+}
+
+// R6: what a monitor missed in a window does not count after it. Here 50 other docker monitors
+// hang and keep all workers busy, so the check at the end of the window waits for a worker. A
+// question of the watch about m ends meanwhile, and m alerts on what it missed in the window.
+func TestDockerQuestionAfterWindowWithBusyWorkers(t *testing.T) {
+	containers := running(50)
+	containers["m"], containers["ok"] = "running", "running"
+	dockerTest(t, containers, func(d *dockerRig) {
+		zz := &hangDocker{fake: d.fake, hang: map[string]bool{}}
+		d.dc.SetTransport(zz)
+		for i := range 50 {
+			zz.set(fmt.Sprintf("c%02d", i), true)
+		}
+		ch, other := d.channel(), d.channel()
+		x := time.Now()
+		for i := range 50 {
+			d.monitor(store.CreateMonitorParams{Name: fmt.Sprintf("c%02d", i), TimeoutS: 60}, other)
+		}
+		time.Sleep(time.Second)
+		m := d.monitorEvery(5*time.Minute, store.CreateMonitorParams{Name: "m", TimeoutS: 7}, ch)
+		d.monitor(store.CreateMonitorParams{Name: "ok"}, other)
+		time.Sleep(time.Until(x.Add(310 * time.Second)))
+		d.expect("before the window", ch)
+		zz.set("m", true)
+		end := x.Add(483 * time.Second)
+		d.maintain(time.Until(end), m.ID)
+		time.Sleep(time.Until(end) - time.Second)
+		d.expect("in the window", ch)
+		d.status("in the window", m.ID, "maintenance maintenance")
+		time.Sleep(30 * time.Minute)
+		names, events := d.alerts(ch)
+		t.Logf("alerts of m: %q", names)
+		for i, n := range names {
+			t.Logf("%s %v after the window ended: %s", n, events[i].Time.Sub(end), events[i].Message)
+		}
+		if len(events) == 0 {
+			t.Fatal("m never alerted")
+		}
+		if took := events[0].Time.Sub(end); names[0] != "monitor.down m" || took < dockerBlind {
+			t.Errorf("%s has the time %v after the window ended and was queued after it ended; want none before 2 minutes and 3 times without an answer after the window (R6)", names[0], took)
+		}
+		var first int64
+		if err := d.st.R.QueryRow("SELECT min(time) FROM heartbeats_raw WHERE monitor_id = ? AND status = 'down'", m.ID).Scan(&first); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("first down beat of m %v after the window ended", time.UnixMilli(first).Sub(end))
+	})
+}
+
+// The same without busy workers: the question about m ends at the instant the window ends.
+func TestDockerQuestionEndsWithTheWindow(t *testing.T) {
+	hits := 0
+	for range 20 {
+		dockerTest(t, map[string]string{"m": "running", "ok": "running"}, func(d *dockerRig) {
+			zz := &hangDocker{fake: d.fake, hang: map[string]bool{}}
+			d.dc.SetTransport(zz)
+			ch, other := d.channel(), d.channel()
+			x := time.Now()
+			m := d.monitorEvery(5*time.Minute, store.CreateMonitorParams{Name: "m", TimeoutS: 7}, ch)
+			time.Sleep(time.Second)
+			d.monitor(store.CreateMonitorParams{Name: "ok"}, other)
+			time.Sleep(time.Until(x.Add(200 * time.Second)))
+			zz.set("m", true)
+			// check at x+300 ends x+307; questions end at x+324+10k; the first after 2 minutes at x+434
+			end := x.Add(434 * time.Second)
+			d.maintain(time.Until(end), m.ID)
+			time.Sleep(time.Until(end) - time.Second)
+			d.expect("in the window", ch)
+			time.Sleep(30 * time.Minute)
+			names, events := d.alerts(ch)
+			if hits == 0 {
+				zz.mu.Lock()
+				for _, e := range zz.ends[:min(len(zz.ends), 16)] {
+					t.Logf("request about m given up at x+%v", e.Sub(x))
+				}
+				zz.mu.Unlock()
+			}
+			if len(events) == 0 {
+				t.Fatal("m never alerted")
+			}
+			if took := events[0].Time.Sub(end); took < dockerBlind {
+				hits++
+				t.Errorf("%s has the time %v after the window ended; want none before 2 minutes and 3 times without an answer after the window (R6)", names[0], took)
+			}
+		})
+	}
+	t.Logf("%d of 20 runs", hits)
+}
+
+// A deaf outage (the list answers, no container does) with a monitor that has its own alert.
+// The other monitor is paused in the outage. Then Docker answers everything. Nothing is left
+// that the watch asks about, so the outage ends only with the next check of the monitor that
+// has its own alert, here up to an hour later, not after 90 seconds of answers. With stays, the
+// container of that monitor keeps its own trouble: then the outage never ends, while without a
+// deaf Docker (TestDockerBackWithOnlyAlertedMonitors) the list is enough.
+func TestDockerDeafOutageWithOnlyAlertedLeft(t *testing.T) {
+	for _, stays := range []bool{false, true} {
+		dockerTest(t, map[string]string{"a": "running", "b": "running"}, func(d *dockerRig) {
+			ch := d.channel()
+			d.monitorEvery(time.Hour, store.CreateMonitorParams{Name: "a"}, ch)
+			b := d.monitor(store.CreateMonitorParams{Name: "b"}, ch)
+			time.Sleep(90 * time.Second)
+			d.fake.set(func() { d.fake.containers["a"] = "504" })
+			time.Sleep(70 * time.Minute)
+			d.expect("a alone", ch, "monitor.down a")
+			d.fake.set(func() { d.fake.containers["b"] = "504" }) // the list still answers
+			time.Sleep(62 * time.Minute)
+			d.expect("deaf outage", ch, "monitor.down a", lost)
+			if _, e := d.alerts(ch); len(e) == 2 {
+				t.Logf("outage text: %s", e[1].Message)
+			}
+			if err := d.r.Pause(context.Background(), b.ID); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Minute)
+			fixed := time.Now()
+			d.fake.set(func() {
+				d.fake.containers["b"] = "running"
+				if !stays {
+					d.fake.containers["a"] = "running"
+				}
+			})
+			before := d.fake.inspected("a")
+			time.Sleep(6 * time.Hour)
+			got, _ := d.alerts(ch)
+			t.Logf("a keeps its trouble %v: %q; docker.reachable %v after Docker answered everything; %d requests about a in 6 hours; %d rows open",
+				stays, got, d.after(fixed, ch, back), d.fake.inspected("a")-before, d.count("SELECT count(*) FROM docker_outage WHERE open = 1"))
+			if took := d.after(fixed, ch, back); took > 5*time.Minute {
+				t.Errorf("a keeps its trouble %v: docker.reachable %v after Docker answered again, want about 90 s", stays, took)
+			}
+		})
+	}
+}
+
+// A monitor with a long interval alerts alone on questions only. When Docker answers the watch
+// about it again, how long does it stay down?
+func TestDockerAloneByQuestionsRecovers(t *testing.T) {
+	dockerTest(t, map[string]string{"a": "running", "b": "running", "d": "running", "c": "running"}, func(d *dockerRig) {
+		ch, other := d.channel(), d.channel()
+		a := d.monitorEvery(time.Hour, store.CreateMonitorParams{Name: "a"}, ch)
+		time.Sleep(time.Second)
+		for _, n := range []string{"b", "d", "c"} {
+			d.monitor(store.CreateMonitorParams{Name: n}, other)
+			time.Sleep(time.Second)
+		}
+		time.Sleep(5 * time.Minute)
+		begin := time.Now()
+		d.fake.set(func() { d.fake.containers["a"], d.fake.containers["b"], d.fake.containers["d"] = "504", "504", "504" })
+		time.Sleep(6 * time.Minute)
+		t.Logf("a: %v, monitor.down a after %v; checks of a since: %d", d.tally(ch), d.after(begin, ch, "monitor.down a"),
+			d.count("SELECT count(*) FROM heartbeats_raw WHERE monitor_id = ? AND time >= ? AND status = 'unknown'", a.ID, begin.UnixMilli()))
+		fixed := time.Now()
+		d.fake.set(func() {
+			d.fake.containers["a"], d.fake.containers["b"], d.fake.containers["d"] = "running", "running", "running"
+		})
+		time.Sleep(2 * time.Hour)
+		t.Logf("b and d: %v", d.tally(other))
+		t.Logf("monitor.up a %v after Docker answered again; b %v", d.after(fixed, ch, "monitor.up a"), d.after(fixed, other, "monitor.up b"))
+		if took := d.after(fixed, ch, "monitor.up a"); took > 5*time.Minute {
+			t.Errorf("a went down on questions alone and came up %v after Docker answered about it again", took)
+		}
+	})
+}
+
+// Docker hangs about b alone, for good; it answers about a all the time, except for 17 seconds.
+// b's own alert is due after 2 minutes, but the time that makes it long is a question that ends
+// while a check of b is under way, which may not alert (missed: !ask || !l.busy). So the case
+// after it takes it: every monitor missed since the latest answer, and that is an outage.
+func TestDockerShortBreakDuringCheckOfSilentMonitor(t *testing.T) {
+	dockerTest(t, map[string]string{"a": "running", "b": "running"}, func(d *dockerRig) {
+		zz := &hangDocker{fake: d.fake, hang: map[string]bool{"b": true}}
+		d.dc.SetTransport(zz)
+		cha, chb := d.channel(), d.channel()
+		d.monitorEvery(time.Hour, store.CreateMonitorParams{Name: "a"}, cha)
+		time.Sleep(3 * time.Second)
+		x := time.Now()
+		d.monitorEvery(50*time.Second, store.CreateMonitorParams{Name: "b", TimeoutS: 30}, chb)
+		time.Sleep(155 * time.Second)
+		d.expect("before the break", cha)
+		d.expect("before the break", chb)
+		d.docker(true, 17*time.Second) // shorter than dockerConfirm
+		d.docker(false, 20*time.Minute)
+		for _, ch := range []int64{cha, chb} {
+			names, events := d.alerts(ch)
+			for i, n := range names {
+				t.Logf("channel %d: %s at x+%v: %s", ch, n, events[i].Time.Sub(x), events[i].Message)
+			}
+		}
+		if n := d.tally(cha)[lost]; n != 0 {
+			t.Errorf("the channel of a heard docker.unreachable %d times; Docker answered about a except for 17 s, which is shorter than %v", n, dockerConfirm)
+		}
+		if n := d.tally(chb)[lost]; n != 0 {
+			t.Errorf("the channel of b heard docker.unreachable %d times; want only monitor.down b, as Docker answers about a", n)
+		}
+	})
+}
+
+// More than 50 docker monitors and a break of 15 seconds, too short for an outage. The check of
+// one monitor and a question about a second one fall into it. Afterwards Docker answers
+// everything. The watch then asks about 50 monitors that lack nothing at every turn, and the two
+// that wait for an answer never get a turn (asked: those that lack nothing come first).
+func TestDockerWaitingMonitorsAmongManyAreAsked(t *testing.T) {
+	const n = 70
+	dockerTest(t, running(n), func(d *dockerRig) {
+		ch := d.channel()
+		var ids []int64
+		for i := range n {
+			ids = append(ids, d.monitorEvery(time.Hour, store.CreateMonitorParams{Name: fmt.Sprintf("c%02d", i)}, ch).ID)
+			time.Sleep(40 * time.Second) // the checks are 40 s apart
+		}
+		// c00 is due an hour after its first check. The break begins 2 s before.
+		time.Sleep(time.Until(time.Now().Add(-n * 40 * time.Second).Add(time.Hour - 2*time.Second)))
+		begin := time.Now()
+		d.docker(true, 15*time.Second)
+		d.fake.set(func() { d.fake.down = false })
+		back := time.Now()
+		before := 0
+		for i := range n {
+			before += d.fake.inspected(fmt.Sprintf("c%02d", i))
+		}
+		time.Sleep(30 * time.Minute)
+		asked := -before
+		for i := range n {
+			asked += d.fake.inspected(fmt.Sprintf("c%02d", i))
+		}
+		unknown := d.count("SELECT count(*) FROM heartbeats_raw WHERE status = 'unknown' AND time >= ?", begin.UnixMilli())
+		var latest string
+		var at int64
+		if err := d.st.R.QueryRow("SELECT status, time FROM heartbeats_raw WHERE monitor_id = ? ORDER BY time DESC LIMIT 1", ids[0]).Scan(&latest, &at); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("alerts %v; %d checks without an answer; 30 minutes after Docker answered again: latest check of c00 is %s, from %v after the break; Docker was asked about containers %d times in those 30 minutes (%d checks were due)",
+			d.tally(ch), unknown, latest, time.UnixMilli(at).Sub(back), asked, 30*60/40)
+		if latest != "up" {
+			t.Errorf("c00 is %s 30 minutes after Docker answered again; the README says that it is checked at once when Docker answers again", latest)
+		}
+		if asked > 400 {
+			t.Errorf("Docker was asked about containers %d times in 30 minutes after a break of 15 s", asked)
+		}
+	})
+}
+
+// The same cause, other effect: with n docker monitors, Docker stops answering about two
+// containers for good. With few monitors the watch's questions count and each alerts alone after
+// about 2 minutes. With more than 50 that lack nothing, the two are never asked about, and alert
+// only after three checks of their own.
+func TestDockerTwoSilentAmongMany(t *testing.T) {
+	for _, n := range []int{10, 70} {
+		dockerTest(t, running(n), func(d *dockerRig) {
+			ch, other := d.channel(), d.channel()
+			for i := range n {
+				c := other
+				if i < 2 {
+					c = ch
+				}
+				d.monitorEvery(10*time.Minute, store.CreateMonitorParams{Name: fmt.Sprintf("c%02d", i)}, c)
+				time.Sleep(600 * time.Second / time.Duration(n))
+			}
+			time.Sleep(15 * time.Second)
+			seen := &firstRequest{next: d.fake, about: "/containers/c00/json"}
+			d.dc.SetTransport(seen)
+			d.fake.set(func() { d.fake.containers["c00"], d.fake.containers["c01"] = "504", "504" })
+			time.Sleep(2 * time.Hour)
+			first := seen.first()
+			t.Logf("%d monitors: monitor.down c00 %v after Docker first gave no answer about it, c01 %v; other channel %v",
+				n, d.after(first, ch, "monitor.down c00"), d.after(first, ch, "monitor.down c01"), d.tally(other))
+			if took := d.after(first, ch, "monitor.down c00"); took > 6*time.Minute {
+				t.Errorf("%d monitors: monitor.down c00 %v after Docker first gave no answer about it, the README says after 2 minutes and three times, checks and questions together", n, took)
+			}
+		})
+	}
+}
+
+// firstRequest remembers when Docker was first asked about a container.
+type firstRequest struct {
+	next  http.RoundTripper
+	about string
+	mu    sync.Mutex
+	at    time.Time
+}
+
+func (f *firstRequest) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.mu.Lock()
+	if f.at.IsZero() && r.URL.Path == f.about {
+		f.at = time.Now()
+	}
+	f.mu.Unlock()
+	return f.next.RoundTrip(r)
+}
+
+func (f *firstRequest) first() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.at
 }

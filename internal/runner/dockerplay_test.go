@@ -627,6 +627,12 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 			if call.answered {
 				k.caught = k.caught || k.lacks > 0
 				k.heard = k.heard || k.lacks > 0
+				// An answer is an answer (R2): while Docker gives one to the watch, the monitor
+				// does not alert for want of answers, also if its checks get none. The README
+				// says so, and that it then shows as unknown.
+				if k.lacks > 0 && k.troubled >= 0 {
+					k.troubled = call.end
+				}
 				k.missing, k.alone, k.answeredAt, silent = 0, false, call.end, -1
 				continue
 			}
@@ -873,6 +879,7 @@ func TestDockerPlays(t *testing.T) {
 			9000076, // a window begins at the moment of an alert
 			9200225, // a monitor is edited while another, which alerts alone for its answer, is checked
 			1100046, // Docker answers a question right after the check of the same monitor had no answer
+			1300637, // Docker answers every question about a monitor, and none of its checks
 		} {
 			runPlay(t, newPlay(seed), count)
 		}

@@ -147,9 +147,13 @@ func (r *Runner) sync(l *live) (ended bool) {
 		return false
 	}
 	l.inWindow = active
-	if l.docker && active { // the end counts from the first check after it, see recordDocker
+	if l.docker { // the channels count from the first check after the end, see recordDocker
 		r.dockerMu.Lock()
-		r.docker.covered(l.row.ID, true)
+		if active {
+			r.docker.covered(l.row.ID, true)
+		} else {
+			r.docker.uncounted(l.row.ID)
+		}
 		r.dockerMu.Unlock()
 	}
 	state := monitor.EndMaintenance(l.state)

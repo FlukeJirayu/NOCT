@@ -898,7 +898,8 @@ its monitor and alerts as usual, also while Docker comes and goes.
   others at once, also those that have their own alert. While a check or a question of one that
   lacks no answer yet is still on its way, it is no outage. Afterwards Noct goes on asking, and the first answer shows that Docker is there after
   all. The alert goes once to each channel that an active docker monitor uses. A docker monitor
-  without a channel tells nobody. If Docker still answers the container list, the text says so.
+  without a channel tells nobody. With more docker monitors than Noct asks about at a time, it
+  asks in turns, so none is left out. If Docker still answers the container list, the text says so.
 - **You get one alert when Docker is back**, after it has answered for 90 seconds without a
   break: every check and every question that began in that time got its answer. Until then a
   new silence is part of the same outage. The alert has the length of the outage and goes to
@@ -906,7 +907,8 @@ its monitor and alerts as usual, also while Docker comes and goes.
 - **If Docker answers other monitors, but not this one**, that monitor alerts alone, once, as
   `monitor.down` with the text `Docker does not answer about` and the name. That may follow
   from a check or from one of Noct's questions, whichever is the third time and 2 minutes
-  after the first. It counts as down once, and the next checks as unknown. An answer about one of several containers of a
+  after the first. It counts as down once, and the next checks as unknown. Noct goes on asking
+  about it once a minute, and checks it at once when Docker answers. An answer about one of several containers of a
   monitor is an answer too: such a monitor alerts alone, and it is no outage of Docker.
 - **An answer to one of Noct's questions counts like an answer to a check.** While Docker
   answers those about a container, its monitor does not alert for want of answers, even if its
