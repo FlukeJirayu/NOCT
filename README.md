@@ -916,7 +916,7 @@ its monitor and alerts as usual, also while Docker comes and goes.
   answers only some requests can still leave a monitor without any answer for 2 minutes. Then
   that monitor alerts alone, and recovers with the next answer.
 - **A monitor that you add or resume while Docker is unreachable** is told of the outage only
-  when its own first check got no answer.
+  when Docker did not answer about it either: its first check, or a question of Noct before that.
 
 The timing is fixed:
 

@@ -7,12 +7,15 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/FlukeJirayu/NOCT/internal/check"
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
@@ -826,4 +829,154 @@ func TestDockerRequestFromBeforeAnAnswer(t *testing.T) {
 			}
 		})
 	}
+}
+
+// tracedDocker answers each request as rule says, from the name of the container ("" is the
+// list) and the time since start: with code after takes, or never with code 0. It notes the
+// requests about containers.
+type tracedDocker struct {
+	start time.Time
+	rule  func(name string, since time.Duration) (code int, takes time.Duration)
+	mu    sync.Mutex
+	calls []tracedCall
+}
+
+type tracedCall struct {
+	name       string
+	begin, end time.Duration
+	answered   bool
+}
+
+func (f *tracedDocker) RoundTrip(r *http.Request) (*http.Response, error) {
+	name := ""
+	if r.URL.Path != "/containers/json" {
+		name = strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/containers/"), "/json")
+	}
+	begin := time.Since(f.start)
+	code, takes := f.rule(name, begin)
+	if code == 0 {
+		takes = 24 * time.Hour
+	}
+	note := func(answered bool) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if name != "" {
+			f.calls = append(f.calls, tracedCall{name, begin, time.Since(f.start), answered})
+		}
+	}
+	select {
+	case <-time.After(takes):
+	case <-r.Context().Done():
+		note(false)
+		return nil, r.Context().Err()
+	}
+	note(code < 502 || code > 504)
+	body := "[]"
+	if name != "" {
+		body = fmt.Sprintf(`{"Name":"/%s","State":{"Status":"running"}}`, name)
+	}
+	return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+func (f *tracedDocker) log() []tracedCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+// Monitor g has the containers g1 and g2. Docker hangs from 160 s on, and from 222 s on it
+// answers about g1 again. The question about g at 225 s gets that answer at once, and waits a
+// minute for g2. The answer counts when it comes (R2): Docker is not away.
+func TestDockerAnswerAboutOneOfSeveralCountsAtOnce(t *testing.T) {
+	dockerTest(t, nil, func(d *dockerRig) {
+		chS, chG := d.channel(), d.channel()
+		f := &tracedDocker{start: time.Now()}
+		f.rule = func(name string, at time.Duration) (int, time.Duration) {
+			if at < 160*time.Second || name == "g1" && at >= 222*time.Second {
+				return 200, 0
+			}
+			return 0, 0
+		}
+		d.dc.SetTransport(f)
+		time.Sleep(50 * time.Second)
+		d.monitorEvery(time.Minute, store.CreateMonitorParams{Name: "s", TimeoutS: 30}, chS) // 50, 110, 170 s
+		time.Sleep(11 * time.Second)
+		d.monitorEvery(100*time.Second, store.CreateMonitorParams{Name: "g", Type: "docker", Config: `{"containers":["g1","g2"]}`, TimeoutS: 60}, chG) // 61, 161 s
+		time.Sleep(20 * time.Minute)
+		if n := d.tally(chS)[lost] + d.tally(chG)[lost]; n != 0 {
+			t.Errorf("%d docker.unreachable although Docker answers about g1: %v and %v", n, d.tally(chS), d.tally(chG))
+		}
+	})
+}
+
+// Docker answers a question about a at 83 s, which began at 75 s. Nobody waits for that answer
+// any more, because a check of a got one meanwhile, but it is an answer (R2). Docker hangs for
+// what begins from 76 s on. The request about b from 77 s began before that answer, so Noct
+// asks about b again before Docker counts as unreachable.
+func TestDockerAnswerThatNobodyWaitsForCounts(t *testing.T) {
+	dockerTest(t, nil, func(d *dockerRig) {
+		ch := d.channel()
+		f := &tracedDocker{start: time.Now()}
+		f.rule = func(name string, at time.Duration) (int, time.Duration) {
+			switch {
+			case at >= 76*time.Second:
+				return 0, 0
+			case name == "c" && at >= 64*time.Second && at < 66*time.Second:
+				return 502, 0 // one check of c gets no answer, so Noct begins to ask
+			case name == "a" && at == 75*time.Second:
+				return 200, 8 * time.Second // the question about a
+			}
+			return 200, 0
+		}
+		d.dc.SetTransport(f)
+		start := time.Now()
+		time.Sleep(5 * time.Second)
+		d.monitorEvery(time.Minute, store.CreateMonitorParams{Name: "c", TimeoutS: 10}, ch) // 5, 65 s
+		time.Sleep(10500 * time.Millisecond)
+		d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "a", TimeoutS: 10}, ch) // ... 75.5 s
+		time.Sleep(1500 * time.Millisecond)
+		d.monitorEvery(time.Minute, store.CreateMonitorParams{Name: "b", TimeoutS: 60}, ch) // 17, 77 s
+		time.Sleep(10 * time.Minute)
+		told := d.after(start, ch, lost)
+		var latest time.Duration
+		for _, c := range f.log() {
+			if c.answered {
+				latest = max(latest, c.end)
+			}
+		}
+		for _, name := range []string{"a", "b", "c"} {
+			if !slices.ContainsFunc(f.log(), func(c tracedCall) bool {
+				return c.name == name && !c.answered && c.begin > latest && c.end <= told
+			}) {
+				t.Errorf("docker.unreachable at %v, but no request about %s began after Docker's latest answer at %v and ended without one before that", told, name, latest)
+			}
+		}
+	})
+}
+
+// A check that panics does not keep the watch waiting for it: Docker counts as back after 90
+// seconds of answers, not at the next check of that monitor an hour later.
+func TestDockerPanicInACheck(t *testing.T) {
+	dockerTest(t, map[string]string{"a": "running", "x": "running"}, func(d *dockerRig) {
+		d.stop()
+		var armed atomic.Bool
+		checker := check.NewChecker(d.dc, nil)
+		probe := func(ctx context.Context, cfg check.Config, timeout time.Duration) check.Result {
+			if cfg.Docker != nil && cfg.Docker.Containers[0] == "x" && armed.CompareAndSwap(true, false) {
+				panic("boom")
+			}
+			return checker.Probe(ctx, cfg, timeout)
+		}
+		d.st, d.r, _, d.stop = bootAll(d.t, d.path, probe, checker.Docker, nil)
+		ch := d.channel()
+		d.monitorEvery(time.Minute, store.CreateMonitorParams{Name: "a"}, ch)
+		time.Sleep(10 * time.Second)
+		d.monitorEvery(time.Hour, store.CreateMonitorParams{Name: "x"}, ch)
+		time.Sleep(59*time.Minute + 45*time.Second)
+		d.docker(true, 5*time.Minute)
+		d.expect("outage", ch, lost)
+		armed.Store(true) // the check of x that follows Docker's first answer panics
+		d.docker(false, 10*time.Minute)
+		d.expect("10 minutes after Docker is back", ch, lost, back)
+	})
 }

@@ -96,7 +96,20 @@ func (r *Runner) askMonitor(a asking) {
 		return
 	}
 	at := time.Now()
-	res := r.Docker.Asks(r.ctx, *cfg.Docker, timeout)
+	res, ok := func() (res check.Result, ok bool) {
+		defer func() { // a question is no reason to end Noct
+			if p := recover(); p != nil {
+				r.log.Error("docker question", "monitor", a.id, "panic", p)
+			}
+		}()
+		return r.Docker.Asks(r.ctx, *cfg.Docker, timeout), true
+	}()
+	if !ok {
+		r.dockerMu.Lock()
+		r.docker.told(a)
+		r.dockerMu.Unlock()
+		return
+	}
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -131,6 +144,18 @@ func (r *Runner) askMonitor(a asking) {
 		l.catchUp = true
 		r.schedule(a.id, 0) // with the locks held, so stop cannot come in between
 	}
+}
+
+// dockerHeard takes that Docker answered about a container just now (R2), whatever becomes of
+// the check or the question that asked: it may go on for other containers of the monitor, or
+// its result may not be used, because the monitor changed or another answer came first.
+func (r *Runner) dockerHeard() {
+	if r.ctx.Err() != nil {
+		return
+	}
+	r.dockerMu.Lock()
+	defer r.dockerMu.Unlock()
+	r.tellDocker(r.docker.any(time.Now()))
 }
 
 // tellDocker queues the alerts for news. The writer knows which channels were told already.

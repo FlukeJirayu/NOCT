@@ -27,6 +27,8 @@ type DockerAPI interface {
 	Answers(ctx context.Context) bool
 	// Asks reports what a check with cfg would find now, see check.Docker.Asks.
 	Asks(ctx context.Context, cfg check.DockerConfig, timeout time.Duration) check.Result
+	// Hears sets what to call whenever Docker answers about a container.
+	Hears(func())
 }
 
 // Probe checks one monitor once. Tests swap it to avoid the network.
@@ -129,6 +131,9 @@ func (r *Runner) Start() error {
 	}
 	if err := r.loadDocker(ctx); err != nil {
 		return err
+	}
+	if r.Docker != nil {
+		r.Docker.Hears(r.dockerHeard)
 	}
 	watched := make(chan struct{})
 	defer func() {
@@ -301,7 +306,19 @@ func (r *Runner) job(ctx context.Context, id int64) time.Duration {
 	l.mu.Unlock()
 
 	start := time.Now()
-	res := r.probe(ctx, cfg, time.Duration(row.TimeoutS)*time.Second)
+	res := func() check.Result {
+		defer func() { // the scheduler takes the panic; the watch must not wait for this check
+			if p := recover(); p != nil {
+				if l.docker {
+					r.dockerMu.Lock()
+					r.docker.dropped(id)
+					r.dockerMu.Unlock()
+				}
+				panic(p)
+			}
+		}()
+		return r.probe(ctx, cfg, time.Duration(row.TimeoutS)*time.Second)
+	}()
 
 	l.mu.Lock()
 	defer l.mu.Unlock()

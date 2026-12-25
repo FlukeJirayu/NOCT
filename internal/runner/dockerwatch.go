@@ -194,6 +194,13 @@ func (w *dockerWatch) dropped(id int64) {
 	}
 }
 
+// any takes an answer about a container of which nothing else is known yet, or ever: of a
+// check or a question that is still under way for other containers, or whose result is not used.
+func (w *dockerWatch) any(now time.Time) dockerNews {
+	w.deaf, w.last = false, now
+	return w.heard(now)
+}
+
 // heard takes any answer (R2).
 func (w *dockerWatch) heard(now time.Time) dockerNews {
 	w.silent = time.Time{}

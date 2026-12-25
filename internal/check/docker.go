@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/docker"
@@ -23,7 +24,13 @@ type Docker struct {
 
 	mu       sync.Mutex
 	restarts map[string]int // last RestartCount seen, by container list and name
+	hears    func()
 }
+
+// Hears sets what to call whenever Docker answers about a container, at that moment: a check
+// or a question about several containers may go on for the others. Set it before the first
+// check.
+func (d *Docker) Hears(f func()) { d.hears = f }
 
 // DockerAPI is whether Docker answered a check, whatever it said about the containers. It is
 // zero when the check did not ask Docker.
@@ -96,9 +103,18 @@ func (d *Docker) inspect(ctx context.Context, names []string, timeout time.Durat
 	states = make([]*docker.State, len(names))
 	errs := make([]error, len(names))
 	var wg sync.WaitGroup
+	var panicked atomic.Value
 	for i, name := range names {
 		wg.Go(func() {
+			defer func() { // it is the caller that takes a panic, as when it asked itself
+				if p := recover(); p != nil {
+					panicked.CompareAndSwap(nil, fmt.Sprint(p))
+				}
+			}()
 			st, err := d.Client.Inspect(ctx, name)
+			if d.hears != nil && !errors.Is(err, docker.ErrUnreachable) {
+				d.hears()
+			}
 			switch {
 			case err == nil:
 				states[i] = &st
@@ -108,6 +124,9 @@ func (d *Docker) inspect(ctx context.Context, names []string, timeout time.Durat
 		})
 	}
 	wg.Wait()
+	if p := panicked.Load(); p != nil {
+		panic(p)
+	}
 	for i, e := range errs {
 		switch {
 		case e == nil:
