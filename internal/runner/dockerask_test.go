@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FlukeJirayu/NOCT/internal/monitor"
+	"github.com/FlukeJirayu/NOCT/internal/stats"
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
@@ -216,7 +218,8 @@ func TestDockerLateCheckThenOnTime(t *testing.T) {
 }
 
 // Idle monitors with long timeouts, or more monitors than workers: the outage is still found
-// in minutes, told once, and over once.
+// in minutes, told once, and over once. Every monitor is asked first, dockerAsks at a time, and
+// each question may take the timeout of its monitor.
 func TestDockerOutageWithManyMonitors(t *testing.T) {
 	for _, tc := range []struct {
 		mode           string
@@ -245,7 +248,7 @@ func TestDockerOutageWithManyMonitors(t *testing.T) {
 			if got := d.tally(ch); got[lost] != 1 || len(got) != 1 {
 				t.Errorf("%+v: alerts %v, want one %q", tc, got, lost)
 			}
-			if got := d.after(begin, ch, lost); got > 4*time.Minute {
+			if got := d.after(begin, ch, lost); got > time.Duration(2+(tc.n+dockerAsks)/dockerAsks)*(tc.timeout+2*dockerAsk) {
 				t.Errorf("%+v: unreachable after %v", tc, got)
 			}
 			d.fake.set(func() { d.fake.hang, d.fake.deaf, d.fake.down = false, false, false })
@@ -375,5 +378,123 @@ func TestDockerBackIsCheckedOnce(t *testing.T) {
 			t.Errorf("%d checks of c00 are stored, want 4", n)
 		}
 		d.expect("one outage", ch, lost, back)
+	})
+}
+
+// R5: Docker gets slow, 45 s for every request. Monitors with a timeout of 10 s get no answer,
+// one with 60 s gets all of them. That is no outage, also not while its answer is on the way:
+// the channel of the monitor that can be checked hears nothing, and the others alert alone.
+func TestDockerSlowForAllButOne(t *testing.T) {
+	dockerTest(t, running(5), func(d *dockerRig) {
+		ch, other := d.channel(), d.channel()
+		d.monitorEvery(5*time.Minute, store.CreateMonitorParams{Name: "c02", TimeoutS: 60}, other)
+		time.Sleep(5 * time.Second)
+		d.monitorEvery(time.Hour, store.CreateMonitorParams{Name: "c03"}, ch)
+		d.monitorEvery(time.Hour, store.CreateMonitorParams{Name: "c04"}, ch)
+		time.Sleep(5 * time.Second)
+		d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "c00"}, ch)
+		d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "c01"}, ch)
+		time.Sleep(6 * time.Minute)
+		d.fake.set(func() { d.fake.inspectTakes, d.fake.listTakes = 45*time.Second, 45*time.Second })
+		time.Sleep(20 * time.Minute)
+		if got := d.tally(other); len(got) != 0 {
+			t.Errorf("the channel of the monitor that Docker answers got %v", got)
+		}
+		if got := d.tally(ch); got[lost] != 0 || got[back] != 0 || got["monitor.down c00"] != 1 || got["monitor.down c01"] != 1 {
+			t.Errorf("alerts %v, want no outage, and c00 and c01 down alone", got)
+		}
+	})
+}
+
+// The outage is over after dockerSteady of answers without a break. A request that hangs is a
+// break from when it began, not from when it is given up.
+func TestDockerBackNeedsEveryAnswer(t *testing.T) {
+	for _, first := range []time.Duration{15 * time.Second, 35 * time.Second} {
+		for _, gap := range []time.Duration{50 * time.Second, 60 * time.Second, 80 * time.Second} {
+			dockerTest(t, running(2), func(d *dockerRig) {
+				ch := d.channel()
+				d.monitorEvery(5*time.Minute, store.CreateMonitorParams{Name: "c00", TimeoutS: 60}, ch)
+				d.monitorEvery(5*time.Minute, store.CreateMonitorParams{Name: "c01", TimeoutS: 60}, ch)
+				time.Sleep(90 * time.Second)
+				hang := func(on bool, long time.Duration) {
+					d.fake.set(func() { d.fake.hang = on })
+					time.Sleep(long)
+				}
+				hang(true, 15*time.Minute)
+				d.expect("outage", ch, lost)
+				hang(false, first)
+				hang(true, gap)
+				hang(false, 12*time.Second)
+				hang(true, 40*time.Minute)
+				d.expect(fmt.Sprintf("answers for %v, hangs for %v, answers for 12 s, hangs for good", first, gap), ch, lost)
+				hang(false, 10*time.Minute)
+				d.expect("back", ch, lost, back)
+			})
+		}
+	}
+}
+
+// The same when the only monitor left has its own alert, so that its checks do not count: then
+// a container list that goes unanswered is the break.
+func TestDockerBackWithOnlyAlertedMonitors(t *testing.T) {
+	dockerTest(t, map[string]string{"a": "running", "b": "running"}, func(d *dockerRig) {
+		ch := d.channel()
+		d.monitor(store.CreateMonitorParams{Name: "a"}, ch)
+		b := d.monitor(store.CreateMonitorParams{Name: "b"}, ch)
+		time.Sleep(90 * time.Second)
+		d.fake.set(func() { d.fake.containers["a"] = "504" })
+		time.Sleep(10 * time.Minute)
+		d.expect("a alone", ch, "monitor.down a")
+		d.docker(true, 5*time.Minute)
+		d.expect("outage", ch, "monitor.down a", lost)
+		if err := d.r.Pause(context.Background(), b.ID); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Minute)
+		d.docker(false, 11*time.Second)
+		d.docker(true, 100*time.Second)
+		d.docker(false, 11*time.Second)
+		d.docker(true, 30*time.Minute)
+		d.expect("Docker answered twice for 11 s, and is away", ch, "monitor.down a", lost)
+		d.docker(false, 5*time.Minute)
+		d.expect("back", ch, "monitor.down a", lost, back)
+	})
+}
+
+// The news that Docker is back follows from a check that got an answer, and comes after the
+// result of that check, so that whoever reads along sees the monitor up before the outage ends.
+func TestDockerNewsComesAfterItsCheck(t *testing.T) {
+	dockerTest(t, running(1), func(d *dockerRig) {
+		var mu sync.Mutex
+		var story []stats.Beat
+		d.stop()
+		d.seen = func(beats []stats.Beat) {
+			mu.Lock()
+			defer mu.Unlock()
+			story = append(story, beats...)
+		}
+		d.start()
+		ch := d.channel()
+		d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "c00", TimeoutS: 19}, ch)
+		time.Sleep(time.Minute)
+		// Only a check can say that Docker is back: the list is not answered, and a check is
+		// under way nearly all the time, so that the watch does not ask about the monitor itself.
+		d.fake.set(func() { d.fake.list, d.fake.inspectTakes = 502, 18900*time.Millisecond })
+		d.docker(true, 5*time.Minute)
+		d.expect("outage", ch, lost)
+		d.docker(false, 5*time.Minute)
+		d.expect("back", ch, lost, back)
+		mu.Lock()
+		defer mu.Unlock()
+		for i, b := range story {
+			if b.DockerUpSince.IsZero() {
+				continue
+			}
+			if i == 0 || story[i-1].MonitorID == 0 || story[i-1].Probe || story[i-1].Status != monitor.Up || b.Time.Sub(story[i-1].Time) > 19*time.Second { // a beat has the time when its check began
+				t.Errorf("before the news that Docker is back at %v comes %+v, want the check that it follows from", b.Time, story[max(i, 1)-1])
+			}
+			return
+		}
+		t.Error("no news that Docker is back")
 	})
 }

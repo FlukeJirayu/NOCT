@@ -127,7 +127,7 @@ func TestDockerWatchLimits(t *testing.T) {
 		t.Error("the same answer is taken twice")
 	}
 	// A check says more than a question that began before it.
-	w.begins(first[1].id)
+	w.begins(first[1].id, at(0))
 	if ok := w.told(first[1]); ok {
 		t.Error("the answer to a question is taken although a check of the monitor began since")
 	}
@@ -174,7 +174,7 @@ func TestDockerWatchWaitsForTheLatest(t *testing.T) {
 	for id := int64(1); id <= 4; id++ {
 		w.answered(id, at(int(id)-10), false)
 	}
-	w.begins(4)
+	w.begins(4, at(0))
 	w.missed(1, false, at(0), false)
 	asked := map[int64]bool{}
 	for s := 10; s <= 60; s += 10 {
@@ -238,29 +238,188 @@ func TestDockerWatchAsksSideBySide(t *testing.T) {
 	}
 }
 
-// R5: when it is an outage the watch goes on asking about monitors that lack nothing, and one
-// answer ends the claim.
+// R5: it is an outage only when every monitor was asked in vain. Then the watch goes on asking,
+// and one answer ends the claim.
 func TestDockerWatchOutageEndsWithAnAnswer(t *testing.T) {
 	w := silentWatch(6)
 	var news dockerNews
+	asked := map[int64]bool{1: true}
 	for s := 10; news.down.IsZero(); s += 10 {
 		if s > 60 {
 			t.Fatal("no outage after a minute in which no question was answered")
 		}
-		_, news = tick(t, &w, s)
-	}
-	asked, news := tick(t, &w, 100, 2)
-	if !slices.Contains(asked, 2) && !slices.Contains(asked, 3) {
-		t.Fatalf("in the outage the watch asks about %v, want one that was not asked yet", asked)
-	}
-	for s := 110; !slices.Contains(asked, 2); s += 10 {
-		if s > 150 {
-			t.Fatal("the watch never asks about monitor 2")
+		if len(asked) < 6 && w.down {
+			t.Fatalf("after %d s it is an outage, but the watch asked only about %v", s, asked)
 		}
-		asked, _ = tick(t, &w, s, 2)
+		var ids []int64
+		ids, news = tick(t, &w, s)
+		for _, id := range ids {
+			asked[id] = true
+		}
 	}
-	if _, news = tick(t, &w, 200); !news.down.IsZero() {
-		t.Errorf("%+v after Docker answered about monitor 2, want no outage any more", news)
+	if len(asked) != 6 {
+		t.Fatalf("it is an outage, but the watch asked only about %v", asked)
+	}
+	var again []int64
+	for s := 100; len(again) == 0; s += 10 {
+		if s > 200 {
+			t.Fatal("in the outage the watch asks about no monitor any more")
+		}
+		again, _ = tick(t, &w, s, 1, 2, 3, 4, 5, 6)
+	}
+	if _, news = tick(t, &w, 300); !news.down.IsZero() || w.down {
+		t.Errorf("%+v after Docker answered about monitor %v, want no outage any more", news, again)
+	}
+}
+
+// R5: while a question about a monitor that lacks nothing is on its way, it is no outage, however
+// many others got no answer and however long ago. It is one when that question fails too.
+func TestDockerWatchWaitsForEveryQuestion(t *testing.T) {
+	w := silentWatch(4)
+	var slow asking
+	for s := 10; s <= 50; s += 10 {
+		_, ask, _ := w.asked(false, at(s))
+		for _, a := range ask {
+			if a.id == 4 {
+				slow = a
+				continue // its answer takes long
+			}
+			if !w.told(a) {
+				t.Fatalf("the answer about monitor %d is not taken", a.id)
+			}
+			if news, _ := w.missed(a.id, false, at(s+5), true); news != (dockerNews{}) {
+				t.Fatalf("after %d s: %+v, but the question about monitor 4 is still out", s+5, news)
+			}
+		}
+	}
+	if slow.id == 0 {
+		t.Fatal("the watch never asked about monitor 4")
+	}
+	other := w
+	other.looks = map[int64]*look{}
+	for id, l := range w.looks {
+		other.looks[id] = new(*l)
+	}
+	if !other.told(slow) {
+		t.Fatal("the answer about monitor 4 is not taken")
+	}
+	if news, _ := other.missed(4, false, at(60), true); news.down.IsZero() {
+		t.Error("no outage although every monitor was asked in vain")
+	}
+	w.told(slow)
+	if news, _ := w.answered(4, at(60), true); news != (dockerNews{}) || w.down {
+		t.Errorf("%+v after Docker answered about monitor 4", news)
+	}
+}
+
+// The outage is over when Docker answered for dockerSteady, and every check and question that
+// began in that time has ended: one of them that hangs is a break.
+func TestDockerWatchSteadyNeedsEveryAnswer(t *testing.T) {
+	outage := func() (w dockerWatch) {
+		w = silentWatch(2)
+		for s := 10; !w.down; s += 10 {
+			if s > 60 {
+				t.Fatal("no outage")
+			}
+			tick(t, &w, s)
+		}
+		return w
+	}
+	// A check that began after 35 s of answers hangs for a minute.
+	w := outage()
+	w.answered(1, at(100), false)
+	w.answered(2, at(101), false)
+	w.begins(2, at(135))
+	for s := 110; s <= 190; s += 10 {
+		if news, _, _ := w.asked(true, at(s)); !news.up.IsZero() {
+			t.Fatalf("after %d s: back, while a check that began 35 s after the first answer is still out", s)
+		}
+	}
+	w.missed(2, false, at(195), false)
+	if news, _, _ := w.asked(true, at(200)); !news.up.IsZero() || !w.open {
+		t.Errorf("back at 200 s, 5 s after a check got no answer")
+	}
+	// The same check gets its answer: back, since the first answer.
+	w = outage()
+	w.answered(1, at(100), false)
+	w.answered(2, at(101), false)
+	w.begins(2, at(135))
+	w.asked(true, at(190))
+	if news, _ := w.answered(2, at(195), false); !news.up.Equal(at(100)) {
+		t.Errorf("%+v, want back since 100 s", news)
+	}
+	// A check that began after the 90 s does not hold it up.
+	w = outage()
+	w.answered(1, at(100), false)
+	w.answered(2, at(101), false)
+	w.begins(2, at(191))
+	if news, _, _ := w.asked(true, at(192)); !news.up.Equal(at(100)) {
+		t.Errorf("%+v, want back since 100 s", news)
+	}
+	// Nor does a question that began after them, nor a check whose result nobody uses.
+	w = outage()
+	w.answered(1, at(100), false)
+	w.answered(2, at(101), false)
+	w.begins(2, at(150))
+	w.dropped(2)
+	if _, ask, _ := w.asked(false, at(191)); len(ask) != 1 {
+		t.Fatalf("asks %v when the list goes unanswered, want about one monitor", ask)
+	}
+	if news, _, _ := w.asked(true, at(192)); !news.up.Equal(at(100)) {
+		t.Errorf("%+v, want back since 100 s", news)
+	}
+}
+
+// A check whose result nobody uses is over: the watch asks about its monitor again.
+func TestDockerWatchAsksAfterADroppedCheck(t *testing.T) {
+	w := silentWatch(2)
+	w.begins(2, at(5))
+	if _, ask, _ := w.asked(false, at(10)); len(ask) != 1 || ask[0].id != 1 {
+		t.Fatalf("asks %v, want only about monitor 1: monitor 2 is being checked", ask)
+	}
+	w.dropped(2)
+	if _, ask, _ := w.asked(false, at(20)); len(ask) != 1 || ask[0].id != 2 {
+		t.Errorf("asks %v, want about monitor 2, whose check was dropped", ask)
+	}
+}
+
+// With no monitor left whose checks count, a list that does not answer is a break (R2 the
+// other way round): else an outage could end after two answers that are far apart.
+func TestDockerWatchSteadyWithOnlyAlertedMonitors(t *testing.T) {
+	var w dockerWatch
+	w.answered(1, at(-300), false)
+	w.answered(2, at(-200), false)
+	for _, s := range []int{-180, -120, -60, 0} { // monitor 1 alerts alone
+		w.missed(1, false, at(s), false)
+		w.answered(2, at(s+1), false)
+	}
+	if !w.looks[1].alerted {
+		t.Fatal("monitor 1 has no alert of its own")
+	}
+	for s := 10; !w.down; s += 10 { // then Docker is away for all
+		if s > 400 {
+			t.Fatal("no outage")
+		}
+		if _, ask, _ := w.asked(false, at(s)); len(ask) > 0 {
+			for _, a := range ask {
+				w.told(a)
+				w.missed(a.id, false, at(s+5), true)
+			}
+		}
+		w.missed(2, false, at(s+6), false)
+	}
+	w.forget(2)
+	w.asked(true, at(1000))
+	w.asked(false, at(1010))
+	w.missed(1, false, at(1050), false)
+	if news, _, _ := w.asked(true, at(1100)); !news.up.IsZero() {
+		t.Errorf("%+v: back after two answers 100 s apart, with silence in between", news)
+	}
+	for s := 1110; s < 1190; s += 10 {
+		w.asked(true, at(s))
+	}
+	if news, _, _ := w.asked(true, at(1190)); !news.up.Equal(at(1100)) {
+		t.Errorf("%+v, want back since 1100 s", news)
 	}
 }
 
@@ -294,19 +453,26 @@ func TestDockerWatchStartsOverForUncheckedMonitors(t *testing.T) {
 	}
 }
 
-// Monitors that were picked and asked in vain count until Docker answers about any monitor, and
-// not after it.
-func TestDockerWatchForgetsThePicked(t *testing.T) {
-	w := silentWatch(5)
-	w.begins(5)
-	tick(t, &w, 10)
-	tick(t, &w, 20)
-	if w.probes != 2 {
-		t.Fatalf("%d picked monitors were asked in vain, want 2", w.probes)
+// An outage is not over while there are monitors and none of them got an answer: the container
+// list alone does not say that checks work again.
+func TestDockerWatchBackNeedsAnAnsweredMonitor(t *testing.T) {
+	w := silentWatch(2)
+	for s := 10; !w.down; s += 10 {
+		if s > 60 {
+			t.Fatal("no outage")
+		}
+		tick(t, &w, s)
 	}
-	w.answered(5, at(30), false)
-	w.missed(5, false, at(100), false)
-	if news, _ := w.missed(1, false, at(125), false); news != (dockerNews{}) {
-		t.Errorf("%+v, but monitor 2 lacks nothing and was not asked since Docker answered", news)
+	w.forget(1)
+	w.forget(2)
+	w.asked(true, at(100))
+	w.begins(3, at(195)) // a new monitor, whose first check takes long
+	for s := 200; s <= 240; s += 10 {
+		if news, _, _ := w.asked(true, at(s)); !news.up.IsZero() {
+			t.Fatalf("back after %d s, but the only monitor got no answer yet", s)
+		}
+	}
+	if news, _ := w.answered(3, at(245), false); !news.up.Equal(at(100)) {
+		t.Errorf("%+v when the monitor got its answer, want back since 100 s", news)
 	}
 }

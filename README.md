@@ -891,14 +891,16 @@ its monitor and alerts as usual, also while Docker comes and goes.
   checks that monitor at once, not only after its interval. Apart from that a monitor is
   checked when it is due, so its retries are never used up faster than its interval allows.
 - **If Docker answers no monitor, you get one alert**, `docker.unreachable`, with the number of
-  docker monitors. Before that, Noct asks again about the container that it heard of last, and
-  about two more that still had their answer, if there are that many. Afterwards it asks about
-  the others, one every 10 seconds, and the first answer shows that Docker is there after all.
-  The alert goes once to each channel that an active docker monitor uses. A docker monitor without a
-  channel tells nobody. If Docker still answers the container list, the text says so.
+  docker monitors. Before that, Noct has asked about every docker monitor and got no answer
+  about any: first about one that still had its answer, and when that fails too, about all the
+  others at once. While a check or a question of one of them is still on its way, it is no
+  outage. Afterwards Noct goes on asking, and the first answer shows that Docker is there after
+  all. The alert goes once to each channel that an active docker monitor uses. A docker monitor
+  without a channel tells nobody. If Docker still answers the container list, the text says so.
 - **You get one alert when Docker is back**, after it has answered for 90 seconds without a
-  break. Until then a new silence is part of the same outage. The alert has the length of the
-  outage and goes to the same channels, even if Noct restarted in between.
+  break: every check and every question that began in that time got its answer. Until then a
+  new silence is part of the same outage. The alert has the length of the outage and goes to
+  the same channels, even if Noct restarted in between.
 - **If Docker answers other monitors, but not this one**, that monitor alerts alone, once, as
   `monitor.down` with the text `Docker does not answer about` and the name. That single check
   counts as down, and the next ones as unknown. The same happens when Docker answers Noct's
@@ -908,16 +910,19 @@ The timing is fixed:
 
 | What | When |
 | --- | --- |
-| Docker counts as unreachable | after 20 seconds without any answer, counted from the first check that noticed. A shorter interruption sends nothing. |
+| Docker counts as unreachable | when every docker monitor was asked without an answer, and not before 20 seconds after the first check that noticed. With timeouts of 10 seconds that is about 40 seconds. A shorter interruption sends nothing. |
 | No monitor gets an answer, but the container list does | after 2 minutes and three times without an answer, checks and questions together |
 | One monitor alone gets no answer | after 2 minutes and three times without an answer, at a check of the monitor, which Noct then makes at once |
-| Docker counts as back | after 90 seconds of answers |
+| Docker counts as back | after 90 seconds of answers, and when the checks and questions that began in them have ended |
 | The next alert that Docker is unreachable, per channel | at least 10 minutes after the last one. An outage that begins earlier alerts when the 10 minutes have passed, if Docker is still away. |
 
 A check that hangs takes the timeout of its monitor, and so does a question about its
 containers, so a long timeout makes each of these longer: three times with a timeout of 60
 seconds take over 3 minutes. Docker monitors that hang do not hold up monitors of other types.
-More than 50 of them wait for each other, but Noct's questions do not wait for them.
+More than 50 of them wait for each other, but Noct's questions do not wait for them. Noct asks
+about at most 50 monitors at a time, so with more docker monitors than that, or with long
+timeouts, it takes longer until Docker counts as unreachable: with 120 monitors and timeouts of
+60 seconds about 5 minutes.
 
 So a docker monitor that keeps failing always has an alert that is open: its own, or the one for
 Docker. With an interval of 60 seconds, a timeout of 10 seconds and one retry that takes about 12

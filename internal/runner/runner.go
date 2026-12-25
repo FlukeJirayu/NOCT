@@ -295,7 +295,7 @@ func (r *Runner) job(ctx context.Context, id int64) time.Duration {
 	if l.docker {
 		caught, l.catchUp = l.catchUp, false
 		r.dockerMu.Lock()
-		r.docker.begins(id)
+		r.docker.begins(id, time.Now())
 		r.dockerMu.Unlock()
 	}
 	l.mu.Unlock()

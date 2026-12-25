@@ -438,13 +438,14 @@ type track struct {
 	missing    int           // checks without an answer in a row
 	missingAt  time.Duration
 	answeredAt time.Duration   // when the latest answer came, since the restart; -1: none
+	was, until time.Duration   // answeredAt before the monitor started over at until; -1: none
 	troubled   time.Duration   // since when it fails or lacks answers without an alert of its own; -1: not
 	linked     []time.Duration // per channel, since when; -1: not
 	seen       time.Duration   // when the latest check ended, or it started over
 }
 
 func (k *track) startOver(now time.Duration) {
-	*k = track{playMonitor: k.playMonitor, active: true, begun: -1, last: -1, answeredAt: -1, troubled: -1, linked: k.linked, seen: now}
+	*k = track{playMonitor: k.playMonitor, active: true, begun: -1, last: -1, answeredAt: -1, was: k.answeredAt, until: now, troubled: -1, linked: k.linked, seen: now}
 	for c, at := range k.linked {
 		if at >= 0 {
 			k.linked[c] = now
@@ -456,7 +457,7 @@ func (k *track) startOver(now time.Duration) {
 func (s *stage) judge(alerts [playChannels][]playAlert) string {
 	tracks := make([]track, len(s.p.monitors))
 	for i, m := range s.p.monitors {
-		tracks[i] = track{playMonitor: m, linked: []time.Duration{-1, -1}, last: -1, answeredAt: -1, troubled: -1}
+		tracks[i] = track{playMonitor: m, linked: []time.Duration{-1, -1}, last: -1, answeredAt: -1, was: -1, troubled: -1}
 	}
 	var open [playChannels]bool
 	last := [playChannels]time.Duration{-gapRule, -gapRule}
@@ -536,7 +537,9 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 			return false
 		}
 		for i := range tracks {
-			if i != id-1 && tracks[i].answeredAt > k.missingAt {
+			// An answer counts as long as its monitor was the same: now may be when a check
+			// began that ended after the other monitor was edited.
+			if o := &tracks[i]; i != id-1 && (o.answeredAt > k.missingAt || o.was > k.missingAt && now <= o.until) {
 				return true
 			}
 		}
@@ -573,8 +576,10 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 			continue
 		}
 		if e.id == 0 {
-			for _, id := range e.told { // R6: not in a window, nor after one before it was checked again
-				if !tracks[id-1].active || s.windowEnd(int(id), e.at) > tracks[id-1].seen {
+			// R6: not in a window, nor after one before it was checked again. A window that begins
+			// at the moment of the alert may begin after it.
+			for _, id := range e.told {
+				if !tracks[id-1].active || s.windowEnd(int(id), e.at-time.Millisecond) > tracks[id-1].seen {
 					return fmt.Sprintf("R6: unreachable at %v for monitor %d, active %v, in or after maintenance", e.at, id, tracks[id-1].active)
 				}
 			}
@@ -747,7 +752,7 @@ func (s *stage) news() (alerts [playChannels][]playAlert) {
 	return alerts
 }
 
-// shown is what the web shows of each monitor, and whether an outage is open.
+// shown is what the web shows of each monitor.
 func (s *stage) shown() string {
 	s.t.Helper()
 	rows, err := s.st.R.Query(`SELECT m.name || ' ' || CASE WHEN m.status = 'paused' THEN 'paused'
@@ -849,9 +854,11 @@ func TestDockerPlays(t *testing.T) {
 	count := func(what string) { mu.Lock(); defer mu.Unlock(); seen[what]++ }
 	t.Run("regressions", func(t *testing.T) {
 		for _, seed := range []uint64{
-			101029, // an edit during a check longer than the interval: two checks at the same moment
-			332,    // the last monitor without an answer gets one: its beat comes before the news
-			5014,   // the monitor that got the latest answer is being checked, and others lack one
+			101029,  // an edit during a check longer than the interval: two checks at the same moment
+			332,     // the last monitor without an answer gets one: its beat comes before the news
+			5014,    // the monitor that got the latest answer is being checked, and others lack one
+			9000076, // a window begins at the moment of an alert
+			9200225, // a monitor is edited while another, which alerts alone for its answer, is checked
 		} {
 			runPlay(t, newPlay(seed), count)
 		}
