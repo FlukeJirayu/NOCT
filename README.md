@@ -37,6 +37,7 @@ or a signed webhook.
 - [Configuration](#configuration)
 - [Monitor types](#monitor-types)
 - [How a check becomes an alert](#how-a-check-becomes-an-alert)
+- [Maintenance windows](#maintenance-windows)
 - [Docker integration](#docker-integration)
 - [Memory readings](#memory-readings)
 - [Disk monitors](#disk-monitors)
@@ -432,6 +433,7 @@ with the same settings, or for adding them to a Noct that already has others.
 | Monitors of every type with all their settings, tags and paused state | Check history, status changes and uptime |
 | Notification channels, and which monitor uses which | The admin account, sessions and API keys |
 | | Which monitors are pinned |
+| | [Maintenance windows](#maintenance-windows). Create them again on the new machine |
 | | The [language of alerts](#language-of-alerts), and settings from environment variables, such as `PUBLIC_URL` |
 | | Which container made Noct create a `docker` monitor by itself. The import makes it a normal monitor, as if you had added it |
 
@@ -663,7 +665,8 @@ down    ──(passes)───────────────────�
   monitor that Noct created for a container is still deleted when the container is gone, and
   the pin goes with it.
 - **The monitor list can be sorted.** It starts with problems first: down, then pending, then
-  pinned monitors, then the rest. The other orders ignore pins. On a wide screen, click a
+  monitors that fail during [maintenance](#maintenance-windows), then pinned monitors, then the
+  rest. The other orders ignore pins. On a wide screen, click a
   column header to sort by name, last response or 24-hour uptime: the first click sorts
   ascending, the second descending, and the third goes back to problems first. **Status** is
   already the sorted column at the start, so its first click puts problems last and its second
@@ -679,7 +682,7 @@ down    ──(passes)───────────────────�
   list finds the same monitors. With an empty field, the monitors with a problem are listed.
 - **One action for several monitors.** Tick monitors in the list, or tick **Select all shown**
   to take every monitor that matches the filters, and then pause, resume, pin, unpin,
-  delete or attach channels to all of them. For example, filter by **Alerts reach nobody**,
+  delete, start maintenance or attach channels to all of them. For example, filter by **Alerts reach nobody**,
   select all shown and attach a channel. Channels that a monitor already has stay attached. Changing a filter
   deselects the monitors it hides. Pause, resume and pin apply to the selected monitors that are
   shown. Delete and attach first ask, and apply to exactly the monitors listed in the
@@ -709,12 +712,67 @@ An incident starts when a monitor is confirmed down. It ends at the monitor's ne
 | Somebody pauses the monitor | Shows as `Ended (paused)`, because Noct no longer checks. |
 | Somebody changes the check settings | Shows as `Ended (settings changed)`, because the monitor starts over. If it still fails, a new incident starts. |
 | Noct restarts | Stays open. Time while Noct was stopped counts. |
+| A maintenance window starts or ends | Stays open, and the time in the window counts. No new incident starts inside a window. |
 | Somebody deletes the monitor | Disappears, with the monitor's other history. |
 
 Incidents are kept for a year (366 days) after they end. An ongoing one is kept however old it
 is. The first start after the upgrade also makes incidents from the status changes already
 stored. Older versions did not store why an outage ended or which channels were told, so those
 show `Ended` and `Not recorded`.
+
+## Maintenance windows
+
+A maintenance window tells Noct about planned work, so that the work causes no false alerts and
+does not count as downtime. The **Maintenance** page lists the windows that are active, upcoming
+and past.
+
+- **What it covers:** monitors that you choose, every monitor with a tag, or all monitors. Tags
+  are looked up while the window is active, so a monitor that you add or tag later is covered
+  too, and so is one that Noct [created for a container](#automatic-monitors). A window whose
+  chosen monitors were all deleted stays in the list and covers nothing.
+- **When:** once, for 1 minute to 7 days, or every week on the days you choose, for up to 24
+  hours, with an optional last day.
+- **Start maintenance** in a monitor's row menu, on its page or in the bar for selected monitors
+  starts a window at once, for 15 minutes, 1 hour, 4 hours or a time you enter. **End now** ends
+  an active window for all its monitors. A weekly window that you end starts again the next time.
+
+While a monitor is in a window:
+
+| | |
+|---|---|
+| Checks | Go on as usual. A check that fails shows `Maintenance` and "last check failed"; the reason is on the monitor's page. One that passes shows `Up`, marked as in maintenance. |
+| Down, still-down and recovery alerts | Not sent for anything that begins inside the window. This includes memory alerts. |
+| A monitor that was down before the window | You were told about it, so its incident stays open. If it recovers inside the window, the incident ends and you get the recovery alert. Reminders stop until the window ends. |
+| An alert that was queued before the window | Still sent: the failure was before the planned work. |
+| Certificate and domain expiry alerts | Sent as usual. They are about a date, not about the work. |
+| Incidents | None starts. |
+| Uptime | A check inside the window counts as neither up nor down, whether it passes or fails, and its response time is not in the averages. For a 10-minute or 1-hour period that is only partly in a window, the checks outside it decide. A period with no other checks has no uptime. |
+| Paused monitors | Stay paused. |
+
+**When the window ends**, Noct checks the monitors at once, with the retry count at zero. One that
+still fails goes down after its usual retries, so with 0 retries the alert comes a few seconds
+after the end. With retries, it also takes that many retry intervals. It is sent once per
+channel. If the monitor was already down before the window, the same incident goes on and there
+is no second down alert. A push monitor gets one full interval to send its next signal.
+Noct runs at most 50 checks at the same time, also at the end of a window, so with many slow
+monitors some checks wait for their turn and the first alert can come later than that.
+
+Windows that overlap count as one, so a monitor leaves maintenance when the last of them ends. A
+change to a window, or deleting it, takes effect at once. A window that starts in the past counts
+from the moment you save it: earlier results stay as they are. A restart of Noct changes nothing.
+If a window ended while Noct was stopped, the monitors are treated as if it had just ended.
+
+**Time zones and daylight saving.** A one-time window is a start and an end instant; the page
+shows them on your own clock. A weekly window follows the clock of its time zone, which starts as
+your browser's zone:
+
+- If the clocks skip the start time, the window starts at the moment they change.
+- If the clocks show the start time twice, the window runs once, from the first of them.
+- The length is elapsed time, so a window that spans a change ends an hour earlier or later on
+  the clock.
+
+One-time windows are deleted 366 days after they end. Windows are not in the
+[export file](#move-noct-to-another-machine).
 
 ## Docker integration
 
@@ -1110,6 +1168,45 @@ it. Both answer `204`, also when nothing had to change. `pinned` is in the answe
 `GET /api/v1/monitors` and `GET /api/v1/monitors/{id}`; `PUT /api/v1/monitors/{id}` does not
 change it.
 
+**Maintenance windows.** A read-only key can read them; every change needs full access.
+
+| Request | |
+|---|---|
+| `GET /api/v1/maintenance` | All windows, with `state`, and the `current` and `next` time |
+| `POST /api/v1/maintenance` | Creates one |
+| `GET`, `PUT`, `DELETE /api/v1/maintenance/{id}` | Reads, changes or deletes one |
+| `POST /api/v1/maintenance/{id}/end` | Ends it if it is active, and returns it |
+| `POST /api/v1/maintenance/start` | Starts one now for up to 500 `monitorIds`, for `minutes` |
+
+A deployment script can start maintenance, and end it when it is done:
+
+```bash
+id=$(curl -fsS -X POST https://status.example.com/api/v1/maintenance/start \
+  -H 'Authorization: Bearer noct_...' -H 'Content-Type: application/json' \
+  -d '{"monitorIds": [1, 2], "minutes": 30, "name": "Deploy"}' | jq .id)
+./deploy.sh
+curl -fsS -X POST -H 'Authorization: Bearer noct_...' \
+  "https://status.example.com/api/v1/maintenance/$id/end"
+```
+
+```json
+{
+  "name": "Server updates",
+  "target": { "type": "tag", "tag": "prod" },
+  "schedule": {
+    "type": "weekly",
+    "days": ["sun"],
+    "startTime": "02:00",
+    "durationMinutes": 60,
+    "timeZone": "Asia/Bangkok"
+  }
+}
+```
+
+`target.type` is `all`, `tag` or `monitors` (with `monitorIds`). `schedule.type` is `weekly`, or
+`once` with `startsAt` and `endsAt`. `maintenance` in the answers of `GET /api/v1/monitors` and
+`GET /api/v1/monitors/{id}` says which window a monitor is in, or which one comes next.
+
 **Export and import.** `GET /api/v1/export` returns the file described under
 [Move Noct to another machine](#move-noct-to-another-machine). `?secrets=true` includes the
 secrets and needs a key with full access. `POST /api/v1/import` takes the file:
@@ -1238,7 +1335,8 @@ series have the labels `id`, `name` and `type`.
 | Series | Type | Meaning |
 |---|---|---|
 | `noct_build_info` | gauge | Always 1; the label `version` is the running version. |
-| `noct_monitor_up` | gauge | 1 when the monitor's confirmed status is up, else 0. |
+| `noct_monitor_up` | gauge | 1 when the monitor's confirmed status is up, else 0. During maintenance it stays true to the checks: 0 while they fail. |
+| `noct_monitor_maintenance` | gauge | 1 while the monitor is in a [maintenance window](#maintenance-windows), else 0. Use `noct_monitor_up == 0 and noct_monitor_maintenance == 0` to alert only outside them. |
 | `noct_monitor_status` | gauge | Always 1; the label `status` is the current status. |
 | `noct_monitor_response_ms` | gauge | Response time of the latest check in milliseconds. |
 | `noct_monitor_uptime_24h_ratio` | gauge | Share of up checks over the last 24 hours, 0 to 1. |

@@ -32,6 +32,7 @@ security:
 tags:
   - name: auth
   - name: monitors
+  - name: maintenance
   - name: heartbeats
   - name: notifications
   - name: api-keys
@@ -441,7 +442,9 @@ paths:
         - `paused`: somebody paused it. The checks stop, so Noct does not know when it recovered.
         - `pending`: somebody changed its check settings, which starts it over. If it still fails,
           a new incident starts, with a new alert.
-        - `maintenance`: reserved.
+
+        A failure inside a maintenance window starts no incident, and the start
+        of a window does not end one: only a check that passes does.
 
         A restart of Noct does not end an incident. Deleting a monitor removes its incidents, and
         an incident is removed 366 days after it ended.
@@ -659,6 +662,134 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
 
+  # ---------- maintenance ----------
+  /maintenance:
+    get:
+      tags: [maintenance]
+      operationId: listMaintenance
+      summary: Maintenance windows, oldest first
+      description: |
+        A one-time window is removed 366 days after it ended.
+      responses:
+        "200":
+          description: All windows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/MaintenanceWindow" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [maintenance]
+      operationId: createMaintenance
+      summary: Plan a maintenance window
+      description: |
+        While a window covers a monitor, its checks go on, but a failure sends no `monitor.down`,
+        starts no incident and counts as neither up nor down. The monitor then shows
+        `maintenance`. When the window ends, the monitor is checked at once and needs its usual
+        failures in a row to go down.
+
+        An outage that was alerted before the window goes on: no reminders, and the
+        `monitor.up` alert if it ends inside the window. Certificate and domain alerts do not
+        depend on windows. A window that is active applies before the answer is sent, as does any
+        change to it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MaintenanceInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MaintenanceWindow" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /maintenance/start:
+    post:
+      tags: [maintenance]
+      operationId: startMaintenance
+      summary: Start maintenance now for some monitors
+      description: Creates a one-time window from now, by the clock of the server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MaintenanceStart" }
+      responses:
+        "201":
+          description: Started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MaintenanceWindow" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /maintenance/{windowId}:
+    parameters:
+      - $ref: "#/components/parameters/WindowId"
+    get:
+      tags: [maintenance]
+      operationId: getMaintenance
+      responses:
+        "200":
+          description: Window
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MaintenanceWindow" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [maintenance]
+      operationId: updateMaintenance
+      description: Replaces every field. An occurrence that was ended early stays ended while the schedule is the same.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MaintenanceInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MaintenanceWindow" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [maintenance]
+      operationId: deleteMaintenance
+      description: An active window ends.
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /maintenance/{windowId}/end:
+    parameters:
+      - $ref: "#/components/parameters/WindowId"
+    post:
+      tags: [maintenance]
+      operationId: endMaintenance
+      summary: End the current occurrence now
+      description: |
+        A weekly window keeps its later occurrences. A window that is not active stays as it is.
+      responses:
+        "200":
+          description: Window
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MaintenanceWindow" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   # ---------- api keys ----------
   /api-keys:
     get:
@@ -773,8 +904,8 @@ paths:
       summary: Monitors and notification channels as one JSON file
       description: |
         For moving Noct to another machine with `POST /import`. The file has no history, users,
-        sessions or API keys, and names channels instead of using ids. Without `secrets=true` the
-        secrets are left out, and `secrets` of each item lists them. The URL of a monitor keeps
+        sessions, API keys or maintenance windows, and names channels instead of using ids.
+        Without `secrets=true` the secrets are left out, and `secrets` of each item lists them. The URL of a monitor keeps
         its path but not its user, password, query string and fragment; the URL of a channel is
         cut to its scheme, host and port. So is the URL of a monitor with a known token path: a
         push URL of Noct, or an address of a Telegram bot or a Discord or Slack webhook. Any other
@@ -1092,6 +1223,11 @@ components:
       in: path
       required: true
       schema: { type: integer, format: int64 }
+    WindowId:
+      name: windowId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
     NotificationId:
       name: notificationId
       in: path
@@ -1198,7 +1334,8 @@ components:
       enum: [up, down, pending, maintenance, paused]
       description: |
         `pending` = no confirmed result yet (never checked, or failing within retries).
-        `maintenance` is reserved; the feature ships after the MVP.
+        `maintenance` = the last check failed, inside a maintenance window. A monitor that passes
+        its checks is `up` there too: `maintenance.active` says whether it is in a window.
 
     MonitorType:
       type: string
@@ -1616,6 +1753,7 @@ components:
             - alerts
             - pinned
             - domain
+            - maintenance
           properties:
             id: { type: integer, format: int64 }
             status: { $ref: "#/components/schemas/MonitorStatus" }
@@ -1642,6 +1780,139 @@ components:
               oneOf:
                 - $ref: "#/components/schemas/DomainStatus"
                 - type: "null"
+            maintenance:
+              readOnly: true
+              oneOf:
+                - $ref: "#/components/schemas/MonitorMaintenance"
+                - type: "null"
+
+    MonitorMaintenance:
+      type: object
+      description: |
+        The maintenance that the monitor is in, or else the next one planned for it. The field
+        that holds it is null when there is neither, and while the monitor is paused.
+      required: [active, startsAt, until, windowId, name]
+      properties:
+        active: { type: boolean, description: "false: it starts later, at `startsAt`" }
+        startsAt: { type: string, format: date-time }
+        until:
+          type: string
+          format: date-time
+          description: |
+            When it ends. Windows that overlap or join up count as one, looking 31 days ahead.
+        windowId: { type: integer, format: int64, description: "Of several active ones, the one that ends last" }
+        name: { type: string }
+
+    MaintenanceInput:
+      type: object
+      required: [name, target, schedule]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        note: { type: string, maxLength: 500, default: "" }
+        target: { $ref: "#/components/schemas/MaintenanceTarget" }
+        schedule: { $ref: "#/components/schemas/MaintenanceSchedule" }
+
+    MaintenanceTarget:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [all, tag, monitors]
+          x-enum-varnames: [TargetAll, TargetTag, TargetMonitors]
+          description: |
+            `all` and `tag` are looked up when the window is active, so a monitor that is added or
+            tagged later is covered too.
+        tag: { type: string, minLength: 1, maxLength: 32, description: Only for `tag` }
+        monitorIds:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          items: { type: integer, format: int64 }
+          description: |
+            Only for `monitors`, and then at least one. Empty in an answer when all of them were
+            deleted since: the window then covers nothing.
+
+    MaintenanceSchedule:
+      type: object
+      description: |
+        `once` has `startsAt` and `endsAt`, 1 minute to 7 days apart. `weekly` has `days`,
+        `startTime`, `durationMinutes` and `timeZone`, and may have `endDate`. A window that
+        could never be active again is refused.
+
+        A weekly window follows daylight saving. When the clocks skip its start time, it starts
+        at the moment they do. When they show it twice, it starts the first time only. The
+        duration is elapsed time.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [once, weekly]
+          x-enum-varnames: [ScheduleOnce, ScheduleWeekly]
+        startsAt: { type: string, format: date-time, description: May be in the past. Checks already made stay as they are }
+        endsAt: { type: string, format: date-time }
+        days:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, enum: [mon, tue, wed, thu, fri, sat, sun] }
+          description: The days on which it starts, in `timeZone`
+        startTime: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", examples: ["02:00"] }
+        durationMinutes: { type: integer, minimum: 1, maximum: 1440 }
+        timeZone: { type: string, minLength: 1, maxLength: 64, description: IANA name, examples: [Asia/Bangkok] }
+        endDate:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          description: The last day on which it can start, in `timeZone`. Omitted = no end
+          examples: ["2026-12-31"]
+
+    MaintenanceStart:
+      type: object
+      required: [monitorIds, minutes]
+      properties:
+        monitorIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          uniqueItems: true
+          items: { type: integer, format: int64 }
+        minutes: { type: integer, minimum: 1, maximum: 10080 }
+        name: { type: string, minLength: 1, maxLength: 100, default: Maintenance }
+        note: { type: string, maxLength: 500, default: "" }
+
+    MaintenanceSpan:
+      type: object
+      required: [startsAt, endsAt]
+      properties:
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+
+    MaintenanceWindow:
+      type: object
+      required: [id, name, note, target, schedule, state, current, next, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        note: { type: string }
+        target: { $ref: "#/components/schemas/MaintenanceTarget" }
+        schedule: { $ref: "#/components/schemas/MaintenanceSchedule" }
+        state:
+          type: string
+          enum: [active, upcoming, past]
+          x-enum-varnames: [WindowActive, WindowUpcoming, WindowPast]
+          description: "`past` = it will not be active again"
+        current:
+          description: The occurrence going on now, or null
+          oneOf:
+            - $ref: "#/components/schemas/MaintenanceSpan"
+            - type: "null"
+        next:
+          description: The next occurrence that has not started, or null
+          oneOf:
+            - $ref: "#/components/schemas/MaintenanceSpan"
+            - type: "null"
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
 
     DomainStatus:
       type: object
@@ -1684,7 +1955,7 @@ components:
     MonitorSummary:
       type: object
       description: Lightweight row for the dashboard list
-      required: [id, name, type, status, tags, target, uptime24h, lastResponseMs, lastCheckedAt, recent, alerts, pinned, certExpiresAt, domain]
+      required: [id, name, type, status, tags, target, uptime24h, lastResponseMs, lastCheckedAt, recent, alerts, pinned, certExpiresAt, domain, maintenance]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -1725,12 +1996,16 @@ components:
           oneOf:
             - $ref: "#/components/schemas/DomainStatus"
             - type: "null"
+        maintenance:
+          oneOf:
+            - $ref: "#/components/schemas/MonitorMaintenance"
+            - type: "null"
 
     MonitorStats:
       type: object
       description: |
         uptime = up / (up + down) * 100, 2 decimals; pending counts as down,
-        maintenance and paused are excluded. null = no data yet.
+        checks inside a maintenance window and paused time are excluded. null = no data yet.
       required: [uptime24h, uptime7d, uptime30d, uptime1y, avgResponseMs24h, certExpiresAt, certIssuer]
       properties:
         uptime24h: { type: [number, "null"] }

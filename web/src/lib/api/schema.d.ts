@@ -316,7 +316,9 @@ export interface paths {
          *     - `paused`: somebody paused it. The checks stop, so Noct does not know when it recovered.
          *     - `pending`: somebody changed its check settings, which starts it over. If it still fails,
          *       a new incident starts, with a new alert.
-         *     - `maintenance`: reserved.
+         *
+         *     A failure inside a maintenance window starts no incident, and the start
+         *     of a window does not end one: only a check that passes does.
          *
          *     A restart of Noct does not end an incident. Deleting a monitor removes its incidents, and
          *     an incident is removed 366 days after it ended.
@@ -449,6 +451,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/maintenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Maintenance windows, oldest first
+         * @description A one-time window is removed 366 days after it ended.
+         */
+        get: operations["listMaintenance"];
+        put?: never;
+        /**
+         * Plan a maintenance window
+         * @description While a window covers a monitor, its checks go on, but a failure sends no `monitor.down`,
+         *     starts no incident and counts as neither up nor down. The monitor then shows
+         *     `maintenance`. When the window ends, the monitor is checked at once and needs its usual
+         *     failures in a row to go down.
+         *
+         *     An outage that was alerted before the window goes on: no reminders, and the
+         *     `monitor.up` alert if it ends inside the window. Certificate and domain alerts do not
+         *     depend on windows. A window that is active applies before the answer is sent, as does any
+         *     change to it.
+         */
+        post: operations["createMaintenance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/maintenance/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start maintenance now for some monitors
+         * @description Creates a one-time window from now, by the clock of the server.
+         */
+        post: operations["startMaintenance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/maintenance/{windowId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                windowId: components["parameters"]["WindowId"];
+            };
+            cookie?: never;
+        };
+        get: operations["getMaintenance"];
+        /** @description Replaces every field. An occurrence that was ended early stays ended while the schedule is the same. */
+        put: operations["updateMaintenance"];
+        post?: never;
+        /** @description An active window ends. */
+        delete: operations["deleteMaintenance"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/maintenance/{windowId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                windowId: components["parameters"]["WindowId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the current occurrence now
+         * @description A weekly window keeps its later occurrences. A window that is not active stays as it is.
+         */
+        post: operations["endMaintenance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api-keys": {
         parameters: {
             query?: never;
@@ -514,8 +610,8 @@ export interface paths {
         /**
          * Monitors and notification channels as one JSON file
          * @description For moving Noct to another machine with `POST /import`. The file has no history, users,
-         *     sessions or API keys, and names channels instead of using ids. Without `secrets=true` the
-         *     secrets are left out, and `secrets` of each item lists them. The URL of a monitor keeps
+         *     sessions, API keys or maintenance windows, and names channels instead of using ids.
+         *     Without `secrets=true` the secrets are left out, and `secrets` of each item lists them. The URL of a monitor keeps
          *     its path but not its user, password, query string and fragment; the URL of a channel is
          *     cut to its scheme, host and port. So is the URL of a monitor with a known token path: a
          *     push URL of Noct, or an address of a Telegram bot or a Discord or Slack webhook. Any other
@@ -746,7 +842,8 @@ export interface components {
         };
         /**
          * @description `pending` = no confirmed result yet (never checked, or failing within retries).
-         *     `maintenance` is reserved; the feature ships after the MVP.
+         *     `maintenance` = the last check failed, inside a maintenance window. A monitor that passes
+         *     its checks is `up` there too: `maintenance.active` says whether it is in a window.
          * @enum {string}
          */
         MonitorStatus: "up" | "down" | "pending" | "maintenance" | "paused";
@@ -1120,6 +1217,120 @@ export interface components {
             notificationIds: number[];
             alerts: components["schemas"]["AlertDelivery"];
             readonly domain: components["schemas"]["DomainStatus"] | null;
+            readonly maintenance: components["schemas"]["MonitorMaintenance"] | null;
+        };
+        /**
+         * @description The maintenance that the monitor is in, or else the next one planned for it. The field
+         *     that holds it is null when there is neither, and while the monitor is paused.
+         */
+        MonitorMaintenance: {
+            /** @description false: it starts later, at `startsAt` */
+            active: boolean;
+            /** Format: date-time */
+            startsAt: string;
+            /**
+             * Format: date-time
+             * @description When it ends. Windows that overlap or join up count as one, looking 31 days ahead.
+             */
+            until: string;
+            /**
+             * Format: int64
+             * @description Of several active ones, the one that ends last
+             */
+            windowId: number;
+            name: string;
+        };
+        MaintenanceInput: {
+            name: string;
+            /** @default  */
+            note: string;
+            target: components["schemas"]["MaintenanceTarget"];
+            schedule: components["schemas"]["MaintenanceSchedule"];
+        };
+        MaintenanceTarget: {
+            /**
+             * @description `all` and `tag` are looked up when the window is active, so a monitor that is added or
+             *     tagged later is covered too.
+             * @enum {string}
+             */
+            type: "all" | "tag" | "monitors";
+            /** @description Only for `tag` */
+            tag?: string;
+            /**
+             * @description Only for `monitors`, and then at least one. Empty in an answer when all of them were
+             *     deleted since: the window then covers nothing.
+             */
+            monitorIds?: number[];
+        };
+        /**
+         * @description `once` has `startsAt` and `endsAt`, 1 minute to 7 days apart. `weekly` has `days`,
+         *     `startTime`, `durationMinutes` and `timeZone`, and may have `endDate`. A window that
+         *     could never be active again is refused.
+         *
+         *     A weekly window follows daylight saving. When the clocks skip its start time, it starts
+         *     at the moment they do. When they show it twice, it starts the first time only. The
+         *     duration is elapsed time.
+         */
+        MaintenanceSchedule: {
+            /** @enum {string} */
+            type: "once" | "weekly";
+            /**
+             * Format: date-time
+             * @description May be in the past. Checks already made stay as they are
+             */
+            startsAt?: string;
+            /** Format: date-time */
+            endsAt?: string;
+            /** @description The days on which it starts, in `timeZone` */
+            days?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+            /** @example 02:00 */
+            startTime?: string;
+            durationMinutes?: number;
+            /**
+             * @description IANA name
+             * @example Asia/Bangkok
+             */
+            timeZone?: string;
+            /**
+             * @description The last day on which it can start, in `timeZone`. Omitted = no end
+             * @example 2026-12-31
+             */
+            endDate?: string;
+        };
+        MaintenanceStart: {
+            monitorIds: number[];
+            minutes: number;
+            /** @default Maintenance */
+            name: string;
+            /** @default  */
+            note: string;
+        };
+        MaintenanceSpan: {
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+        };
+        MaintenanceWindow: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            note: string;
+            target: components["schemas"]["MaintenanceTarget"];
+            schedule: components["schemas"]["MaintenanceSchedule"];
+            /**
+             * @description `past` = it will not be active again
+             * @enum {string}
+             */
+            state: "active" | "upcoming" | "past";
+            /** @description The occurrence going on now, or null */
+            current: components["schemas"]["MaintenanceSpan"] | null;
+            /** @description The next occurrence that has not started, or null */
+            next: components["schemas"]["MaintenanceSpan"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
         /**
          * @description The registration of the domain name that an http monitor with `domainExpiryAlert` uses.
@@ -1189,10 +1400,11 @@ export interface components {
              */
             certExpiresAt: string | null;
             domain: components["schemas"]["DomainStatus"] | null;
+            maintenance: components["schemas"]["MonitorMaintenance"] | null;
         };
         /**
          * @description uptime = up / (up + down) * 100, 2 decimals; pending counts as down,
-         *     maintenance and paused are excluded. null = no data yet.
+         *     checks inside a maintenance window and paused time are excluded. null = no data yet.
          */
         MonitorStats: {
             uptime24h: number | null;
@@ -1717,6 +1929,7 @@ export interface components {
     };
     parameters: {
         MonitorId: number;
+        WindowId: number;
         NotificationId: number;
     };
     requestBodies: never;
@@ -2466,6 +2679,180 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    listMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All windows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["MaintenanceWindow"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceWindow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    startMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceStart"];
+            };
+        };
+        responses: {
+            /** @description Started */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceWindow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    getMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                windowId: components["parameters"]["WindowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Window */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceWindow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                windowId: components["parameters"]["WindowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceInput"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceWindow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    deleteMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                windowId: components["parameters"]["WindowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    endMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                windowId: components["parameters"]["WindowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Window */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceWindow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     listApiKeys: {

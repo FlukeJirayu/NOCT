@@ -75,6 +75,10 @@ func (s *Server) Metrics() http.Handler {
 		for _, m := range items {
 			fmt.Fprintf(&b, "noct_monitor_status{%s,status=%s} 1\n", labels(m), quote(string(m.Status)))
 		}
+		gauge("noct_monitor_maintenance", "1 while a maintenance window covers the monitor, else 0.")
+		for _, m := range items {
+			fmt.Fprintf(&b, "noct_monitor_maintenance{%s} %d\n", labels(m), oneIf(m.Maintenance != nil && m.Maintenance.Active))
+		}
 		gauge("noct_monitor_response_ms", "Response time of the latest check in milliseconds.")
 		for _, m := range items {
 			if m.LastResponseMs != nil {

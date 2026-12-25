@@ -75,6 +75,11 @@ func seedSecrets(t *testing.T, c *client) string {
 			t.Fatalf("create channel %s = %d", body["type"], res.StatusCode)
 		}
 	}
+	for range 4 { // TestReadOnlyKeyOperations asks for the ids 1 to 4 of everything
+		if res := c.do("POST", "/maintenance", json.RawMessage(maintenanceBodies[0]), nil); res.StatusCode != 201 {
+			t.Fatalf("create maintenance window = %d", res.StatusCode)
+		}
+	}
 	return push
 }
 
@@ -95,6 +100,7 @@ func TestReadOnlyKeyOperations(t *testing.T) {
 	reads := map[string]int{
 		"GetHealth": 200, "GetMe": 200, "ListMonitors": 200, "GetMonitor": 200, "GetMonitorStats": 200,
 		"ListStatusChanges": 200, "ListRecentChanges": 200, "GetOverview": 200, "ListHeartbeats": 200,
+		"ListMaintenance": 200, "GetMaintenance": 200, // names, notes, tags and monitor ids: no secrets
 		"ListIncidents":     200, // names and check messages, which other reads show too
 		"ListNotifications": 200, "StreamEvents": 200, "GetMemory": 200, "GetMemoryHistory": 200,
 		"GetSettings":         200,

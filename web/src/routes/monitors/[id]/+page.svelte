@@ -2,26 +2,31 @@
 	import { goto, invalidate } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
+	import CircleStop from '@lucide/svelte/icons/circle-stop';
 	import Pause from '@lucide/svelte/icons/pause';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Pin from '@lucide/svelte/icons/pin';
 	import PinOff from '@lucide/svelte/icons/pin-off';
 	import Play from '@lucide/svelte/icons/play';
+	import Wrench from '@lucide/svelte/icons/wrench';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { api } from '#lib/api/client.js';
 	import { CERT_WARN_DAYS, certDaysLeft, certText } from '#lib/certs.js';
 	import { CONTAINER_GONE, causeText, spanText } from '#lib/causes.svelte.js';
 	import type { components } from '#lib/api/schema.js';
 	import DeleteMonitorDialog from '#lib/components/delete-monitor-dialog.svelte';
+	import EndMaintenanceDialog from '#lib/components/end-maintenance-dialog.svelte';
 	import HeartbeatBar from '#lib/components/heartbeat-bar.svelte';
 	import MemoryHistory from '#lib/components/memory-history.svelte';
 	import LogViewer from '#lib/components/log-viewer.svelte';
 	import RangePicker from '#lib/components/range-picker.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import ResponseChart from '#lib/components/response-chart.svelte';
+	import StartMaintenanceDialog from '#lib/components/start-maintenance-dialog.svelte';
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { daysAgo, DOMAIN_WARN_DAYS, domainPhase } from '#lib/domains.js';
+	import { untilText } from '#lib/maintenance.js';
 	import { hideUserInfo } from '#lib/monitor-form.js';
 	import { deleteMonitor, monitors, setPaused, setPinned } from '#lib/monitors.svelte.js';
 	import { locale, t } from '#lib/strings.js';
@@ -55,6 +60,7 @@
 	// Live status and the last check come from the shared SSE store.
 	const live = $derived(monitors.items.find((m) => m.id === id));
 	const status = $derived(live?.status ?? data.monitor.status);
+	const maintenance = $derived(live ? live.maintenance : data.monitor.maintenance);
 	const pinned = $derived(live?.pinned ?? data.monitor.pinned);
 
 	async function loadPoints(r: Range) {
@@ -117,12 +123,12 @@
 		});
 	});
 
-	// The changes hold only the value from when the state began, so a metric or disk
-	// monitor also reads the message of its latest check.
+	// The changes hold only the value from when the state began, and none from maintenance, so a
+	// metric or disk monitor, or one that fails in maintenance, also reads its latest message.
 	const F = t.monitor.fields;
 	const metric = $derived(data.monitor.metric);
 	const disk = $derived(data.monitor.disk);
-	const reads = $derived(!!(metric || disk));
+	const reads = $derived(!!(metric || disk) || status === 'maintenance');
 	let latestBeat = $state<{ id: number; message: string | null } | null>(null);
 	const latest = $derived(reads && latestBeat?.id === id ? latestBeat.message : null);
 	const checkedAt = $derived(reads ? live?.lastCheckedAt : null);
@@ -188,6 +194,8 @@
 	);
 	const editUrl = $derived(resolve('/monitors/[id]/edit', { id: String(id) }));
 	let deleteOpen = $state(false);
+	let startOpen = $state(false);
+	let endOpen = $state(false);
 	let actionError = $state('');
 
 	async function toggle() {
@@ -228,6 +236,15 @@
 			<Button variant="outline" size="sm" onclick={toggle}>
 				{#if status === 'paused'}<Play />{t.monitor.resume}{:else}<Pause />{t.monitor.pause}{/if}
 			</Button>
+			{#if maintenance?.active}
+				<Button variant="outline" size="sm" onclick={() => (endOpen = true)}>
+					<CircleStop />{t.maintenance.end.menu}
+				</Button>
+			{:else if status !== 'paused'}
+				<Button variant="outline" size="sm" onclick={() => (startOpen = true)}>
+					<Wrench />{t.maintenance.start.action}
+				</Button>
+			{/if}
 			<Button variant="outline" size="sm" onclick={togglePin}>
 				{#if pinned}<PinOff />{t.monitor.unpin}{:else}<Pin />{t.monitor.pin}{/if}
 			</Button>
@@ -250,12 +267,32 @@
 			: 'panel'}"
 	>
 		<div class="min-w-0 flex-[1_1_20rem]">
-			<p class="text-lg">
+			<p class="flex flex-wrap gap-2 text-lg">
 				<StatusBadge
 					{status}
 					text={current ? t.dashboard.forSpan(t.status[status], spanText(current.time)) : undefined}
 				/>
+				{#if maintenance?.active && status !== 'maintenance'}
+					<StatusBadge status="maintenance" />
+				{/if}
 			</p>
+			{#if status === 'maintenance'}
+				<p class="mt-1 text-base wrap-anywhere">
+					{latest ? t.maintenance.lastFailedWhy(causeText(latest)) : t.maintenance.lastFailed}
+				</p>
+			{/if}
+			{#if maintenance}
+				<p class="mt-1 text-sm wrap-anywhere text-muted-foreground">
+					{#if maintenance.active}
+						<a href={resolve('/maintenance')} class="text-link hover:underline">
+							{maintenance.name}
+						</a>
+						· {t.maintenance.until(untilText(maintenance.until))}
+					{:else}
+						{t.maintenance.upcoming(maintenance.name, untilText(maintenance.startsAt))}
+					{/if}
+				</p>
+			{/if}
 			<!-- While a metric or disk is up, its message at the change is an old value: see the latest one. -->
 			{#if current?.message && !(reads && status === 'up')}<p
 					class="mt-1 text-base break-words {tone}"
@@ -285,7 +322,7 @@
 				{live?.lastCheckedAt ? clock.format(new Date(live.lastCheckedAt)) : L.never}
 			</dd>
 			<!-- While down, the reason on the left is often the same text. -->
-			{#if latest && (status === 'up' || latest !== current?.message)}
+			{#if latest && status !== 'maintenance' && (status === 'up' || latest !== current?.message)}
 				<dt class="text-muted-foreground">{L.latestMessage}</dt>
 				<dd class="wrap-anywhere tabular-nums">{latest}</dd>
 			{/if}
@@ -577,3 +614,11 @@
 </main>
 
 <DeleteMonitorDialog name={data.monitor.name} bind:open={deleteOpen} ondelete={remove} />
+<StartMaintenanceDialog bind:open={startOpen} targets={[{ id, name: data.monitor.name }]} />
+{#if maintenance}
+	<EndMaintenanceDialog
+		bind:open={endOpen}
+		windowId={maintenance.windowId}
+		name={maintenance.name}
+	/>
+{/if}

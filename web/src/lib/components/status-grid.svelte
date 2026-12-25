@@ -2,6 +2,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import Pause from '@lucide/svelte/icons/pause';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+	import Wrench from '@lucide/svelte/icons/wrench';
 	import X from '@lucide/svelte/icons/x';
 
 	import type { Cell } from '#lib/status-grid.js';
@@ -28,6 +29,7 @@
 				{#if c.state === 'up'}<Check class="size-4" aria-hidden="true" />
 				{:else if c.state === 'down'}<X class="size-4" aria-hidden="true" />
 				{:else if c.state === 'pending'}<TriangleAlert class="size-4" aria-hidden="true" />
+				{:else if c.state === 'maintenance'}<Wrench class="size-4" aria-hidden="true" />
 				{:else if c.state === 'idle'}<Pause class="size-4" aria-hidden="true" />{/if}
 			</svelte:element>
 		</li>
@@ -48,6 +50,10 @@
 	}
 	.pending {
 		background: var(--status-pending);
+		color: var(--card);
+	}
+	.maintenance {
+		background: var(--status-maintenance);
 		color: var(--card);
 	}
 	.idle {

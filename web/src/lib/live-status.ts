@@ -10,7 +10,8 @@ export type Counts = {
 	active: number; // neither paused nor in maintenance
 	down: number;
 	warning: number;
-	filter: string | null; // the one status to list for the problems; null = no single one
+	maintenance: number; // the last check failed, during maintenance
+	filter: string | null; // the one status to list; null = no single one
 };
 
 const calm = ['up', 'paused', 'maintenance'];
@@ -19,12 +20,22 @@ const calm = ['up', 'paused', 'maintenance'];
 export function countStatuses(statuses: string[]): Counts {
 	const down = statuses.filter((s) => s === 'down').length;
 	const warnings = statuses.filter((s) => s !== 'down' && !calm.includes(s));
+	const maintenance = statuses.filter((s) => s === 'maintenance').length;
 	return {
 		total: statuses.length,
 		active: statuses.filter((s) => s !== 'paused' && s !== 'maintenance').length,
 		down,
 		warning: warnings.length,
-		filter: down ? 'down' : new Set(warnings).size === 1 ? warnings[0] : null
+		maintenance,
+		filter: down
+			? 'down'
+			: warnings.length
+				? new Set(warnings).size === 1
+					? warnings[0]
+					: null
+				: maintenance
+					? 'maintenance'
+					: null
 	};
 }
 
@@ -37,6 +48,7 @@ export type LiveKind =
 	| 'none'
 	| 'down'
 	| 'warning'
+	| 'maintenance' // no problem, but not everything is up
 	| 'idle'
 	| 'up';
 
@@ -55,9 +67,10 @@ export function liveKind(s: {
 	if (!s.live && s.lostMs >= OFFLINE_MS) return 'disconnected';
 	if (!s.live || s.silentMs >= SILENT_MS) return s.first ? 'connecting' : 'reconnecting';
 	if (!s.healthy) return 'unhealthy';
-	const { total, active, down, warning } = s.counts;
+	const { total, active, down, warning, maintenance } = s.counts;
 	if (!total) return 'none';
 	if (down) return 'down';
 	if (warning) return 'warning';
+	if (maintenance) return 'maintenance';
 	return active ? 'up' : 'idle';
 }

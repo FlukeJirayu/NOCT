@@ -214,3 +214,55 @@ func TestInterval(t *testing.T) {
 		}
 	}
 }
+
+// Checks inside a maintenance window, and its start and end.
+func TestMaintenance(t *testing.T) {
+	cfg := Config{Retries: 1, ResendEveryChecks: 1}
+	fail, pass := Result{Maintenance: true}, Result{OK: true, Maintenance: true}
+	for _, st := range []State{
+		{Status: Pending}, {Status: Pending, LastConfirmed: Up, Retries: 1, Failed: true}, {Status: Up, LastConfirmed: Up},
+		{Status: Down, LastConfirmed: Down, Retries: 4, DownCount: 3, Failed: true}, {Status: Maintenance, LastConfirmed: Down, Failed: true},
+	} {
+		for _, res := range []Result{fail, {SkipRetries: true, Maintenance: true}} {
+			want := Outcome{State: State{Status: Maintenance, LastConfirmed: st.LastConfirmed, Failed: true}, StatusChanged: st.Status != Maintenance}
+			if out := Next(st, cfg, res); out != want {
+				t.Errorf("failure in %+v = %+v, want %+v", st, out, want)
+			}
+		}
+	}
+	if out := Next(State{Status: Maintenance, LastConfirmed: Up}, Config{UpsideDown: true}, pass); out.State.Status != Maintenance {
+		t.Errorf("upside down: a pass is a failure, got %+v", out)
+	}
+
+	// A pass ends an outage from before the window, and says so. It is no news otherwise.
+	if out := Next(State{Status: Maintenance, LastConfirmed: Down}, cfg, pass); out.Alert != AlertUp || out.Change == nil || *out.Change != (Change{Up, Down}) {
+		t.Errorf("recovery of a known outage = %+v", out)
+	}
+	if out := Next(State{Status: Maintenance, LastConfirmed: Up}, cfg, pass); out.Alert != NoAlert || out.Change != nil || out.State.Status != Up {
+		t.Errorf("recovery of a failure in the window = %+v", out)
+	}
+	if out := Next(State{Status: Maintenance}, cfg, pass); out.Alert != NoAlert || out.Change == nil || *out.Change != (Change{Up, Pending}) {
+		t.Errorf("first pass of a new monitor = %+v", out)
+	}
+
+	for _, c := range []struct{ before, during, after State }{
+		{State{Status: Up, LastConfirmed: Up}, State{Status: Up, LastConfirmed: Up}, State{Status: Up, LastConfirmed: Up}},
+		{State{Status: Pending}, State{Status: Pending}, State{Status: Pending}},
+		{State{Status: Pending, LastConfirmed: Up, Retries: 1, Failed: true}, State{Status: Maintenance, LastConfirmed: Up, Failed: true}, State{Status: Pending, LastConfirmed: Up, Failed: true}},
+		{State{Status: Pending, Failed: true}, State{Status: Maintenance, Failed: true}, State{Status: Pending, Failed: true}}, // failed in a window that just ended
+		{State{Status: Down, LastConfirmed: Down, Retries: 4, DownCount: 3, Failed: true}, State{Status: Maintenance, LastConfirmed: Down, Failed: true}, State{Status: Down, LastConfirmed: Down, Failed: true}},
+	} {
+		if got := StartMaintenance(c.before); got != c.during {
+			t.Errorf("start in %+v = %+v, want %+v", c.before, got, c.during)
+		}
+		if got := EndMaintenance(c.during); got != c.after {
+			t.Errorf("end in %+v = %+v, want %+v", c.during, got, c.after)
+		}
+	}
+	if out := Pause(State{Status: Maintenance, LastConfirmed: Down}); *out.Change != (Change{Paused, Down}) {
+		t.Errorf("pause = %+v", out.Change)
+	}
+	if out := Reset(State{Status: Maintenance, LastConfirmed: Up}); *out.Change != (Change{Pending, Pending}) {
+		t.Errorf("reset = %+v", out.Change)
+	}
+}

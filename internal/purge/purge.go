@@ -14,7 +14,8 @@ import (
 )
 
 // Retention per table; the heartbeats and memory APIs reject ranges past it. 1h keeps
-// a day over a year so a "1y" chart is full. Incidents counts from the end of the incident.
+// a day over a year so a "1y" chart is full. Incidents counts from the end of the incident,
+// and is also how long a one-time maintenance window is kept after its end.
 var Retention = struct{ Raw, TenMin, Hour, Incidents time.Duration }{
 	Raw: 7 * 24 * time.Hour, TenMin: 30 * 24 * time.Hour, Hour: 366 * 24 * time.Hour, Incidents: 366 * 24 * time.Hour,
 }
@@ -127,6 +128,12 @@ func (j *Job) Pass(ctx context.Context) (int64, error) {
 		}
 	}
 	n, err := j.memory(ctx, cutoff)
+	total += n
+	if err != nil {
+		return total, err
+	}
+	// Nobody makes enough of them by hand, but a deploy script can.
+	n, err = j.st.PurgeMaintenanceWindows(ctx, new(cutoff["incidents"]))
 	total += n
 	if err != nil {
 		return total, err

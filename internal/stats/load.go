@@ -14,6 +14,7 @@ import (
 // counters from the latest heartbeat.
 func LoadState(ctx context.Context, q *store.Queries, m store.Monitor) (monitor.State, error) {
 	st := monitor.State{Status: monitor.Status(m.Status)}
+	st.Failed = st.Status == monitor.Down || st.Status == monitor.Maintenance // also when the beat is purged
 
 	change, err := q.LatestStatusChange(ctx, m.ID)
 	switch {
@@ -33,6 +34,7 @@ func LoadState(ctx context.Context, q *store.Queries, m store.Monitor) (monitor.
 	case change.Time > beat.Time:
 	default:
 		st.Retries, st.DownCount = int(beat.Retries), int(beat.DownCount)
+		st.Failed = beat.Status != string(monitor.Up)
 	}
 	return st, nil
 }

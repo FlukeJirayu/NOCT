@@ -41,6 +41,8 @@ class MonitorStore {
 	failed = $state(false); // the last fetch, or the stream, failed
 
 	counts = $derived(countStatuses(this.items.map((m) => m.status)));
+	// Also those that pass their checks.
+	inMaintenance = $derived(this.items.filter((m) => m.maintenance?.active).length);
 	kind = $derived(
 		liveKind({
 			live: this.live,
@@ -59,7 +61,9 @@ class MonitorStore {
 	);
 
 	text = $derived.by(() => {
-		const { down, warning } = this.counts;
+		const { down, warning, maintenance } = this.counts;
+		if (this.kind === 'maintenance')
+			return t.live.maintenance(Math.max(maintenance, this.inMaintenance));
 		if (this.kind === 'warning') return t.live.warning(warning);
 		if (this.kind !== 'down') return t.live[this.kind];
 		return warning ? `${t.live.down(down)}, ${t.live.warning(warning)}` : t.live.down(down);
@@ -359,6 +363,28 @@ export async function setPinned(monitorId: number, pinned: boolean): Promise<boo
 	);
 	if (!ok) monitors.markPinned(marked, !pinned);
 	void monitors.refetch(); // one that was under way may have put the old value back
+	return ok;
+}
+
+export async function startMaintenance(
+	monitorIds: number[],
+	minutes: number
+): Promise<{ error?: string }> {
+	const { error } = await api
+		.POST('/maintenance/start', {
+			body: { monitorIds, minutes, name: t.maintenance.start.name, note: '' }
+		})
+		.catch(() => ({ error: { title: t.errors.network, detail: undefined, errors: undefined } }));
+	void monitors.refetch();
+	return { error: error && (error.errors?.[0]?.message ?? error.detail ?? error.title) };
+}
+
+export async function endMaintenance(windowId: number): Promise<boolean> {
+	const ok = await api.POST('/maintenance/{windowId}/end', { params: { path: { windowId } } }).then(
+		({ response }) => response.ok || response.status === 404, // deleted, so it has ended
+		() => false
+	);
+	void monitors.refetch();
 	return ok;
 }
 

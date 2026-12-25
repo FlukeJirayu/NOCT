@@ -217,3 +217,25 @@ func TestMemoryRetention(t *testing.T) {
 		t.Errorf("web series = %d %v", id, err)
 	}
 }
+
+func TestMaintenanceRetention(t *testing.T) {
+	ctx := context.Background()
+	st, _ := setup(t)
+	ago := func(days int) *int64 { return new(time.Now().Add(-time.Duration(days) * 24 * time.Hour).UnixMilli()) }
+	for _, w := range []store.CreateMaintenanceWindowParams{
+		{Name: "old", Target: "all", Kind: "once", StartsAt: ago(400), EndsAt: ago(367)},
+		{Name: "recent", Target: "all", Kind: "once", StartsAt: ago(400), EndsAt: ago(365)},
+		{Name: "weekly", Target: "all", Kind: "weekly", Days: new(`["sun"]`), StartTime: new("01:00"), DurationMin: new(int64(5)), Zone: new("UTC"), EndDate: new("2020-01-01")},
+	} {
+		if _, err := st.CreateMaintenanceWindow(ctx, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := New(st, quiet).Pass(ctx); err != nil || n != 1 {
+		t.Errorf("purged %d (%v), want 1", n, err)
+	}
+	rows, err := st.ListMaintenanceWindows(ctx)
+	if err != nil || len(rows) != 2 || rows[0].Name != "recent" || rows[1].Name != "weekly" {
+		t.Errorf("left = %+v (%v)", rows, err)
+	}
+}

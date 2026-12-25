@@ -12,6 +12,7 @@ const th = {
 		overview: 'ภาพรวม',
 		monitors: 'Monitor',
 		incidents: 'ประวัติการล่ม',
+		maintenance: 'ช่วงปิดปรับปรุง',
 		containers: 'Container',
 		memory: 'หน่วยความจำ',
 		notifications: 'การแจ้งเตือน',
@@ -27,6 +28,7 @@ const th = {
 		up: 'monitor ปกติทั้งหมด',
 		down: (n: number) => `ล่ม ${n}`,
 		warning: (n: number) => `เตือน ${n}`,
+		maintenance: (n: number) => `ปิดปรับปรุง ${n}`,
 		none: 'ยังไม่มี monitor',
 		idle: 'ไม่มีตัวที่กำลังเช็ก',
 		connecting: 'กำลังเชื่อมต่อ…',
@@ -128,6 +130,7 @@ const th = {
 			containers: 'Container',
 			cell: (name: string, state: string) => `${name} · ${state}`,
 			idle: 'พักหรือหยุด',
+			planned: 'ไม่ผ่านระหว่างปิดปรับปรุง',
 			byType: 'จำนวนตามชนิด'
 		},
 		projects: {
@@ -180,6 +183,7 @@ const th = {
 		attention: 'ต้องดูตอนนี้',
 		items: (n: number) => `${n} รายการ`,
 		allGood: 'ทุกอย่างปกติ',
+		restGood: 'ที่เหลือปกติทั้งหมด',
 		warn: 'เตือน',
 		// "ล่มมา 12 นาที ตั้งแต่ 14:20"; the status word comes from t.status.
 		since: (status: string, length: string, at: string) => `${status}มา ${length} ตั้งแต่ ${at}`,
@@ -265,7 +269,7 @@ const th = {
 		clearFilters: 'ล้างตัวกรอง',
 		addFirst: 'เพิ่ม monitor แรก',
 		emptyHint: 'ยังไม่มี monitor เริ่มจากเว็บหรือ API ที่อยากเฝ้าดู',
-		actionsFor: (name: string) => `เพิ่มเติมสำหรับ ${name}: พักไว้ ปักหมุด แก้ไข ลบ`,
+		actionsFor: (name: string) => `เพิ่มเติมสำหรับ ${name}: พักไว้ ปักหมุด ปิดปรับปรุง แก้ไข ลบ`,
 		columns: {
 			name: 'ชื่อ',
 			status: 'สถานะ',
@@ -289,6 +293,94 @@ const th = {
 		in24h: 'ใน 24 ชม.',
 		last: (ms: string) => `ล่าสุด: ${ms}`,
 		summary: (shown: number, total: number) => `แสดง ${shown} จาก ${total} monitor`
+	},
+	maintenance: {
+		title: 'ช่วงปิดปรับปรุง',
+		about:
+			'ระหว่างช่วงนี้ Noct ยังเช็คตามปกติ แต่ไม่ส่งแจ้งเตือนว่าล่ม และไม่นับเวลาเป็น uptime หรือการล่ม ส่วนการแจ้งเตือน certificate และโดเมนใกล้หมดอายุยังส่งเหมือนเดิม',
+		add: 'เพิ่มช่วงปิดปรับปรุง',
+		editTitle: 'แก้ไขช่วงปิดปรับปรุง',
+		empty: 'ยังไม่มีช่วงปิดปรับปรุง ตั้งไว้ล่วงหน้าก่อนงานที่วางแผนไว้ จะได้ไม่มีการแจ้งเตือนผิด',
+		loadFailed: 'โหลดช่วงปิดปรับปรุงไม่สำเร็จ',
+		groups: { active: 'กำลังปิดปรับปรุง', upcoming: 'กำลังจะมาถึง', past: 'ผ่านไปแล้ว' },
+		states: { active: 'กำลังทำ', upcoming: 'รอถึงเวลา', past: 'จบแล้ว' },
+		showPast: (n: number) => `แสดงทั้งหมด (${n})`,
+		actionsFor: (name: string) => `การทำงานกับ ${name}`,
+		weekly: (days: string | null, hours: string, zone: string) =>
+			`ทุก${days ?? 'วัน'} ${hours} ${zone}`,
+		nextDay: (hours: string) => `${hours} (วันถัดไป)`,
+		lastDay: (date: string) => `ถึง ${date}`,
+		next: (at: string) => `ครั้งถัดไป ${at}`,
+		nextLocal: (at: string) => `ครั้งถัดไป ${at} ตามเวลาของคุณ`,
+		covers: {
+			all: (n: number) => `ครอบคลุม monitor ทั้งหมด (${n})`,
+			tag: (tag: string, n: number) => `ครอบคลุม ${n} monitor ที่มี tag #${tag}`,
+			names: (names: string) => `ครอบคลุม ${names}`,
+			monitors: (n: number) => `ครอบคลุม ${n} monitor`,
+			none: 'ไม่ครอบคลุม monitor ใดเลย'
+		},
+		until: (at: string) => `ถึง ${at}`,
+		untilLong: (at: string) => `ปิดปรับปรุงถึง ${at}`,
+		upcoming: (name: string, at: string) => `ปิดปรับปรุงครั้งถัดไป: ${name} เริ่ม ${at}`,
+		lastFailed: 'เช็คล่าสุดไม่ผ่าน',
+		lastFailedWhy: (message: string) => `เช็คล่าสุดไม่ผ่าน: ${message}`,
+		quiet: (n: number) => `ปิดปรับปรุงอยู่ ${n} monitor`,
+		start: {
+			action: 'เริ่มปิดปรับปรุง',
+			title: (name: string) => `ปิดปรับปรุง ${name}`,
+			titleMany: (n: number) => `ปิดปรับปรุง ${n} monitor`,
+			body: 'เริ่มทันที ระหว่างนี้จะไม่ส่งแจ้งเตือนว่าล่ม และไม่นับเวลาเป็น uptime',
+			length: 'นานเท่าไร',
+			custom: 'กำหนดเอง',
+			minutes: 'จำนวนนาที',
+			range: 'กรอก 1 ถึง 10080 นาที (7 วัน)',
+			ends: (at: string) => `จบเวลา ${at}`,
+			confirm: 'เริ่ม',
+			name: 'ปิดปรับปรุง'
+		},
+		end: {
+			action: 'จบตอนนี้',
+			menu: 'จบการปิดปรับปรุง',
+			title: (name: string) => `จบ “${name}” ตอนนี้?`,
+			body: 'มีผลกับทุก monitor ในช่วงนี้ Noct จะเช็คทันที ตัวที่ยังล้มเหลวจะแจ้งเตือนหลังเช็คซ้ำครบตามที่ตั้งไว้ ช่วงแบบรายสัปดาห์จะเริ่มใหม่ในรอบถัดไป',
+			failed: 'จบไม่สำเร็จ ลองใหม่อีกครั้ง'
+		},
+		deleteTitle: (name: string) => `ลบช่วง “${name}”?`,
+		deleteBody: 'ถ้ากำลังทำอยู่ จะจบทันทีและ Noct จะเช็คใหม่ ผลการเช็คที่ผ่านมายังเหมือนเดิม',
+		form: {
+			name: 'ชื่อ',
+			namePlaceholder: 'เช่น อัปเดตเซิร์ฟเวอร์',
+			target: 'Monitor ที่ครอบคลุม',
+			targets: {
+				monitors: 'เลือก monitor เอง',
+				tag: 'ทุก monitor ที่มี tag',
+				all: 'monitor ทั้งหมด'
+			},
+			targetHint: 'monitor ที่เพิ่มหรือติด tag ทีหลังจะถูกนับด้วย',
+			tag: 'Tag',
+			noTags: 'ยังไม่มี monitor ที่มี tag',
+			searchMonitors: 'ค้นหา monitor',
+			chosen: (n: number) => `เลือกไว้ ${n} ตัว`,
+			noMatch: 'ไม่พบ monitor',
+			when: 'เมื่อไร',
+			types: { once: 'ครั้งเดียว', weekly: 'ทุกสัปดาห์' },
+			startsAt: 'เริ่ม',
+			endsAt: 'จบ',
+			localZone: (zone: string) => `เวลาของเครื่องนี้ (${zone})`,
+			days: 'วัน',
+			startTime: 'เวลาเริ่ม',
+			duration: 'นาน (นาที)',
+			zone: 'เขตเวลา',
+			zoneHint: 'เวลาเริ่มจะตามนาฬิกาของเขตนี้ รวมถึงตอนปรับเวลาฤดูร้อน',
+			endDate: 'วันสุดท้าย (ไม่บังคับ)',
+			note: 'หมายเหตุ (ไม่บังคับ)',
+			needName: 'กรอกชื่อ',
+			needTag: 'เลือก tag',
+			needMonitor: 'เลือกอย่างน้อย 1 monitor',
+			needDay: 'เลือกอย่างน้อย 1 วัน',
+			needDate: 'กรอกวันและเวลา',
+			endFirst: 'เวลาจบต้องอยู่หลังเวลาเริ่ม'
+		}
 	},
 	bulk: {
 		select: (name: string) => `เลือก ${name}`,
@@ -524,7 +616,7 @@ const th = {
 		labels: 'Label',
 		related: 'เกี่ยวข้อง',
 		beats: 'ผลเช็คล่าสุด',
-		beatsLegend: 'แท่งเต็ม = ปกติ แท่งสั้น = ล่ม กรอบ = พักไว้',
+		beatsLegend: 'แท่งเต็ม = ปกติ แท่งสั้น = ล่ม แท่งสั้นสีฟ้า = ไม่ผ่านระหว่างปิดปรับปรุง กรอบ = พักไว้',
 		lasted: 'นาน',
 		settings: 'การตั้งค่า',
 		every: 'เช็คทุก',
@@ -928,6 +1020,7 @@ const en: typeof th = {
 		overview: 'Overview',
 		monitors: 'Monitors',
 		incidents: 'Incidents',
+		maintenance: 'Maintenance',
 		containers: 'Containers',
 		memory: 'Memory',
 		notifications: 'Notifications',
@@ -942,6 +1035,7 @@ const en: typeof th = {
 		up: 'All monitors up',
 		down: (n: number) => `${n} down`,
 		warning: (n: number) => `${n} warning`,
+		maintenance: (n: number) => `${n} in maintenance`,
 		none: 'No monitors yet',
 		idle: 'Nothing is being checked',
 		connecting: 'Connecting…',
@@ -1052,6 +1146,7 @@ const en: typeof th = {
 			containers: 'Containers',
 			cell: (name: string, state: string) => `${name} · ${state}`,
 			idle: 'Paused or stopped',
+			planned: 'Failing in maintenance',
 			byType: 'Count by type'
 		},
 		projects: {
@@ -1106,6 +1201,7 @@ const en: typeof th = {
 		attention: 'Needs attention',
 		items: (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`,
 		allGood: 'Everything is up',
+		restGood: 'Everything else is up',
 		warn: 'Warning',
 		// "Down for 12 min, since 14:20"; the status word comes from t.status.
 		since: (status: string, length: string, at: string) => `${status} for ${length}, since ${at}`,
@@ -1197,7 +1293,7 @@ const en: typeof th = {
 		clearFilters: 'Clear filters',
 		addFirst: 'Add your first monitor',
 		emptyHint: 'No monitors yet. Start with a website or API you want to watch.',
-		actionsFor: (name: string) => `More for ${name}: pause, pin, edit, delete`,
+		actionsFor: (name: string) => `More for ${name}: pause, pin, maintenance, edit, delete`,
 		columns: {
 			name: 'Name',
 			status: 'Status',
@@ -1222,6 +1318,97 @@ const en: typeof th = {
 		last: (ms: string) => `Last: ${ms}`,
 		summary: (shown: number, total: number) =>
 			`Showing ${shown} of ${total} ${total === 1 ? 'monitor' : 'monitors'}`
+	},
+	maintenance: {
+		title: 'Maintenance',
+		about:
+			'During a window Noct keeps checking, but sends no down alerts and counts the time as neither up nor down. Alerts about expiring certificates and domains are still sent.',
+		add: 'Add window',
+		editTitle: 'Edit maintenance window',
+		empty:
+			'No maintenance windows. Add one before planned work, so that it causes no false alerts.',
+		loadFailed: 'Could not load the maintenance windows',
+		groups: { active: 'Active now', upcoming: 'Upcoming', past: 'Past' },
+		states: { active: 'Active', upcoming: 'Upcoming', past: 'Ended' },
+		showPast: (n: number) => `Show all (${n})`,
+		actionsFor: (name: string) => `Actions for ${name}`,
+		weekly: (days: string | null, hours: string, zone: string) =>
+			`Every ${days ?? 'day'} ${hours} ${zone}`,
+		nextDay: (hours: string) => `${hours} (next day)`,
+		lastDay: (date: string) => `until ${date}`,
+		next: (at: string) => `next: ${at}`,
+		nextLocal: (at: string) => `next: ${at} your time`,
+		covers: {
+			all: (n: number) => `covers all monitors (${n})`,
+			tag: (tag: string, n: number) =>
+				`covers ${n} ${n === 1 ? 'monitor' : 'monitors'} tagged #${tag}`,
+			names: (names: string) => `covers ${names}`,
+			monitors: (n: number) => `covers ${n} monitors`,
+			none: 'covers no monitors'
+		},
+		until: (at: string) => `until ${at}`,
+		untilLong: (at: string) => `Maintenance until ${at}`,
+		upcoming: (name: string, at: string) => `Next maintenance: ${name}, starts ${at}`,
+		lastFailed: 'Last check failed',
+		lastFailedWhy: (message: string) => `Last check failed: ${message}`,
+		quiet: (n: number) => `${n} ${n === 1 ? 'monitor' : 'monitors'} in maintenance`,
+		start: {
+			action: 'Start maintenance',
+			title: (name: string) => `Maintenance for ${name}`,
+			titleMany: (n: number) => `Maintenance for ${n} monitors`,
+			body: 'Starts now. Until it ends, no down alerts are sent and the time does not count in uptime.',
+			length: 'How long',
+			custom: 'Custom',
+			minutes: 'Minutes',
+			range: 'Enter 1 to 10080 minutes (7 days)',
+			ends: (at: string) => `Ends at ${at}`,
+			confirm: 'Start',
+			name: 'Maintenance'
+		},
+		end: {
+			action: 'End now',
+			menu: 'End maintenance',
+			title: (name: string) => `End “${name}” now?`,
+			body: 'This applies to every monitor in the window. Noct checks them at once, and one that still fails sends its alert after its usual retries. A weekly window starts again next time.',
+			failed: 'Could not end it. Try again.'
+		},
+		deleteTitle: (name: string) => `Delete “${name}”?`,
+		deleteBody:
+			'If it is active, it ends at once and Noct checks its monitors. Past results stay as they are.',
+		form: {
+			name: 'Name',
+			namePlaceholder: 'e.g. Server updates',
+			target: 'Monitors it covers',
+			targets: {
+				monitors: 'Chosen monitors',
+				tag: 'Every monitor with a tag',
+				all: 'All monitors'
+			},
+			targetHint: 'Monitors that are added or tagged later are covered too',
+			tag: 'Tag',
+			noTags: 'No monitor has a tag yet',
+			searchMonitors: 'Search monitors',
+			chosen: (n: number) => `${n} chosen`,
+			noMatch: 'No monitors match',
+			when: 'When',
+			types: { once: 'One time', weekly: 'Every week' },
+			startsAt: 'Start',
+			endsAt: 'End',
+			localZone: (zone: string) => `In this device’s time zone (${zone})`,
+			days: 'Days',
+			startTime: 'Start time',
+			duration: 'Length (minutes)',
+			zone: 'Time zone',
+			zoneHint: 'The start follows the clock of this zone, through daylight saving too',
+			endDate: 'Last day (optional)',
+			note: 'Note (optional)',
+			needName: 'Enter a name',
+			needTag: 'Choose a tag',
+			needMonitor: 'Choose at least one monitor',
+			needDay: 'Choose at least one day',
+			needDate: 'Enter a date and time',
+			endFirst: 'The end must be after the start'
+		}
 	},
 	bulk: {
 		select: (name: string) => `Select ${name}`,
@@ -1466,7 +1653,8 @@ const en: typeof th = {
 		labels: 'Labels',
 		related: 'Related',
 		beats: 'Latest checks',
-		beatsLegend: 'Full bar = up, short bar = down, outline = paused',
+		beatsLegend:
+			'Full bar = up, short bar = down, short blue bar = failed in maintenance, outline = paused',
 		lasted: 'Lasted',
 		settings: 'Settings',
 		every: 'Check every',

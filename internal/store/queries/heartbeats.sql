@@ -116,3 +116,9 @@ GROUP BY m.id, point, is_current ORDER BY m.id, point, is_current;
 SELECT CAST(sum(h.up) AS INTEGER) AS up, CAST(sum(h.down) AS INTEGER) AS down
 FROM monitors m CROSS JOIN heartbeats_1h h ON h.monitor_id = m.id
 WHERE h.bucket >= @since GROUP BY m.id;
+
+-- name: ClearLatestCounters :exec
+-- A maintenance window that starts or ends resets the counters without a check, and
+-- LatestHeartbeat is where a restart reads them.
+UPDATE heartbeats_raw SET retries = 0, down_count = 0
+WHERE rowid = (SELECT h.rowid FROM heartbeats_raw h WHERE h.monitor_id = ? ORDER BY h.time DESC LIMIT 1);

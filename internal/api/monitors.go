@@ -441,6 +441,7 @@ func (s *Server) toMonitor(ctx context.Context, row store.Monitor) (Monitor, err
 	if err := json.Unmarshal([]byte(row.Tags), &m.Tags); err != nil {
 		return Monitor{}, err
 	}
+	m.Maintenance = s.maintenanceState(row, m.Tags)
 	var dst any
 	switch MonitorType(row.Type) {
 	case Http:
@@ -572,6 +573,7 @@ func (s *Server) summaries(ctx context.Context, rows []store.Monitor) ([]Monitor
 		if err := json.Unmarshal([]byte(row.Tags), &item.Tags); err != nil {
 			return nil, err
 		}
+		item.Maintenance = s.maintenanceState(row, item.Tags)
 		cfg, err := check.Decode(row.Type, row.Config)
 		if err != nil {
 			return nil, err

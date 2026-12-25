@@ -9,6 +9,18 @@ import (
 	"context"
 )
 
+const clearLatestCounters = `-- name: ClearLatestCounters :exec
+UPDATE heartbeats_raw SET retries = 0, down_count = 0
+WHERE rowid = (SELECT h.rowid FROM heartbeats_raw h WHERE h.monitor_id = ? ORDER BY h.time DESC LIMIT 1)
+`
+
+// A maintenance window that starts or ends resets the counters without a check, and
+// LatestHeartbeat is where a restart reads them.
+func (q *Queries) ClearLatestCounters(ctx context.Context, monitorID int64) error {
+	_, err := q.db.ExecContext(ctx, clearLatestCounters, monitorID)
+	return err
+}
+
 const insertHeartbeat = `-- name: InsertHeartbeat :exec
 INSERT INTO heartbeats_raw (monitor_id, time, status, response_ms, message, retries, down_count)
 VALUES (?, ?, ?, ?, ?, ?, ?)

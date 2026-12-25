@@ -25,6 +25,11 @@ import (
 // order as cmd/noct. There is no notify worker, so queued alerts stay countable.
 func boot(t *testing.T, path string) (st *store.Store, r *Runner, w *stats.Writer, stop func()) {
 	t.Helper()
+	return bootWith(t, path, check.NewChecker(nil, nil).Probe)
+}
+
+func bootWith(t *testing.T, path string, probe Probe) (st *store.Store, r *Runner, w *stats.Writer, stop func()) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	st, err := store.Open(ctx, path)
 	if err != nil {
@@ -33,7 +38,7 @@ func boot(t *testing.T, path string) (st *store.Store, r *Runner, w *stats.Write
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	w = stats.NewWriter(st, log, nil)
 	go w.Run()
-	r = New(ctx, st, w, check.NewChecker(nil, nil).Probe, log)
+	r = New(ctx, st, w, probe, log)
 	if err := r.Start(); err != nil {
 		t.Fatal(err)
 	}

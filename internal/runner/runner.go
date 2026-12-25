@@ -4,6 +4,8 @@ package runner
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/check"
+	"github.com/FlukeJirayu/NOCT/internal/maintenance"
 	"github.com/FlukeJirayu/NOCT/internal/monitor"
 	"github.com/FlukeJirayu/NOCT/internal/notify"
 	"github.com/FlukeJirayu/NOCT/internal/scheduler"
@@ -35,11 +38,20 @@ type Runner struct {
 	log   *slog.Logger
 	ctx   context.Context // server lifetime; never a request context
 
+	// OnMaintenance, if set before Start, hears which monitors a maintenance window started or
+	// stopped covering, once that is in the database.
+	OnMaintenance func(ids []int64)
+
 	mu        sync.Mutex
 	live      map[int64]*live
-	lastCheck time.Time // when a check last completed, for any monitor
+	lastCheck time.Time            // when a check last completed, for any monitor
+	windows   []maintenance.Window // replaced as a whole, never changed
+	flipped   map[int64]bool       // not yet given to OnMaintenance
 
-	done chan struct{} // closed when the scheduler has stopped
+	reload sync.Mutex    // held from reading the windows to setting them
+	poke   chan struct{} // wakes watchWindows
+
+	done chan struct{} // closed when the scheduler and watchWindows have stopped
 }
 
 // live is one monitor's settings and engine state. Checks run unlocked; gen changes on every
@@ -56,6 +68,11 @@ type live struct {
 	// due is when the next check should start, zero while none is scheduled. Guarded by
 	// Runner.mu, not mu, which stays locked while the writer is stuck.
 	due time.Time
+
+	tags []string
+	// inWindow: a maintenance window covers this monitor, as of synced. See sync.
+	inWindow bool
+	synced   time.Time
 }
 
 const workers = 50 // concurrent checks
@@ -66,7 +83,7 @@ const stallAfter = 3 * time.Minute
 
 // New makes a runner that lives until ctx ends. Call Start before any other method.
 func New(ctx context.Context, st *store.Store, w *stats.Writer, probe Probe, log *slog.Logger) *Runner {
-	r := &Runner{ctx: ctx, st: st, w: w, probe: probe, log: log, live: map[int64]*live{}, done: make(chan struct{})}
+	r := &Runner{ctx: ctx, st: st, w: w, probe: probe, log: log, live: map[int64]*live{}, flipped: map[int64]bool{}, poke: make(chan struct{}, 1), done: make(chan struct{})}
 	r.sched = scheduler.New(r.run, workers, r.fallback, log)
 	return r
 }
@@ -78,7 +95,14 @@ func (r *Runner) Start() error {
 	if err != nil {
 		return err
 	}
-	go func() { r.sched.Run(ctx); close(r.done) }()
+	if r.windows, err = r.loadWindows(ctx); err != nil {
+		return err
+	}
+	watched := make(chan struct{})
+	defer func() {
+		go func() { r.watchWindows(); close(watched) }()
+	}()
+	go func() { r.sched.Run(ctx); <-watched; close(r.done) }()
 	for _, row := range rows {
 		state, err := stats.LoadState(ctx, store.New(r.st.R), row)
 		if err != nil {
@@ -88,6 +112,14 @@ func (r *Runner) Start() error {
 		if err != nil {
 			r.log.Error("monitor config", "monitor", row.ID, "err", err)
 			continue
+		}
+		// As of the last check, so that the first sync sees a window that ended while Noct was
+		// not running.
+		l.inWindow = state.Status == monitor.Maintenance
+		if beat, err := store.New(r.st.R).LatestHeartbeat(ctx, row.ID); err == nil {
+			l.synced = time.UnixMilli(beat.Time)
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
 		}
 		r.mu.Lock()
 		r.live[row.ID] = l
@@ -111,7 +143,9 @@ func newLive(row store.Monitor, state monitor.State) (*live, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &live{row: row, cfg: cfg, state: state, lastPush: time.Now()}, nil
+	now := time.Now()
+	l := &live{row: row, cfg: cfg, state: state, lastPush: now, synced: now}
+	return l, json.Unmarshal([]byte(row.Tags), &l.tags)
 }
 
 // firstDelay is when a new, resumed or reset monitor is first checked: at once, except push,
@@ -186,6 +220,10 @@ func (r *Runner) job(ctx context.Context, id int64) time.Duration {
 		return time.Minute // deleted; the scheduler already dropped it
 	}
 	l.mu.Lock()
+	if r.sync(l) { // a window just ended, and that check is on its way: two would be two failures
+		defer l.mu.Unlock()
+		return l.retryAware()
+	}
 	row, cfg, gen := l.row, l.cfg, l.gen
 	if row.Type == "push" {
 		defer l.mu.Unlock()
@@ -201,7 +239,9 @@ func (r *Runner) job(ctx context.Context, id int64) time.Duration {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	// Shutdown or a pause/reset/delete during the check: record nothing (no false down).
+	r.sync(l)
+	// Shutdown, a pause/reset/delete or the end of a maintenance window during the check:
+	// record nothing (no false down).
 	if ctx.Err() != nil || l.gen != gen {
 		return l.retryAware()
 	}
@@ -219,18 +259,19 @@ func (l *live) retryAware() time.Duration {
 }
 
 // record runs the engine on one result and queues the beat; it returns the next delay.
-// skipRetries makes a failure confirm at once (push with status=down). Call with l.mu held.
+// skipRetries makes a failure confirm at once (push with status=down). Call with l.mu held, after
+// sync.
 func (r *Runner) record(l *live, at time.Time, res check.Result, skipRetries bool) time.Duration {
 	out := monitor.Next(l.state, monitor.Config{
 		Retries: int(l.row.Retries), ResendEveryChecks: int(l.row.ResendEvery), UpsideDown: l.row.UpsideDown != 0,
-	}, monitor.Result{OK: res.OK, SkipRetries: skipRetries})
+	}, monitor.Result{OK: res.OK, SkipRetries: skipRetries, Maintenance: l.inWindow})
 	l.state = out.State
 	r.w.Add(stats.Beat{
 		MonitorID: l.row.ID, Time: at, Status: out.State.Status, ResponseMs: res.ResponseMs, Message: res.Message,
 		Retries: out.State.Retries, DownCount: out.State.DownCount,
 		StatusChanged: out.StatusChanged, Change: out.Change,
 		Alert: out.Alert, Subject: notify.Monitor{ID: l.row.ID, Name: l.row.Name, Type: l.row.Type, Target: l.cfg.Target()},
-		Cert: res.Cert, CertAlert: l.cfg.HTTP != nil && l.cfg.HTTP.CertExpiryAlert,
+		Cert: res.Cert, CertAlert: l.cfg.HTTP != nil && l.cfg.HTTP.CertExpiryAlert, Maintenance: l.inWindow,
 	})
 	return l.retryAware()
 }
@@ -247,6 +288,7 @@ func (r *Runner) Push(id int64, up bool, msg string, responseMs *int) error {
 	if r.get(id) != l || l.row.Type != "push" || l.state.Status == monitor.Paused {
 		return ErrNotFound
 	}
+	r.sync(l)
 	now := time.Now()
 	l.lastPush = now
 	r.record(l, now, check.Result{OK: up, Message: msg, ResponseMs: responseMs}, !up)
@@ -313,7 +355,9 @@ func (r *Runner) Updated(ctx context.Context, row store.Monitor, reset bool) err
 		return err
 	}
 	l.mu.Lock()
-	l.row, l.cfg = row, fresh.cfg
+	r.sync(l) // with the old tags: the new ones say nothing about the time before
+	l.row, l.cfg, l.tags = row, fresh.cfg, fresh.tags
+	r.sync(l)
 	l.mu.Unlock()
 	if !reset {
 		return nil
@@ -357,6 +401,7 @@ func (r *Runner) transition(ctx context.Context, id int64, apply func(*live) (mo
 		return err
 	}
 	l.state = out.State
+	l.inWindow, l.synced = false, now // the next sync starts over
 	l.row.Status = string(out.State.Status)
 	if schedule {
 		l.lastPush = now // a resumed or reset push monitor gets a fresh window

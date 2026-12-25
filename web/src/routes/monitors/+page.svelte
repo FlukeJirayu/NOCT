@@ -15,9 +15,11 @@
 	import { Causes } from '#lib/causes.svelte.js';
 	import BulkBar from '#lib/components/bulk-bar.svelte';
 	import DeleteMonitorDialog from '#lib/components/delete-monitor-dialog.svelte';
+	import EndMaintenanceDialog from '#lib/components/end-maintenance-dialog.svelte';
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import MonitorRow, { columns } from '#lib/components/monitor-row.svelte';
+	import StartMaintenanceDialog from '#lib/components/start-maintenance-dialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -26,6 +28,7 @@
 	import {
 		alertsNobody,
 		filterMonitors,
+		hasStatus,
 		inOrder,
 		nextSort,
 		noFilters,
@@ -45,6 +48,10 @@
 
 	let deleting = $state<{ id: number; name: string } | null>(null);
 	let deleteOpen = $state(false);
+	let starting = $state.raw<{ id: number; name: string }[]>([]);
+	let startOpen = $state(false);
+	let ending = $state.raw<{ windowId: number; name: string } | null>(null);
+	let endOpen = $state(false);
 	const wide = new MediaQuery('min-width: 64rem'); // Tailwind's lg: a table, not cards
 
 	// The filters and the sort order. They are also in the URL, so Back and a reload keep them.
@@ -90,7 +97,11 @@
 		)
 	);
 	const tags = $derived([...new Set([...Object.keys(byTag), ...(tag ? [tag] : [])])].sort());
-	const counts = $derived(Object.groupBy(monitors.items, (m) => m.status));
+	const counts = $derived(
+		Object.fromEntries(
+			statuses.map((s) => [s, monitors.items.filter((m) => hasStatus(m, s)).length])
+		)
+	);
 	const byType = $derived(Object.groupBy(monitors.items, (m) => m.type));
 	const types = $derived(
 		(Object.keys(t.typeShort) as (keyof typeof t.typeShort)[]).filter(
@@ -302,7 +313,7 @@
 						onclick={() => show({ status: status === s ? null : s })}
 					>
 						<Icon class={statusLook[s].cls} aria-hidden="true" />
-						{t.status[s]} <span class="tabular-nums">{counts[s]?.length ?? 0}</span>
+						{t.status[s]} <span class="tabular-nums">{counts[s]}</span>
 					</Button>
 				{/each}
 			</div>
@@ -471,6 +482,15 @@
 								(ticked = on ? [...ticked, m.id] : ticked.filter((x) => x !== m.id))}
 							ontoggle={() => toggle(m.id, m.name, m.status === 'paused')}
 							onpin={() => togglePin(m.id, m.name, !m.pinned)}
+							onmaintenance={() => {
+								if (m.maintenance?.active) {
+									ending = m.maintenance;
+									endOpen = true;
+								} else {
+									starting = [{ id: m.id, name: m.name }];
+									startOpen = true;
+								}
+							}}
 							ondelete={() => {
 								deleting = { id: m.id, name: m.name };
 								deleteOpen = true;
@@ -494,4 +514,8 @@
 {#if deleting}
 	{const { id, name } = $derived(deleting)}
 	<DeleteMonitorDialog {name} bind:open={deleteOpen} ondelete={() => deleteMonitor(id)} />
+{/if}
+<StartMaintenanceDialog bind:open={startOpen} targets={starting} />
+{#if ending}
+	<EndMaintenanceDialog bind:open={endOpen} windowId={ending.windowId} name={ending.name} />
 {/if}
