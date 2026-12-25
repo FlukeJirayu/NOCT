@@ -936,6 +936,20 @@ about at most 50 monitors at a time, so with more docker monitors than that, or 
 timeouts, it takes longer until Docker counts as unreachable: with 120 monitors and timeouts of
 60 seconds about 5 minutes.
 
+Some orders of events make these times longer or the alert less exact:
+
+- A request that began before Docker's latest answer and ends without one says nothing about the
+  time after that answer. Noct asks again about that monitor before Docker counts as unreachable.
+- If the container list answers after the monitors went without an answer, Docker is not away:
+  the alert then comes after the 2 minutes of the second row, not after 20 seconds.
+- A monitor that has its own alert is asked about once a minute. With one of those, the alert
+  that Docker is unreachable can take up to a minute longer.
+- Answers to the container list count for the 90 seconds too. With long intervals, Docker can
+  count as back while Noct has not asked about a container again; the next check without an
+  answer begins a new silence.
+- The number of docker monitors in the alert is the number at that moment. Channels that are told
+  at different moments, such as after a maintenance window, can get different numbers.
+
 So a docker monitor that keeps failing always has an alert that is open: its own, or the one for
 Docker. With an interval of 60 seconds, a timeout of 10 seconds and one retry that takes about 12
 minutes at worst, and usually much less. Only when Docker goes away again within 10 minutes of the
