@@ -1,6 +1,7 @@
 import Activity from '@lucide/svelte/icons/activity';
 import Bell from '@lucide/svelte/icons/bell';
 import Container from '@lucide/svelte/icons/container';
+import Globe from '@lucide/svelte/icons/globe';
 import History from '@lucide/svelte/icons/history';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 import MemoryStick from '@lucide/svelte/icons/memory-stick';
@@ -50,6 +51,12 @@ export const navGroups = [
 				under: '/notifications/',
 				label: t.nav.notifications,
 				icon: Bell
+			},
+			{
+				href: resolve('/status-page'),
+				under: '/status-page/',
+				label: t.nav.statusPage,
+				icon: Globe
 			},
 			{ href: resolve('/settings'), under: '/settings/', label: t.nav.settings, icon: Settings }
 		]
