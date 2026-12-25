@@ -227,14 +227,14 @@ func seedMarked(t *testing.T, c *client) (listed, unlisted int64) {
 		now := time.Now()
 		for _, q := range []string{
 			"UPDATE monitors SET cert_issuer = 'zqmarker-ca', auto_containers = '[\"zqmarker-container\"]' WHERE id = ?1",
-			"INSERT INTO status_changes VALUES (?1, 1, 'down', 'up', 'zqmarker-error 503')",
-			"INSERT INTO heartbeats_raw VALUES (?1, 1, 'down', 48123, 'zqmarker-error 503', 0, 0)",
+			"INSERT INTO status_changes (monitor_id, time, status, previous_status, message) VALUES (?1, 1, 'down', 'up', 'zqmarker-error 503')",
+			"INSERT INTO heartbeats_raw (monitor_id, time, status, response_ms, message, retries, down_count) VALUES (?1, 1, 'down', 48123, 'zqmarker-error 503', 0, 0)",
 		} {
 			if _, err := db.Exec(q, mon.Id); err != nil {
 				t.Fatalf("%s: %v", q, err)
 			}
 		}
-		if _, err := db.Exec("INSERT INTO heartbeats_1h VALUES (?, ?, 5, 5, 0, 48123, 48123, 48123)", mon.Id, floorMs(now.Add(-48*time.Hour), time.Hour)); err != nil {
+		if _, err := db.Exec("INSERT INTO heartbeats_1h (monitor_id, bucket, up, down, maintenance, avg_ms, min_ms, max_ms) VALUES (?, ?, 5, 5, 0, 48123, 48123, 48123)", mon.Id, floorMs(now.Add(-48*time.Hour), time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 		if err := c.store().EndIncident(context.Background(), store.EndIncidentParams{MonitorID: mon.Id, At: now.UnixMilli()}); err != nil {
