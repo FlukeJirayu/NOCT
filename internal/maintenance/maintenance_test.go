@@ -1,9 +1,13 @@
 package maintenance
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"math/rand/v2"
+	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 	_ "time/tzdata"
@@ -226,5 +230,38 @@ func TestNewRefuses(t *testing.T) {
 		if _, err := New(store.MaintenanceWindow{Kind: Weekly, Zone: &zone, StartTime: new("01:00"), Days: new(`["sun"]`), DurationMin: new(int64(1))}, nil); err == nil {
 			t.Errorf("time zone %q was accepted", zone)
 		}
+	}
+}
+
+// The same names on every machine, whatever zone files it has.
+func TestZones(t *testing.T) {
+	for _, name := range []string{"Asia/Bangkok", "Asia/Calcutta", "America/Argentina/Buenos_Aires", "UTC"} {
+		if z, err := LoadZone(name); err != nil || z.String() != name {
+			t.Errorf("%s = %v, %v", name, z, err)
+		}
+	}
+	for _, name := range []string{"", "Local", "asia/bangkok", "ASIA/BANGKOK", "utc", "posixrules", "posix/UTC", "zone.tab", "Asia", "../UTC", "UTC\nGMT"} {
+		if z, err := LoadZone(name); err == nil {
+			t.Errorf("%q = %v, want an error", name, z)
+		}
+	}
+
+	root, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(strings.TrimSpace(string(root)), "lib/time/zoneinfo.zip")
+	embedded, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = embedded.Close() }()
+	var want []string
+	for _, f := range embedded.File {
+		want = append(want, f.Name)
+	}
+	slices.Sort(want)
+	if !slices.Equal(strings.Fields(zones), want) {
+		t.Errorf("zones.txt is not the list of this Go version: unzip -Z1 %s | LC_ALL=C sort > internal/maintenance/zones.txt", path)
 	}
 }

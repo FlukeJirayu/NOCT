@@ -4,9 +4,11 @@ package maintenance
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/store"
@@ -72,10 +74,15 @@ func New(row store.MaintenanceWindow, monitorIDs []int64) (Window, error) {
 	return w, nil
 }
 
-// LoadZone accepts only names from the IANA database: "" and "Local" would change their meaning
-// with the machine.
+// zones lists the time zones that Go embeds in the binary. TestZones says how to update it.
+//
+//go:embed zones.txt
+var zones string
+
+// LoadZone accepts only names from the IANA database, spelled as there. time.LoadLocation alone
+// depends on the machine: it takes "Local", and where file names ignore case also "asia/bangkok".
 func LoadZone(name string) (*time.Location, error) {
-	if name == "" || name == "Local" {
+	if !slices.Contains(strings.Fields(zones), name) {
 		return nil, fmt.Errorf("%q is not an IANA time zone", name)
 	}
 	return time.LoadLocation(name)
