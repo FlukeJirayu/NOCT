@@ -32,6 +32,9 @@ const (
 	maxPublicSpans       = 5000
 	maxPublicMaintenance = 50
 	maxPublicOutageDays  = 366
+	// maxPublicJoins is how many outages from before the days of the page are read at a time,
+	// and how many times, to join them with one that is on it.
+	maxPublicJoins = 100
 	// maxPublicOutages bounds the work for one answer. More outages than this in 90 days, of the
 	// monitors on the page together, means one every 3 minutes: the oldest are not counted then.
 	maxPublicOutages = 50000
@@ -170,20 +173,49 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 	// that then overlap or touch are one, so that no minute counts twice.
 	outages := make([][]publicOutage, len(rows))
 	oldest := firstDay
-	for _, in := range incidents {
-		i, ok := position[in.MonitorID]
-		o := publicOutage{start: time.UnixMilli(in.StartedAt).UTC().Truncate(time.Minute), end: horizon, ongoing: in.EndedAt == nil}
-		if !ok || !o.start.Before(horizon) { // or the clock was set back
-			continue
+	add := func(i int, started int64, ended *int64) {
+		o := publicOutage{start: time.UnixMilli(started).UTC().Truncate(time.Minute), end: horizon, ongoing: ended == nil}
+		if !o.start.Before(horizon) { // the clock was set back
+			return
 		}
-		if in.EndedAt != nil {
-			if o.end = time.UnixMilli(*in.EndedAt).UTC().Truncate(time.Minute); o.end.Before(o.start.Add(time.Minute)) {
+		if ended != nil {
+			if o.end = time.UnixMilli(*ended).UTC().Truncate(time.Minute); o.end.Before(o.start.Add(time.Minute)) {
 				o.end = o.start.Add(time.Minute)
 			}
 		}
 		outages[i] = append(outages[i], o)
 		if o.start.Before(oldest) {
 			oldest = o.start
+		}
+	}
+	for _, in := range incidents {
+		if i, ok := position[in.MonitorID]; ok {
+			add(i, in.StartedAt, in.EndedAt)
+		}
+	}
+	// An outage that began before the days of the page may be one with outages that ended
+	// before them. Those are read too, as far as they join, so that it keeps its start.
+	for i, row := range rows {
+		before := firstDay
+		for range maxPublicJoins {
+			first := before
+			for _, o := range outages[i] {
+				if o.start.Before(first) {
+					first = o.start
+				}
+			}
+			if !first.Before(before) {
+				break
+			}
+			earlier, err := q.StatusPageIncidentsBefore(ctx, store.StatusPageIncidentsBeforeParams{
+				MonitorID: row.MonitorID, Since: first.Add(-time.Minute).UnixMilli(), Before: before.UnixMilli(), Max: maxPublicJoins})
+			if err != nil {
+				return PublicStatus{}, err
+			}
+			for _, in := range earlier {
+				add(i, in.StartedAt, in.EndedAt)
+			}
+			before = first.Add(-time.Minute)
 		}
 	}
 	// The occurrences of a window, also before the days of the page: an outage that began

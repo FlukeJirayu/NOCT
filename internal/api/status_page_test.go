@@ -818,3 +818,30 @@ func TestPublicStatusRunningMinute(t *testing.T) {
 		}
 	}
 }
+
+// An outage that is joined with one before it keeps its start when the first of the two ends
+// before the days of the page.
+func TestPublicStatusJoinsAcrossTheFirstDay(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("flap then down")
+	c.publish(publicEntry(id, "Shop"))
+	q := c.store().Queries
+	today := time.Now().UTC().Truncate(oneDay)
+	edge := today.AddDate(0, 0, -89)                                 // the first day of the page of today
+	outage(t, q, id, edge.Add(-5*time.Hour), edge.Add(-4*time.Hour)) // not part of it
+	// Down for an hour twice with half a minute between, then again half a minute later, until now.
+	outage(t, q, id, edge.Add(-3*time.Hour), edge.Add(-2*time.Hour+10*time.Second))
+	outage(t, q, id, edge.Add(-2*time.Hour+40*time.Second), edge.Add(-time.Hour+10*time.Second))
+	if err := q.StartIncident(context.Background(), store.StartIncidentParams{MonitorID: id, StartedAt: edge.Add(-time.Hour + 40*time.Second).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	for n := -91; n <= 0; n++ {
+		c.hourly(id, today.AddDate(0, 0, n), 0, 1, 0)
+	}
+	yesterday, now := c.build(today.Add(-12*time.Hour)), c.build(today.Add(12*time.Hour))
+	a, b := yesterday.Incidents[0], now.Incidents[0]
+	if !a.StartedAt.Equal(edge.Add(-3*time.Hour)) || !b.StartedAt.Equal(a.StartedAt) || b.DurationMinutes != a.DurationMinutes+24*60 {
+		t.Errorf("the outage began at %s with %d minutes yesterday, and at %s with %d today, want the same start and a day more",
+			a.StartedAt.Format(time.RFC3339), a.DurationMinutes, b.StartedAt.Format(time.RFC3339), b.DurationMinutes)
+	}
+}

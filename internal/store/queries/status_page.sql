@@ -35,3 +35,12 @@ SELECT i.monitor_id, i.started_at, i.ended_at
 FROM status_page_entries e CROSS JOIN incidents i INDEXED BY incidents_monitor_started ON i.monitor_id = e.monitor_id
 WHERE i.ended_at >= CAST(@since AS INTEGER) OR i.ended_at IS NULL
 ORDER BY i.ended_at IS NOT NULL, i.started_at DESC, i.id DESC LIMIT @max;
+
+-- name: StatusPageIncidentsBefore :many
+-- The outages of a monitor that ended from since to before: those that the page may have to
+-- join with one that began before its days.
+SELECT i.started_at, i.ended_at
+FROM incidents i INDEXED BY incidents_monitor_started
+WHERE i.monitor_id = @monitor_id AND i.started_at < CAST(@before AS INTEGER)
+    AND i.ended_at >= CAST(@since AS INTEGER) AND i.ended_at < CAST(@before AS INTEGER)
+ORDER BY i.started_at DESC LIMIT @max;
