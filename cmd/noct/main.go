@@ -169,7 +169,7 @@ func main() {
 	mux.Handle("/metrics", server.Metrics())
 	base := cfg.BasePath()
 	if ui := web.FS(); ui != nil {
-		h, err := webui.Handler(ui, base)
+		h, err := webui.Handler(ui, base, server.PublicPage)
 		if err != nil {
 			log.Error("web UI", "err", err)
 			os.Exit(1)

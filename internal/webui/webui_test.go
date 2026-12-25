@@ -2,10 +2,15 @@ package webui
 
 import (
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/FlukeJirayu/NOCT/web"
 )
+
+func pageOff() (enabled, searchable bool) { return false, false }
 
 func TestHandler(t *testing.T) {
 	fsys := fstest.MapFS{
@@ -13,7 +18,7 @@ func TestHandler(t *testing.T) {
 		"robots.txt":                 {Data: []byte("User-agent: *")},
 		"_app/immutable/entry/a1.js": {Data: []byte("js")},
 	}
-	h, err := Handler(fsys, "")
+	h, err := Handler(fsys, "", pageOff)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +53,7 @@ func TestHandlerBasePath(t *testing.T) {
 		"index.html":                    {Data: []byte(page)},
 		"_app/immutable/entry/start.js": {Data: []byte("js")},
 	}
-	h, err := Handler(fsys, "/noct")
+	h, err := Handler(fsys, "/noct", pageOff)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +76,45 @@ func TestHandlerBasePath(t *testing.T) {
 	}
 
 	// A build without the markers must fail at startup, not serve a page that cannot load.
-	if _, err := Handler(fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}}, "/noct"); err == nil {
+	if _, err := Handler(fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}}, "/noct", pageOff); err == nil {
 		t.Error("no error for an index.html without base path markers")
+	}
+}
+
+// Off, /status must not differ from a path that nobody has heard of.
+func TestHandlerStatusPage(t *testing.T) {
+	var enabled, searchable bool
+	h, err := Handler(fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}}, "", func() (bool, bool) { return enabled, searchable })
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(method, path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+		return rec
+	}
+	for _, method := range []string{"GET", "HEAD", "POST"} {
+		page, unknown := get(method, "/status"), get(method, "/nobody-knows")
+		if page.Code != unknown.Code || page.Body.String() != unknown.Body.String() || !reflect.DeepEqual(page.Header(), unknown.Header()) {
+			t.Errorf("%s /status while off = %d %v, an unknown path = %d %v", method, page.Code, page.Header(), unknown.Code, unknown.Header())
+		}
+	}
+
+	enabled = true
+	page := get("GET", "/status")
+	if page.Code != 200 || page.Body.String() != string(web.StatusPage) || strings.Contains(page.Body.String(), "/_app/") {
+		t.Errorf("the page is not the public one: %d %.200s", page.Code, page.Body)
+	}
+	for name, want := range map[string]string{"X-Robots-Tag": "noindex", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", "Set-Cookie": ""} {
+		if got := page.Header().Get(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	if strings.Contains(get("GET", "/monitors").Header().Get("X-Robots-Tag"), "noindex") {
+		t.Error("another page got the header of the status page")
+	}
+	searchable = true
+	if got := get("GET", "/status").Header().Get("X-Robots-Tag"); got != "" {
+		t.Errorf("X-Robots-Tag = %q on a page that may be listed", got)
 	}
 }
