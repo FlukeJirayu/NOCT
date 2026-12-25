@@ -25,10 +25,13 @@ const (
 	publicDays         = 90
 	publicIncidentDays = 14
 	maxPublicIncidents = 100
-	// maxPublicSpans is how many occurrences of maintenance windows count for one entry, and
-	// maxPublicMaintenance how many are on the page: the next ones.
+	// maxPublicSpans is how many separate times of maintenance within the outages of one entry
+	// are left out of them, the latest ones, and maxPublicMaintenance how many windows are on
+	// the page: the next ones. maxPublicOutageDays is how far back maintenance is looked for in
+	// an outage that is older than the days on the page. The README names all three.
 	maxPublicSpans       = 5000
 	maxPublicMaintenance = 50
+	maxPublicOutageDays  = 366
 	// maxPublicOutages bounds the work for one answer. More outages than this in 90 days, of the
 	// monitors on the page together, means one every 3 minutes: the oldest are not counted then.
 	maxPublicOutages = 50000
@@ -158,15 +161,15 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 	}
 	out.Status = publicOverall(out.Entries)
 
-	// The end of today, as far as it has come: a minute at least, so that it has a length.
-	horizon := now
-	if first := today.Add(time.Minute); horizon.Before(first) {
-		horizon = first
-	}
+	// The end of today, as far as it has come: with the minute that is running, because outages
+	// are known to the minute. So one that is over never ends after the day does, and one that
+	// goes on has the minutes that began.
+	horizon := now.UTC().Truncate(time.Minute).Add(time.Minute)
 	// What visitors may know of the outages: to the minute, because the exact times of the checks
 	// would tell their interval, and a minute at least, so that each is downtime too. Outages
 	// that then overlap or touch are one, so that no minute counts twice.
 	outages := make([][]publicOutage, len(rows))
+	oldest := firstDay
 	for _, in := range incidents {
 		i, ok := position[in.MonitorID]
 		o := publicOutage{start: time.UnixMilli(in.StartedAt).UTC().Truncate(time.Minute), end: horizon, ongoing: in.EndedAt == nil}
@@ -179,10 +182,22 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 			}
 		}
 		outages[i] = append(outages[i], o)
+		if o.start.Before(oldest) {
+			oldest = o.start
+		}
+	}
+	// The occurrences of a window, also before the days of the page: an outage that began
+	// earlier is listed with its whole length. Only of windows that cover an entry with outages.
+	if limit := horizon.Add(-maxPublicOutageDays * oneDay); oldest.Before(limit) {
+		oldest = limit
 	}
 	spans := make([][]maintenance.Span, len(windows))
-	for k, w := range windows {
-		spans[k] = w.Spans(firstDay, horizon)
+	known := make([]bool, len(windows))
+	spansOf := func(k int) []maintenance.Span {
+		if !known[k] {
+			spans[k], known[k] = windows[k].Spans(oldest, horizon), true
+		}
+		return spans[k]
 	}
 
 	// Uptime is time without an outage, and not the share of checks that passed: a number that
@@ -194,13 +209,6 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 		if len(outages[i]) == 0 {
 			continue
 		}
-		var quiet []maintenance.Span // newest windows first, if there are too many
-		for k := len(windows) - 1; k >= 0 && len(quiet) < maxPublicSpans; k-- {
-			if len(spans[k]) > 0 && windows[k].Covers(row.MonitorID, tags[i]) {
-				quiet = append(quiet, spans[k]...)
-			}
-		}
-		quiet = joined(quiet)
 		slices.SortFunc(outages[i], func(a, b publicOutage) int { return a.start.Compare(b.start) })
 		var merged []publicOutage
 		for _, o := range outages[i] {
@@ -213,6 +221,21 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 			}
 			merged = append(merged, o)
 		}
+		// The maintenance within these outages. If that is more than maxPublicSpans separate
+		// times, the latest count, so that what the page says about now is right.
+		var quiet []maintenance.Span
+		for k := range windows {
+			if !windows[k].Covers(row.MonitorID, tags[i]) {
+				continue
+			}
+			for _, span := range spansOf(k) {
+				if during(span, merged) {
+					quiet = append(quiet, span)
+				}
+			}
+		}
+		quiet = joined(quiet)
+		quiet = quiet[max(0, len(quiet)-maxPublicSpans):]
 		for _, o := range merged {
 			o.entry = i
 			if o.end.After(horizon) {
@@ -323,6 +346,17 @@ func joined(spans []maintenance.Span) (out []maintenance.Span) {
 		out = append(out, s)
 	}
 	return out
+}
+
+// during reports whether span overlaps one of the outages, which are in order and apart.
+func during(span maintenance.Span, outages []publicOutage) bool {
+	n, _ := slices.BinarySearchFunc(outages, span.Start, func(o publicOutage, t time.Time) int {
+		if o.end.After(t) {
+			return 1
+		}
+		return -1
+	})
+	return n < len(outages) && outages[n].start.Before(span.End)
 }
 
 // without is what is left of span outside the windows, which are joined.

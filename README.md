@@ -805,7 +805,7 @@ that you choose work, and nothing about how or where they run. It is off until y
   retried is not shown as down.
 - The uptime on the page is the share of time without an outage, with outages counted to the
   minute, and as a minute at least. Outages that fall into the same minute are one outage on
-  the page. It is not the share of checks that passed, which you see
+  the page, and one that is going on counts up to the end of the minute that is running. It is not the share of checks that passed, which you see
   when you are logged in, so the two numbers differ a little. A day is left out when Noct has no
   result of the service on it, nor on the day before.
 - While Noct cannot run its checks, every service shows "No data" and not its last status.
@@ -823,7 +823,12 @@ that you choose work, and nothing about how or where they run. It is off until y
 - While the page is off, `/status` and its API path answer as any address that does not exist.
 
 Noct works the page out at most once in 15 seconds, however many visitors there are. Browsers and
-proxies may keep the data for the same 15 seconds, so a change can take that long to show.
+proxies may keep the data for another 15 seconds, so a change can take 30 seconds to show.
+
+The numbers have limits that you will hardly meet. With more than 50,000 outages of the listed
+services in 90 days, the oldest are not counted. Within the outages of one service, at most the
+5000 latest separate times of maintenance are left out. And in an outage that has lasted more than
+366 days, maintenance before those days still counts as downtime.
 
 The page reads only `GET /api/v1/public/status`, which you can use too. It needs no login and sets
 no cookie. The settings are at `GET` and `PUT /api/v1/status-page`; a read-only API key can read them.

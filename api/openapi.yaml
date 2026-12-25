@@ -2456,8 +2456,8 @@ components:
         durationMinutes:
           type: integer
           description: >
-            From `startedAt` to `endedAt`, or to now, without the time in maintenance windows as
-            they are stored now
+            From `startedAt` to `endedAt`, or while ongoing to the end of the minute that is
+            running, without the time in maintenance windows as they are stored now
 
     PublicStatusDay:
       type: string
@@ -2465,7 +2465,8 @@ components:
       x-enum-varnames: [DayOperational, DayPartial, DayDown]
       description: >
         `operational` without any outage, `down` when outages took 10% of the day or more, else
-        `partial`. Of today, the part that is over. Time in maintenance is no outage
+        `partial`. Of today, the part up to the end of the minute that is running. Time in maintenance
+        is no outage
 
     PublicStatusEntry:
       type: object

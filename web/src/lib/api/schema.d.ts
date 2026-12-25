@@ -1752,11 +1752,11 @@ export interface components {
              * @description To the minute, and a minute after `startedAt` at least. null while the outage is ongoing
              */
             endedAt: string | null;
-            /** @description From `startedAt` to `endedAt`, or to now, without the time in maintenance windows as they are stored now */
+            /** @description From `startedAt` to `endedAt`, or while ongoing to the end of the minute that is running, without the time in maintenance windows as they are stored now */
             durationMinutes: number;
         };
         /**
-         * @description `operational` without any outage, `down` when outages took 10% of the day or more, else `partial`. Of today, the part that is over. Time in maintenance is no outage
+         * @description `operational` without any outage, `down` when outages took 10% of the day or more, else `partial`. Of today, the part up to the end of the minute that is running. Time in maintenance is no outage
          * @enum {string}
          */
         PublicStatusDay: "operational" | "partial" | "down";
