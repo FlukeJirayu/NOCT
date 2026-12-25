@@ -433,6 +433,7 @@ type track struct {
 	lackAt     time.Duration
 	heard      bool          // Docker answered a question about it since lackAt
 	verdict    time.Duration // when the question began that just went without an answer, else -1
+	byQuestion bool          // it alerted alone at a question, and was not checked since
 	down       bool          // the monitor's own alert is open
 	begun      time.Duration // the latest check; -1: none since it started over
 	alone      bool          // it alerted for want of answers, and got none since
@@ -625,7 +626,7 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 				return fmt.Sprintf("R7: the question about monitor %d at %v has status %q and alert %q", e.id, e.at, e.status, e.alert)
 			}
 			if call.answered {
-				k.caught = k.caught || k.lacks > 0
+				k.caught = k.caught || k.lacks > 0 || k.byQuestion
 				k.heard = k.heard || k.lacks > 0
 				// An answer is an answer (R2): while Docker gives one to the watch, the monitor
 				// does not alert for want of answers, also if its checks get none. The README
@@ -661,7 +662,7 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 			if e.status != monitor.Down || e.alert != monitor.AlertDown || k.down || s.inWindow(e.id, call.end) || !mayBeAlone(e.id, call.end) {
 				return fmt.Sprintf("R3: monitor %d is %s at %v (alert %q) after a question without an answer, down before: %v, %d times without one since %v", e.id, e.status, e.at, e.alert, k.down, k.missing, k.missingAt)
 			}
-			k.down, k.alone = true, true
+			k.down, k.alone, k.byQuestion = true, true, true
 			continue
 		}
 		k.verdict = -1
@@ -682,7 +683,7 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 		if k.last >= 0 && !k.caught && s.windowEnd(e.id, e.at) <= k.last && e.at-k.last < k.every-time.Second {
 			return fmt.Sprintf("R7: monitor %d is checked at %v and %v, every %v, for no reason", e.id, k.last, e.at, k.every)
 		}
-		k.last, k.caught = e.at, false
+		k.last, k.caught, k.byQuestion = e.at, false, false
 		if call.answered {
 			k.lacks, k.heard = 0, false
 		} else if k.lacks++; k.lacks == 1 {
@@ -873,13 +874,14 @@ func TestDockerPlays(t *testing.T) {
 	count := func(what string) { mu.Lock(); defer mu.Unlock(); seen[what]++ }
 	t.Run("regressions", func(t *testing.T) {
 		for _, seed := range []uint64{
-			101029,  // an edit during a check longer than the interval: two checks at the same moment
-			332,     // the last monitor without an answer gets one: its beat comes before the news
-			5014,    // the monitor that got the latest answer is being checked, and others lack one
-			9000076, // a window begins at the moment of an alert
-			9200225, // a monitor is edited while another, which alerts alone for its answer, is checked
-			1100046, // Docker answers a question right after the check of the same monitor had no answer
-			1300637, // Docker answers every question about a monitor, and none of its checks
+			101029,    // an edit during a check longer than the interval: two checks at the same moment
+			332,       // the last monitor without an answer gets one: its beat comes before the news
+			5014,      // the monitor that got the latest answer is being checked, and others lack one
+			9000076,   // a window begins at the moment of an alert
+			9200225,   // a monitor is edited while another, which alerts alone for its answer, is checked
+			1100046,   // Docker answers a question right after the check of the same monitor had no answer
+			1300637,   // Docker answers every question about a monitor, and none of its checks
+			982341707, // a monitor that alerted alone at a question is checked when Docker answers about it
 		} {
 			runPlay(t, newPlay(seed), count)
 		}
