@@ -14,8 +14,11 @@ func TestDockerWatchWaitsForAll(t *testing.T) {
 	var w dockerWatch
 	w.missed(1, false, at(0), false)
 	w.missed(2, false, at(5), false)
-	if news, _ := w.missed(1, false, at(20), false); !news.down.Equal(at(0)) {
-		t.Fatalf("after 20 s of silence: %v, want an outage since the first", news)
+	if news, _ := w.missed(1, false, at(20), false); news != (dockerNews{}) {
+		t.Fatalf("after 20 s of silence: %v, but what monitor 2 missed is 15 s old: Docker may be back", news)
+	}
+	if news, _ := w.missed(2, false, at(21), false); !news.down.Equal(at(0)) {
+		t.Fatalf("after 20 s of silence for both: %v, want an outage since the first", news)
 	}
 	for s := 30; s <= 140; s += 10 {
 		if news, _ := w.answered(1, at(s), false); news != (dockerNews{}) {
@@ -126,10 +129,10 @@ func TestDockerWatchLimits(t *testing.T) {
 	if ok := w.told(first[0]); ok {
 		t.Error("the same answer is taken twice")
 	}
-	// A check says more than a question that began before it.
+	// Also when a check of the monitor began since: an answer is an answer (R2).
 	w.begins(first[1].id, at(0))
-	if ok := w.told(first[1]); ok {
-		t.Error("the answer to a question is taken although a check of the monitor began since")
+	if ok := w.told(first[1]); !ok {
+		t.Error("the answer to a question is not taken because a check of the monitor began since")
 	}
 	// And a monitor that was paused and resumed is another one.
 	w = dockerWatch{}
@@ -496,7 +499,86 @@ func TestDockerWatchAsksEveryoneAgainAfterAnAnswer(t *testing.T) {
 		t.Fatalf("%+v: an outage again, but nobody asked about monitors 1 and 2 since Docker answered", news)
 	}
 	w.missed(1, false, at(151), true)
-	if news, _ := w.missed(2, false, at(152), true); news.down.IsZero() {
-		t.Error("no outage although every monitor went without an answer again")
+	if news, _ := w.missed(2, false, at(152), true); !news.down.IsZero() {
+		t.Fatalf("%+v: an outage again, but what monitor 3 missed is from the beginning of the silence", news)
+	}
+	if news, _ := w.missed(3, false, at(153), true); news.down.IsZero() {
+		t.Error("no outage although every monitor went without an answer again, 20 s into the silence")
+	}
+}
+
+// The silence begins when a monitor that had its answers gets none. What a monitor misses that
+// waited already says nothing new, and what the others missed at the beginning of the silence
+// does not confirm it 20 s later: Docker may be back.
+func TestDockerWatchSilenceBeginsWithAnAnsweredMonitor(t *testing.T) {
+	var w dockerWatch
+	for id := int64(1); id <= 3; id++ {
+		w.answered(id, at(80), false)
+	}
+	w.missed(1, false, at(90), false)
+	w.answered(2, at(95), true)
+	w.missed(1, false, at(100), true) // it waited already
+	w.missed(2, false, at(110), false)
+	w.missed(3, false, at(110), false)
+	for id := int64(1); id <= 3; id++ {
+		if news, _ := w.missed(id, false, at(120), true); news != (dockerNews{}) {
+			t.Fatalf("%+v at 120 s, but monitors 2 and 3 had their answers until 110 s", news)
+		}
+	}
+	w.missed(1, false, at(130), true)
+	w.missed(2, false, at(130), true)
+	if news, _ := w.missed(3, false, at(130), true); !news.down.Equal(at(110)) {
+		t.Errorf("%+v at 130 s, want an outage since 110 s", news)
+	}
+}
+
+// One monitor went without an answer for 2 minutes, and the others for a moment: that is no
+// outage, the one alerts alone.
+func TestDockerWatchLongForOneOnly(t *testing.T) {
+	var w dockerWatch
+	for id := int64(1); id <= 3; id++ {
+		w.answered(id, at(0), false)
+	}
+	w.missed(1, false, at(10), false)
+	w.missed(1, false, at(70), true)
+	w.answered(2, at(100), true)
+	w.asked(true, at(121)) // the list answers
+	w.missed(2, false, at(125), true)
+	w.missed(3, false, at(125), true)
+	news, alone := w.missed(1, false, at(130), false)
+	if news != (dockerNews{}) || !alone {
+		t.Errorf("news %+v, alone %v: want monitor 1 alone, the others missed one answer", news, alone)
+	}
+}
+
+// An outage ends by the list alone when the only monitors left have their own alert: nobody
+// waits for an answer about them.
+func TestDockerWatchEndsWithOnlyAlertedMonitors(t *testing.T) {
+	w := dockerWatch{open: true, since: at(0)}
+	l := w.look(1)
+	l.missing, l.misses, l.alerted, l.at = at(0), 5, true, at(0)
+	var news dockerNews
+	for s := 10; s <= 120 && news.up.IsZero(); s += 10 {
+		news, _, _ = w.asked(true, at(s))
+	}
+	if !news.up.Equal(at(10)) {
+		t.Errorf("%+v, want back since the list answered", news)
+	}
+}
+
+// A question does not make a monitor alert while a check of it is under way: that check does.
+func TestDockerWatchQuestionDuringCheck(t *testing.T) {
+	var w dockerWatch
+	w.answered(1, at(-10), false)
+	w.answered(2, at(-10), false)
+	w.missed(1, false, at(0), false)
+	w.missed(1, false, at(60), true)
+	w.answered(2, at(100), true)
+	w.begins(1, at(110))
+	if _, alone := w.missed(1, false, at(120), true); alone {
+		t.Fatal("a question makes the monitor alert while its check is under way")
+	}
+	if _, alone := w.missed(1, false, at(125), false); !alone {
+		t.Error("the check does not make the monitor alert")
 	}
 }

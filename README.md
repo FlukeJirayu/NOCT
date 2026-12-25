@@ -885,16 +885,18 @@ its monitor and alerts as usual, also while Docker comes and goes.
   retries of the monitor.
 - **Noct then asks Docker itself, every 10 seconds**: about the containers of the monitor that
   got no answer, and about those of other monitors, to learn whether Docker answers at all.
-  These questions are not checks. They are not stored, change no status, use up no retry and
-  count in no uptime, and a restart of a container that the next check should report is still
-  reported by it. When Docker answers again about a monitor whose check had no answer, Noct
-  checks that monitor at once, not only after its interval. Apart from that a monitor is
-  checked when it is due, so its retries are never used up faster than its interval allows.
+  These questions are not checks. They are not stored, use up no retry and count in no uptime,
+  an answer to one changes no status, and a restart of a container that the next check should
+  report is still reported by it. When Docker answers again about a monitor whose check had no
+  answer, Noct checks that monitor at once, not only after its interval. Apart from that a
+  monitor is checked when it is due, so its retries are never used up faster than its interval
+  allows. A monitor of several containers asks about all of them at the same time, so one that
+  gets no answer does not hide what Docker says about the others.
 - **If Docker answers no monitor, you get one alert**, `docker.unreachable`, with the number of
   docker monitors. Before that, Noct has asked about every docker monitor and got no answer
   about any: first about one that still had its answer, and when that fails too, about all the
-  others at once. While a check or a question of one of them is still on its way, it is no
-  outage. Afterwards Noct goes on asking, and the first answer shows that Docker is there after
+  others at once, also those that have their own alert. While a check or a question of one that
+  lacks no answer yet is still on its way, it is no outage. Afterwards Noct goes on asking, and the first answer shows that Docker is there after
   all. The alert goes once to each channel that an active docker monitor uses. A docker monitor
   without a channel tells nobody. If Docker still answers the container list, the text says so.
 - **You get one alert when Docker is back**, after it has answered for 90 seconds without a
@@ -902,8 +904,9 @@ its monitor and alerts as usual, also while Docker comes and goes.
   new silence is part of the same outage. The alert has the length of the outage and goes to
   the same channels, even if Noct restarted in between.
 - **If Docker answers other monitors, but not this one**, that monitor alerts alone, once, as
-  `monitor.down` with the text `Docker does not answer about` and the name. That single check
-  counts as down, and the next ones as unknown. An answer about one of several containers of a
+  `monitor.down` with the text `Docker does not answer about` and the name. That may follow
+  from a check or from one of Noct's questions, whichever is the third time and 2 minutes
+  after the first. It counts as down once, and the next checks as unknown. An answer about one of several containers of a
   monitor is an answer too: such a monitor alerts alone, and it is no outage of Docker.
 - **An answer to one of Noct's questions counts like an answer to a check.** While Docker
   answers those about a container, its monitor does not alert for want of answers, even if its
@@ -917,9 +920,9 @@ The timing is fixed:
 
 | What | When |
 | --- | --- |
-| Docker counts as unreachable | when every docker monitor was asked without an answer, and not before 20 seconds after the first check that noticed. With timeouts of 10 seconds that is about 40 seconds. A shorter interruption sends nothing. |
+| Docker counts as unreachable | when every docker monitor was asked without an answer 20 seconds or more after the first monitor that had its answers got none. With timeouts of 10 seconds that is about 40 seconds. A shorter interruption sends nothing. |
 | No monitor gets an answer, but the container list does | after 2 minutes and three times without an answer, checks and questions together |
-| One monitor alone gets no answer | after 2 minutes and three times without an answer, at a check of the monitor, which Noct then makes at once |
+| One monitor alone gets no answer | after 2 minutes and three times without an answer, checks and questions together |
 | Docker counts as back | after 90 seconds of answers, and when the checks and questions that began in them have ended |
 | The next alert that Docker is unreachable, per channel | at least 10 minutes after the last one. An outage that begins earlier alerts when the 10 minutes have passed, if Docker is still away. |
 

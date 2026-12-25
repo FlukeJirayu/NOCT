@@ -79,10 +79,11 @@ func (r *Runner) recordDocker(l *live, at time.Time, res check.Result) time.Dura
 }
 
 // askMonitor asks Docker about the containers of a monitor, for the watch, and tells it what
-// came of it (R7). It is no check: it takes no worker and changes nothing of the monitor. All
-// that can follow from it is that the monitor is checked now: if Docker answers and the latest
-// check of the monitor had no answer, or if this is the time without an answer after which a
-// check without one makes the monitor alert alone.
+// came of it (R7). It is no check: it takes no worker, and an answer changes nothing of the
+// monitor. Two things can follow from it. If Docker answers and the latest check of the monitor
+// had no answer, the monitor is checked now. And if this is the time without an answer after
+// which the monitor alerts alone, it does (R3): no further check is made for that, which could
+// use up a retry before the interval allows.
 func (r *Runner) askMonitor(a asking) {
 	l := r.get(a.id)
 	if l == nil {
@@ -112,15 +113,18 @@ func (r *Runner) askMonitor(a asking) {
 	// questions in order with the checks and the news.
 	asked := stats.Beat{MonitorID: a.id, Time: at, Probe: true}
 	var news dockerNews
-	var now bool
+	var now, alone bool
 	if res.Docker == check.DockerAnswered {
 		news, now = r.docker.answered(a.id, time.Now(), true)
 	} else {
 		_, r.dockerReason, _ = strings.Cut(res.Message, ": ")
-		news, now = r.docker.missed(a.id, res.Docker == check.DockerPartly, time.Now(), true)
+		news, alone = r.docker.missed(a.id, res.Docker == check.DockerPartly, time.Now(), true)
 		defer r.askDocker()
 	}
 	r.w.Add(asked)
+	if alone && !l.inWindow && l.state.Status != monitor.Down { // a monitor that is down had its alert
+		r.record(l, at, check.Result{OK: l.row.UpsideDown != 0, Message: res.Message}, true)
+	}
 	r.tellDocker(news)
 	if now && !l.catchUp {
 		l.catchUp = true

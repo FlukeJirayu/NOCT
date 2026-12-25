@@ -432,6 +432,7 @@ type track struct {
 	lacks      int           // checks without an answer in a row, questions aside
 	lackAt     time.Duration
 	heard      bool          // Docker answered a question about it since lackAt
+	verdict    time.Duration // when the question began that just went without an answer, else -1
 	down       bool          // the monitor's own alert is open
 	begun      time.Duration // the latest check; -1: none since it started over
 	alone      bool          // it alerted for want of answers, and got none since
@@ -445,7 +446,7 @@ type track struct {
 }
 
 func (k *track) startOver(now time.Duration) {
-	*k = track{playMonitor: k.playMonitor, active: true, begun: -1, last: -1, answeredAt: -1, was: k.answeredAt, until: now, troubled: -1, linked: k.linked, seen: now}
+	*k = track{playMonitor: k.playMonitor, active: true, begun: -1, last: -1, answeredAt: -1, was: k.answeredAt, until: now, troubled: -1, verdict: -1, linked: k.linked, seen: now}
 	for c, at := range k.linked {
 		if at >= 0 {
 			k.linked[c] = now
@@ -457,7 +458,7 @@ func (k *track) startOver(now time.Duration) {
 func (s *stage) judge(alerts [playChannels][]playAlert) string {
 	tracks := make([]track, len(s.p.monitors))
 	for i, m := range s.p.monitors {
-		tracks[i] = track{playMonitor: m, linked: []time.Duration{-1, -1}, last: -1, answeredAt: -1, was: -1, troubled: -1}
+		tracks[i] = track{playMonitor: m, linked: []time.Duration{-1, -1}, last: -1, answeredAt: -1, was: -1, troubled: -1, verdict: -1}
 	}
 	var open [playChannels]bool
 	last := [playChannels]time.Duration{-gapRule, -gapRule}
@@ -629,7 +630,7 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 				k.missing, k.alone, k.answeredAt, silent = 0, false, call.end, -1
 				continue
 			}
-			if silent < 0 {
+			if silent < 0 && k.missing == 0 { // the silence begins with a monitor that lacked nothing
 				silent = call.end
 			}
 			if k.missing++; k.missing == 1 {
@@ -644,8 +645,20 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 			if (k.down || s.inWindow(e.id, call.end)) && mayBeAlone(e.id, call.end) {
 				k.alone = true
 			}
+			k.verdict = e.at
 			continue
 		}
+		if verdict := k.verdict; verdict == e.at && !call.answered && e.status == monitor.Down {
+			// R3: the question was the time without an answer after which the monitor alerts
+			// alone. That is no check (R7).
+			k.verdict = -1
+			if e.status != monitor.Down || e.alert != monitor.AlertDown || k.down || s.inWindow(e.id, call.end) || !mayBeAlone(e.id, call.end) {
+				return fmt.Sprintf("R3: monitor %d is %s at %v (alert %q) after a question without an answer, down before: %v, %d times without one since %v", e.id, e.status, e.at, e.alert, k.down, k.missing, k.missingAt)
+			}
+			k.down, k.alone = true, true
+			continue
+		}
+		k.verdict = -1
 		planned, ended := s.inWindow(e.id, call.end), s.windowEnd(e.id, call.end) > k.seen
 		if ended = ended && !planned; ended { // what failed in the window does not count (R6)
 			k.fails, k.missing, k.alone, k.begun, k.last, k.lacks, k.caught, k.heard = 0, 0, false, -1, -1, 0, false, false
@@ -656,10 +669,9 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 		}
 		k.begun = e.at
 		// R7: what Docker says about a container is used once per interval. A check comes sooner
-		// only when Docker answers the watch about a monitor whose latest check had no answer,
-		// or when the monitor went without answers for so long that it may alert alone.
+		// only when Docker answers the watch about a monitor whose latest check had no answer.
 		// The check at the end of a window (M4) may end in the next one.
-		if k.last >= 0 && !k.caught && !mayBeAlone(e.id, e.at) && s.windowEnd(e.id, e.at) <= k.last && e.at-k.last < k.every-time.Second {
+		if k.last >= 0 && !k.caught && s.windowEnd(e.id, e.at) <= k.last && e.at-k.last < k.every-time.Second {
 			return fmt.Sprintf("R7: monitor %d is checked at %v and %v, every %v, for no reason", e.id, k.last, e.at, k.every)
 		}
 		k.last, k.caught = e.at, false
@@ -671,7 +683,7 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 		want := monitor.NoAlert
 		switch {
 		case !call.answered:
-			if silent < 0 {
+			if silent < 0 && k.missing == 0 {
 				silent = call.end
 			}
 			if k.missing++; k.missing == 1 {
