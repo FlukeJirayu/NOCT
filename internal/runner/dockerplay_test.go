@@ -664,7 +664,9 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 			k.fails, k.missing, k.alone, k.begun, k.last, k.lacks, k.caught, k.heard = 0, 0, false, -1, -1, 0, false, false
 		}
 		k.seen = call.end
-		if k.begun >= 0 && e.at-k.begun < time.Second {
+		// Twice in a row only when Docker answered a question about it right after its check
+		// had no answer (R7).
+		if k.begun >= 0 && e.at-k.begun < time.Second && !k.caught {
 			return fmt.Sprintf("monitor %d is checked at %v and %v", e.id, k.begun, e.at)
 		}
 		k.begun = e.at
@@ -870,6 +872,7 @@ func TestDockerPlays(t *testing.T) {
 			5014,    // the monitor that got the latest answer is being checked, and others lack one
 			9000076, // a window begins at the moment of an alert
 			9200225, // a monitor is edited while another, which alerts alone for its answer, is checked
+			1100046, // Docker answers a question right after the check of the same monitor had no answer
 		} {
 			runPlay(t, newPlay(seed), count)
 		}
