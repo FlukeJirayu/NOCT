@@ -1725,9 +1725,9 @@ export interface components {
              */
             firstDay: string;
             entries: components["schemas"]["PublicStatusEntry"][];
-            /** @description Current maintenance and the next time of each planned one, by start */
+            /** @description Current maintenance and the next time of each planned one, by start. At most 50 */
             maintenance: components["schemas"]["PublicStatusMaintenance"][];
-            /** @description Outages in the last 14 days, the ongoing ones first and then the newest. At most 100 */
+            /** @description Outages in the last 14 days, the ongoing ones first and then the newest. At most 100. Outages that fall into the same minute are one */
             incidents: components["schemas"]["PublicStatusIncident"][];
         };
         PublicStatusMaintenance: {

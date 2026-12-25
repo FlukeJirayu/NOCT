@@ -25,6 +25,10 @@ const (
 	publicDays         = 90
 	publicIncidentDays = 14
 	maxPublicIncidents = 100
+	// maxPublicSpans is how many occurrences of maintenance windows count for one entry, and
+	// maxPublicMaintenance how many are on the page: the next ones.
+	maxPublicSpans       = 5000
+	maxPublicMaintenance = 50
 	// maxPublicOutages bounds the work for one answer. More outages than this in 90 days, of the
 	// monitors on the page together, means one every 3 minutes: the oldest are not counted then.
 	maxPublicOutages = 50000
@@ -159,54 +163,86 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 	if first := today.Add(time.Minute); horizon.Before(first) {
 		horizon = first
 	}
-	// Time in a maintenance window is no outage, also of an outage that began before it.
-	quiet := make([][]maintenance.Span, len(rows))
-	for _, w := range windows {
-		spans := w.Spans(firstDay, horizon)
-		for i, row := range rows {
-			if len(spans) > 0 && w.Covers(row.MonitorID, tags[i]) {
-				quiet[i] = append(quiet[i], spans...)
+	// What visitors may know of the outages: to the minute, because the exact times of the checks
+	// would tell their interval, and a minute at least, so that each is downtime too. Outages
+	// that then overlap or touch are one, so that no minute counts twice.
+	outages := make([][]publicOutage, len(rows))
+	for _, in := range incidents {
+		i, ok := position[in.MonitorID]
+		o := publicOutage{start: time.UnixMilli(in.StartedAt).UTC().Truncate(time.Minute), end: horizon, ongoing: in.EndedAt == nil}
+		if !ok || !o.start.Before(horizon) { // or the clock was set back
+			continue
+		}
+		if in.EndedAt != nil {
+			if o.end = time.UnixMilli(*in.EndedAt).UTC().Truncate(time.Minute); o.end.Before(o.start.Add(time.Minute)) {
+				o.end = o.start.Add(time.Minute)
 			}
 		}
+		outages[i] = append(outages[i], o)
 	}
-	for i := range quiet {
-		slices.SortFunc(quiet[i], func(a, b maintenance.Span) int { return a.Start.Compare(b.Start) })
+	spans := make([][]maintenance.Span, len(windows))
+	for k, w := range windows {
+		spans[k] = w.Spans(firstDay, horizon)
 	}
 
 	// Uptime is time without an outage, and not the share of checks that passed: a number that
-	// moves with every check tells how often they are. The outages count to the minute, because
-	// the exact times of the checks would tell their interval.
+	// moves with every check tells how often they are. Time in a maintenance window is no
+	// outage, also of an outage that began before it.
 	lost := make([][publicDays]time.Duration, len(rows))
-	for _, in := range incidents {
-		i, ok := position[in.MonitorID]
-		if !ok {
+	var listed []publicOutage
+	for i, row := range rows {
+		if len(outages[i]) == 0 {
 			continue
 		}
-		start, end := time.UnixMilli(in.StartedAt).UTC().Truncate(time.Minute), horizon
-		if in.EndedAt != nil {
-			// A minute at least, so that an outage on the page is downtime too.
-			if end = time.UnixMilli(*in.EndedAt).UTC().Truncate(time.Minute); end.Before(start.Add(time.Minute)) {
-				end = start.Add(time.Minute)
+		var quiet []maintenance.Span // newest windows first, if there are too many
+		for k := len(windows) - 1; k >= 0 && len(quiet) < maxPublicSpans; k-- {
+			if len(spans[k]) > 0 && windows[k].Covers(row.MonitorID, tags[i]) {
+				quiet = append(quiet, spans[k]...)
 			}
 		}
-		var down time.Duration
-		for _, piece := range without(maintenance.Span{Start: start, End: end}, quiet[i]) {
-			down += piece.End.Sub(piece.Start)
-			for n := max(0, int(piece.Start.Sub(firstDay)/oneDay)); n < publicDays; n++ {
-				from := firstDay.AddDate(0, 0, n)
-				if !from.Before(piece.End) {
-					break
+		quiet = joined(quiet)
+		slices.SortFunc(outages[i], func(a, b publicOutage) int { return a.start.Compare(b.start) })
+		var merged []publicOutage
+		for _, o := range outages[i] {
+			if n := len(merged); n > 0 && !o.start.After(merged[n-1].end) {
+				if o.end.After(merged[n-1].end) {
+					merged[n-1].end = o.end
 				}
-				lost[i][n] += overlap(piece, from, from.Add(oneDay))
+				merged[n-1].ongoing = merged[n-1].ongoing || o.ongoing
+				continue
+			}
+			merged = append(merged, o)
+		}
+		for _, o := range merged {
+			o.entry = i
+			if o.end.After(horizon) {
+				o.end = horizon
+			}
+			for _, piece := range without(maintenance.Span{Start: o.start, End: o.end}, quiet) {
+				o.down += piece.End.Sub(piece.Start)
+				for n := max(0, int(piece.Start.Sub(firstDay)/oneDay)); n < publicDays; n++ {
+					from := firstDay.AddDate(0, 0, n)
+					if !from.Before(piece.End) {
+						break
+					}
+					lost[i][n] += overlap(piece, from, from.Add(oneDay))
+				}
+			}
+			if o.ongoing || !o.end.Before(now.Add(-publicIncidentDays*oneDay)) {
+				listed = append(listed, o)
 			}
 		}
-		if len(out.Incidents) < maxPublicIncidents && (in.EndedAt == nil || !end.Before(now.AddDate(0, 0, -publicIncidentDays))) {
-			item := PublicStatusIncident{Entry: i, StartedAt: start, DurationMinutes: int(down.Minutes())}
-			if in.EndedAt != nil {
-				item.EndedAt = &end
-			}
-			out.Incidents = append(out.Incidents, item)
+	}
+	// The ongoing ones first, then the latest.
+	slices.SortStableFunc(listed, func(a, b publicOutage) int {
+		return cmp.Or(cmp.Compare(b2i(!a.ongoing), b2i(!b.ongoing)), b.start.Compare(a.start), cmp.Compare(a.entry, b.entry))
+	})
+	for _, o := range listed[:min(len(listed), maxPublicIncidents)] {
+		item := PublicStatusIncident{Entry: o.entry, StartedAt: o.start, DurationMinutes: int(o.down.Minutes())}
+		if !o.ongoing {
+			item.EndedAt = &o.end
 		}
+		out.Incidents = append(out.Incidents, item)
 	}
 
 	has := make([][publicDays + 1]bool, len(rows)) // from the day before the first
@@ -254,16 +290,50 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 	slices.SortStableFunc(out.Maintenance, func(a, b PublicStatusMaintenance) int {
 		return cmp.Or(a.StartsAt.Compare(b.StartsAt), a.EndsAt.Compare(b.EndsAt))
 	})
+	out.Maintenance = out.Maintenance[:min(len(out.Maintenance), maxPublicMaintenance)]
 
 	return out, nil
 }
 
-// without is what is left of span outside the windows, which are in the order of their start.
-func without(span maintenance.Span, windows []maintenance.Span) (left []maintenance.Span) {
-	for _, w := range windows {
-		if !w.End.After(span.Start) {
+// publicOutage is an outage as visitors may know it.
+type publicOutage struct {
+	entry      int
+	start, end time.Time
+	ongoing    bool
+	down       time.Duration // without the time in maintenance windows
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// joined returns the spans in the order of their start, with those that overlap or touch as one.
+func joined(spans []maintenance.Span) (out []maintenance.Span) {
+	slices.SortFunc(spans, func(a, b maintenance.Span) int { return a.Start.Compare(b.Start) })
+	for _, s := range spans {
+		if n := len(out); n > 0 && !s.Start.After(out[n-1].End) {
+			if s.End.After(out[n-1].End) {
+				out[n-1].End = s.End
+			}
 			continue
 		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// without is what is left of span outside the windows, which are joined.
+func without(span maintenance.Span, windows []maintenance.Span) (left []maintenance.Span) {
+	first, _ := slices.BinarySearchFunc(windows, span.Start, func(w maintenance.Span, t time.Time) int {
+		if w.End.After(t) {
+			return 1
+		}
+		return -1
+	})
+	for _, w := range windows[first:] {
 		if !w.Start.Before(span.End) {
 			break
 		}
@@ -341,6 +411,7 @@ func publicPct(whole, down time.Duration) *float32 {
 	if whole == 0 {
 		return nil
 	}
+	down = min(down, whole)
 	v := math.Round(1000*float64(whole-down)/float64(whole)) / 10
 	if down > 0 {
 		v = min(v, 99.9)

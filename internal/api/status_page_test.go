@@ -608,3 +608,74 @@ func TestPublicStatusOutagesAreBounded(t *testing.T) {
 		t.Errorf("the page took %v", took)
 	}
 }
+
+// Outages that are a minute on the page each, but fall into the same minute, are one outage
+// there: no minute counts twice, and the uptime is never below zero.
+func TestPublicStatusJoinsOutagesOfOneMinute(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("flapping")
+	c.publish(publicEntry(id, "Shop"))
+	q := c.store().Queries
+	today := time.Now().UTC().Truncate(oneDay)
+	c.hourly(id, today, 1, 1, 0)
+	outage(t, q, id, today.Add(10*time.Second), today.Add(20*time.Second))
+	outage(t, q, id, today.Add(50*time.Second), today.Add(80*time.Second))
+	page := c.build(today.Add(2 * time.Minute))
+	if len(page.Incidents) != 1 || page.Incidents[0].DurationMinutes != 1 || !page.Incidents[0].EndedAt.Equal(today.Add(time.Minute)) {
+		t.Errorf("incidents = %s, want one of a minute", toJSON(t, page.Incidents))
+	}
+	if got := *page.Entries[0].UptimePercent; got != 50 { // one of the two minutes of today
+		t.Errorf("uptime = %v, want 50", got)
+	}
+	// 20 s down of every 40 s, for six hours: down all that time, as far as the page can say.
+	for i := range 539 {
+		at := today.Add(time.Hour + time.Duration(i)*40*time.Second)
+		outage(t, q, id, at, at.Add(20*time.Second))
+	}
+	page = c.build(today.Add(8 * time.Hour))
+	if got := *page.Entries[0].UptimePercent; got < 24.5 || got > 25 { // 6 of 8 hours, and a minute
+		t.Errorf("uptime = %v, want about 25", got)
+	}
+	if n := len(page.Incidents); n != 2 {
+		t.Errorf("%d incidents, want the first and the six hours as one", n)
+	}
+}
+
+// With a clock that was set back, outages that lie ahead are not on the page.
+func TestPublicStatusClockSetBack(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("ahead")
+	c.publish(publicEntry(id, "Shop"))
+	today := time.Now().UTC().Truncate(oneDay)
+	c.hourly(id, today, 1, 1, 0)
+	outage(t, c.store().Queries, id, today.Add(time.Hour), today.Add(3*time.Hour))
+	outage(t, c.store().Queries, id, today.Add(10*time.Minute), today.Add(5*time.Hour))
+	page := c.build(today.Add(30 * time.Minute))
+	if got := *page.Entries[0].UptimePercent; got != 33.3 { // 20 of the 30 minutes of today
+		t.Errorf("uptime = %v, want 33.3", got)
+	}
+	if len(page.Incidents) != 1 || page.Incidents[0].DurationMinutes != 20 || page.Incidents[0].EndedAt.After(page.UpdatedAt) {
+		t.Errorf("incidents = %s, want one of 20 minutes that ends now", toJSON(t, page.Incidents))
+	}
+}
+
+// However many maintenance windows there are, the page lists the next ones only.
+func TestPublicStatusMaintenanceIsBounded(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("worked on")
+	c.publish(publicEntry(id, "Shop"))
+	now := time.Now()
+	for i := range maxPublicMaintenance + 10 {
+		from := now.Add(time.Duration(i+1) * time.Hour)
+		if res := c.do("POST", "/maintenance", object{"name": "work", "target": object{"type": "monitors", "monitorIds": []int64{id}}, "schedule": onceFrom(from, from.Add(time.Minute))}, nil); res.StatusCode != 201 {
+			t.Fatalf("window = %d", res.StatusCode)
+		}
+	}
+	page := c.build(now)
+	if n := len(page.Maintenance); n != maxPublicMaintenance {
+		t.Fatalf("%d maintenance items, want %d", n, maxPublicMaintenance)
+	}
+	if first := page.Maintenance[0].StartsAt; first.Sub(now) > time.Hour+time.Second {
+		t.Errorf("the first item starts at %v, want the next window", first)
+	}
+}

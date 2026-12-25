@@ -793,17 +793,19 @@ that you choose work, and nothing about how or where they run. It is off until y
 | For each service: operational, down, maintenance, no data, or not monitored (paused) | URLs, host names, IP addresses, ports, container and project names |
 | Uptime over 90 days to 0.1%, and for each UTC day whether there was no, some or much downtime (10% of the day or more) | Check intervals and response times |
 | Outages of the last 14 days, at most 100: start, end and length, to the minute | Error messages and status codes |
-| When maintenance of a listed service is going on or comes next | The name and note of a maintenance window |
+| When maintenance of a listed service is going on or comes next, the next 50 at most | The name and note of a maintenance window |
 | When the page was updated | Monitors that are not on the page, or how many there are |
 | | Notification channels, your user name and the version of Noct |
 
 - A service in a maintenance window shows maintenance and not down, and the time in the window
   is no downtime, also when the outage began before the window: the length of the outage and
-  the uptime leave it out. Noct takes the windows as they are stored now, so a window that you
-  delete or change later no longer counts for the past. A failed check that is still being
+  the uptime leave it out. Noct takes the windows as they are stored now, so the past
+  changes with them: when you delete or change a window, end a weekly window early a second
+  time, or give a monitor a tag that a window names. A failed check that is still being
   retried is not shown as down.
 - The uptime on the page is the share of time without an outage, with outages counted to the
-  minute, and as a minute at least. It is not the share of checks that passed, which you see
+  minute, and as a minute at least. Outages that fall into the same minute are one outage on
+  the page. It is not the share of checks that passed, which you see
   when you are logged in, so the two numbers differ a little. A day is left out when Noct has no
   result of the service on it, nor on the day before.
 - While Noct cannot run its checks, every service shows "No data" and not its last status.
