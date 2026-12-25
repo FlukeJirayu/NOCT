@@ -197,26 +197,28 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 	// An outage that began before the days of the page may be one with outages that ended
 	// before them. Those are read too, as far as they join, so that it keeps its start.
 	for i, row := range rows {
-		before := firstDay
+		before := firstDay // the outages that ended before this are not read yet
 		for range maxPublicJoins {
-			first := before
+			first := horizon
 			for _, o := range outages[i] {
 				if o.start.Before(first) {
 					first = o.start
 				}
 			}
-			if !first.Before(before) {
+			// One that ended in the minute before the first start touches it.
+			since := first.Add(-time.Minute)
+			if !since.Before(before) {
 				break
 			}
 			earlier, err := q.StatusPageIncidentsBefore(ctx, store.StatusPageIncidentsBeforeParams{
-				MonitorID: row.MonitorID, Since: first.Add(-time.Minute).UnixMilli(), Before: before.UnixMilli(), Max: maxPublicJoins})
+				MonitorID: row.MonitorID, Since: since.UnixMilli(), Before: before.UnixMilli(), Max: maxPublicJoins})
 			if err != nil {
 				return PublicStatus{}, err
 			}
 			for _, in := range earlier {
 				add(i, in.StartedAt, in.EndedAt)
 			}
-			before = first.Add(-time.Minute)
+			before = since
 		}
 	}
 	// The occurrences of a window, also before the days of the page: an outage that began

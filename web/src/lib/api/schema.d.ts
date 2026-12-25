@@ -1727,7 +1727,7 @@ export interface components {
             entries: components["schemas"]["PublicStatusEntry"][];
             /** @description Current maintenance and the next time of each planned one, by start. At most 50 */
             maintenance: components["schemas"]["PublicStatusMaintenance"][];
-            /** @description Outages in the last 14 days, the ongoing ones first and then the newest. At most 100. Outages that fall into the same minute are one */
+            /** @description Outages in the last 14 days, the ongoing ones first and then the newest. At most 100. Outages that fall into the same minute, or of which one begins in the minute in which the page lets the other end, are one */
             incidents: components["schemas"]["PublicStatusIncident"][];
         };
         PublicStatusMaintenance: {
@@ -1771,7 +1771,7 @@ export interface components {
             status: "operational" | "down" | "maintenance" | "unknown" | "not_monitored";
             /**
              * Format: float
-             * @description The share of time without an outage, over those of the 90 days of `days` that are not null, to one decimal. Outages count as in `incidents`. 100 means no outage. Time in maintenance is no outage. null without any result
+             * @description The share of time without an outage, over those of the 90 days of `days` that are not null, to one decimal. Outages count as in `incidents`. 100 means no outage and 0 no time without one: with a little of either it is 99.9 or 0.1. Time in maintenance is no outage. null without any result
              */
             uptimePercent: number | null;
             /** @description Each UTC day, today last. null for a day that has no result, and the day before it has none either */

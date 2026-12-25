@@ -878,3 +878,26 @@ func TestPublicStatusManyWindowsIsFast(t *testing.T) {
 		t.Errorf("the page took %v", took)
 	}
 }
+
+// Two outages that touch at midnight stay one on the day on which the page begins with the
+// second of them.
+func TestPublicStatusJoinsAtTheFirstMinute(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("m")
+	c.publish(publicEntry(id, "Shop"))
+	day := time.Now().UTC().Truncate(oneDay).AddDate(0, 0, 200)
+	outage(t, c.store().Queries, id, day.Add(-50*time.Second), day.Add(-10*time.Second)) // 23:59:10 to 23:59:50
+	if err := c.store().StartIncident(context.Background(), store.StartIncidentParams{MonitorID: id, StartedAt: day.Add(30 * time.Second).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	for d := -2; d < 100; d++ {
+		c.hourly(id, day.AddDate(0, 0, d), 1, 0, 0)
+	}
+	for _, ahead := range []int{10, 88, 89, 90} {
+		now := day.AddDate(0, 0, ahead).Add(12 * time.Hour)
+		in := c.build(now).Incidents[0]
+		if want := int(now.Add(time.Minute).Sub(day.Add(-time.Minute)).Minutes()); !in.StartedAt.Equal(day.Add(-time.Minute)) || in.DurationMinutes != want {
+			t.Errorf("%d days later the outage starts at %s with %d minutes, want 23:59 the day before and %d", ahead, in.StartedAt.Format(time.RFC3339), in.DurationMinutes, want)
+		}
+	}
+}

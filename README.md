@@ -805,8 +805,11 @@ that you choose work, and nothing about how or where they run. It is off until y
   retried is not shown as down.
 - The uptime on the page is the share of time without an outage, with outages counted to the
   minute, and as a minute at least. Outages that fall into the same minute are one outage on
-  the page, and one that is going on counts up to the end of the minute that is running. It is not the share of checks that passed, which you see
-  when you are logged in, so the two numbers differ a little. A day is left out when Noct has no
+  the page, and so are two of which the second begins in the minute in which the page lets the
+  first end. One that is going on counts up to the end of the minute that is running. 100 means
+  no outage at all, and 0 that the service was never up: with a little downtime the page says
+  99.9, with a little uptime 0.1. It is not the share of checks that passed, which you see when
+  you are logged in, so the two numbers differ a little. A day is left out when Noct has no
   result of the service on it, nor on the day before.
 - While Noct cannot run its checks, every service shows "No data" and not its last status.
 - The page does not depend on how many checks there were, only on when outages began and ended,
