@@ -263,7 +263,11 @@ func write(q *store.Queries, beats []Beat) error {
 }
 
 func enqueue(ctx context.Context, q *store.Queries, b Beat) error {
-	e := notifyEvent(b, string(b.Alert), b.Message)
+	language, err := q.AlertLanguage(ctx)
+	if err != nil {
+		return err
+	}
+	e := notifyEvent(b, language, string(b.Alert), b.Message)
 	if b.Change != nil && b.Change.Previous != "" {
 		p := string(b.Change.Previous)
 		e.PreviousStatus = &p
@@ -296,8 +300,8 @@ func enqueue(ctx context.Context, q *store.Queries, b Beat) error {
 	return nil
 }
 
-func notifyEvent(b Beat, event, msg string) notify.Event {
-	return notify.Event{Event: event, Monitor: b.Subject, Status: string(b.Status), Message: msg, Time: time.UnixMilli(b.Time.UnixMilli()).UTC()}
+func notifyEvent(b Beat, language, event, msg string) notify.Event {
+	return notify.Event{Event: event, Monitor: b.Subject, Status: string(b.Status), Message: msg, Language: language, Time: time.UnixMilli(b.Time.UnixMilli()).UTC()}
 }
 
 // endReasons says why an incident ended, by the status that ended it. Only a PUT of the check

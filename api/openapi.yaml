@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Noct API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Noct HTTP API. The Go server interface and the TypeScript client are generated from
     this file: edit it, then run `make gen`.
@@ -61,7 +61,7 @@ paths:
                 required: [status, version, setupRequired]
                 properties:
                   status: { type: string, enum: [ok] }
-                  version: { type: string, examples: ["0.1.0"] }
+                  version: { type: string, examples: ["0.2.0"] }
                   setupRequired:
                     type: boolean
                     description: true until the first admin is created via POST /auth/setup
@@ -863,6 +863,38 @@ paths:
         "204": { description: Revoked }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  # ---------- settings ----------
+  /settings:
+    get:
+      tags: [system]
+      operationId: getSettings
+      summary: Settings of the whole server
+      responses:
+        "200":
+          description: The settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [system]
+      operationId: updateSettings
+      summary: Change settings
+      description: A setting that is left out keeps its value.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsInput" }
+      responses:
+        "200":
+          description: The settings after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
 
   # ---------- export and import ----------
   /export:
@@ -2222,6 +2254,29 @@ components:
         upCount: { type: integer }
         downCount: { type: integer }
         maintenanceCount: { type: integer }
+
+    AlertLanguage:
+      type: string
+      enum: [th, en]
+      description: >
+        Language of the texts that Noct writes in alerts, for all channels. A new installation
+        starts with `en`; one from before this setting keeps `th`. Applies to alerts from now
+        on: an alert that is already queued keeps its language.
+
+    Settings:
+      type: object
+      required: [alertLanguage, alertSample]
+      properties:
+        alertLanguage: { $ref: "#/components/schemas/AlertLanguage" }
+        alertSample:
+          type: string
+          description: An example alert in that language, as a chat channel gets it
+
+    SettingsInput:
+      type: object
+      minProperties: 1
+      properties:
+        alertLanguage: { $ref: "#/components/schemas/AlertLanguage" }
 
     NotificationType:
       type: string

@@ -622,6 +622,79 @@ func TestPinnedMigrationKeepsMonitors(t *testing.T) {
 	}
 }
 
+// 00016: an installation in use keeps its Thai alerts and its data; one that nobody has set up,
+// like a new one, gets the default.
+func TestSettingsMigrationLanguage(t *testing.T) {
+	ctx := context.Background()
+	const (
+		user    = `INSERT INTO users (username, password_hash, created_at) VALUES ('admin', 'x', 1)`
+		monitor = `INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
+			VALUES ('web', 'http', 60, 10, 0, 0, 0, 'up', '[]', '{"url":"https://example.com"}', 1, 1)`
+		channel = `INSERT INTO notifications (name, type, is_default, config, created_at) VALUES ('n', 'ntfy', 1, '{"topic":"t"}', 1)`
+		link    = `INSERT INTO monitor_notifications VALUES (1, 1)`
+		job     = `INSERT INTO notify_jobs (notification_id, payload, attempts, next_attempt_at, created_at) VALUES (1, '{"event":"monitor.down"}', 2, 3, 4)`
+		all     = `SELECT json_array((SELECT json_group_array(json_array(id, username, password_hash)) FROM users), (SELECT json_group_array(json_array(id, name, status, config, updated_at)) FROM monitors),
+			(SELECT json_group_array(json_array(id, name, type, is_default, config)) FROM notifications), (SELECT count(*) FROM monitor_notifications), (SELECT json_group_array(json_array(payload, attempts, next_attempt_at)) FROM notify_jobs))`
+	)
+	for name, tc := range map[string]struct {
+		rows []string
+		want string
+	}{
+		"in use":         {[]string{user, monitor, channel, link, job}, "th"},
+		"only a user":    {[]string{user}, "th"},
+		"only a monitor": {[]string{monitor}, "th"},
+		"never set up":   {nil, "en"},
+	} {
+		path := filepath.Join(t.TempDir(), "m.db")
+		db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sub, _ := fs.Sub(migrations, "migrations")
+		p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+		if _, err := p.UpTo(ctx, 15); err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range tc.rows {
+			if _, err := db.ExecContext(ctx, q); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+		var before, after string
+		if err := db.QueryRowContext(ctx, all).Scan(&before); err != nil {
+			t.Fatal(err)
+		}
+		_ = db.Close()
+
+		for range 2 { // the second start must not change it back
+			st, err := Open(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.R.QueryRowContext(ctx, all).Scan(&after); err != nil || after != before {
+				t.Errorf("%s: after the migration = %s (%v), want %s", name, after, err, before)
+			}
+			if got, err := st.AlertLanguage(ctx); err != nil || got != tc.want {
+				t.Errorf("%s: language = %q (%v), want %s", name, got, err, tc.want)
+			}
+			tc.want = "en"
+			if err := st.SetAlertLanguage(ctx, "en"); err != nil {
+				t.Fatal(err)
+			}
+			_ = st.Close()
+		}
+	}
+
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "new.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if got, err := st.AlertLanguage(ctx); err != nil || got != "en" {
+		t.Errorf("new database: %q (%v), want en", got, err)
+	}
+}
+
 // 00017: monitors keep every column, link and history row, and no window exists. Then a window
 // goes with its target rows, a deleted monitor only takes its own row, and the window stays.
 func TestMaintenanceMigrationKeepsMonitors(t *testing.T) {
@@ -633,7 +706,7 @@ func TestMaintenanceMigrationKeepsMonitors(t *testing.T) {
 	}
 	sub, _ := fs.Sub(migrations, "migrations")
 	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
-	if _, err := p.UpTo(ctx, 15); err != nil {
+	if _, err := p.UpTo(ctx, 16); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{

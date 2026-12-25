@@ -3,11 +3,11 @@ package stats
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math"
 	"net/url"
 	"time"
 
+	"github.com/FlukeJirayu/NOCT/internal/notify"
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
@@ -66,15 +66,11 @@ func certBeat(ctx context.Context, q *store.Queries, b Beat) error {
 	if u, err := url.Parse(host); err == nil && u.Hostname() != "" {
 		host = u.Hostname()
 	}
-	date := c.ExpiresAt.Local().Format(time.DateOnly)
-	msg := fmt.Sprintf("cert ของ %s จะหมดอายุในอีก %d วัน (%s)", host, days, date)
-	switch {
-	case !c.ExpiresAt.After(b.Time):
-		msg = fmt.Sprintf("cert ของ %s หมดอายุแล้ว (%s)", host, date)
-	case days == 0:
-		msg = fmt.Sprintf("cert ของ %s จะหมดอายุภายใน 24 ชั่วโมง (%s)", host, date)
+	language, err := q.AlertLanguage(ctx)
+	if err != nil {
+		return err
 	}
-	e := notifyEvent(b, "cert.expiring", msg)
+	e := notifyEvent(b, language, "cert.expiring", notify.Message(language, "cert.expiring", notify.Facts{Subject: host, ExpiresAt: c.ExpiresAt, Now: b.Time}))
 	payload, err := json.Marshal(e)
 	if err != nil {
 		return err

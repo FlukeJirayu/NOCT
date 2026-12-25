@@ -579,6 +579,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Settings of the whole server */
+        get: operations["getSettings"];
+        /**
+         * Change settings
+         * @description A setting that is left out keeps its value.
+         */
+        put: operations["updateSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/export": {
         parameters: {
             query?: never;
@@ -1579,6 +1600,19 @@ export interface components {
             downCount?: number;
             maintenanceCount?: number;
         };
+        /**
+         * @description Language of the texts that Noct writes in alerts, for all channels. A new installation starts with `en`; one from before this setting keeps `th`. Applies to alerts from now on: an alert that is already queued keeps its language.
+         * @enum {string}
+         */
+        AlertLanguage: "th" | "en";
+        Settings: {
+            alertLanguage: components["schemas"]["AlertLanguage"];
+            /** @description An example alert in that language, as a chat channel gets it */
+            alertSample: string;
+        };
+        SettingsInput: {
+            alertLanguage?: components["schemas"]["AlertLanguage"];
+        };
         /** @enum {string} */
         NotificationType: "line" | "discord" | "telegram" | "email" | "webhook" | "ntfy";
         /**
@@ -1925,7 +1959,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {string} */
                         status: "ok";
-                        /** @example 0.1.0 */
+                        /** @example 0.2.0 */
                         version: string;
                         /** @description true until the first admin is created via POST /auth/setup */
                         setupRequired: boolean;
@@ -2899,6 +2933,53 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsInput"];
+            };
+        };
+        responses: {
+            /** @description The settings after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
         };
     };
     exportConfiguration: {

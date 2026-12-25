@@ -35,6 +35,9 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	if err := st.SetAlertLanguage(t.Context(), notify.Thai); err != nil {
+		t.Fatal(err)
+	}
 	e := &env{T: t, st: st, log: &bytes.Buffer{}, now: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), res: map[string]Result{}}
 	e.job = NewJob(st, &Client{}, slog.New(slog.NewTextHandler(e.log, nil)))
 	e.job.lookup = func(_ context.Context, name string) Result { e.lookups = append(e.lookups, name); return e.res[name] }
@@ -150,6 +153,20 @@ func TestOneLookupAndAlertPerDomain(t *testing.T) {
 	var incidents int
 	if err := e.st.R.QueryRowContext(t.Context(), "SELECT count(*) FROM incidents").Scan(&incidents); err != nil || incidents != 0 {
 		t.Errorf("%d incidents, %v", incidents, err)
+	}
+}
+
+// The language is read when the alert fires.
+func TestAlertInEnglish(t *testing.T) {
+	e := newEnv(t)
+	e.monitor("site", "https://example.com/", e.channel())
+	if err := e.st.SetAlertLanguage(t.Context(), notify.English); err != nil {
+		t.Fatal(err)
+	}
+	e.res["example.com"] = Result{State: OK, ExpiresAt: e.now.Add(10*day + time.Hour)}
+	e.pass(time.Minute)
+	if got := e.alerts(); len(got) != 1 || got[0].Language != "en" || got[0].Message != "The domain example.com expires in 10 days (11 Jan 2027)\nUsed by: site" {
+		t.Errorf("alerts = %+v", got)
 	}
 }
 
@@ -516,5 +533,49 @@ func TestServerTextNotStored(t *testing.T) {
 	}
 	if strings.Count(e.log.String(), "domain lookup failed") != len(replies) {
 		t.Errorf("log = %s", e.log)
+	}
+}
+
+// A registry whose address Noct refuses is an error that the user sees, not a registry without
+// dates. The log has it once a day, however many domains it has.
+func TestRefusedRegistry(t *testing.T) {
+	e := newEnv(t)
+	c, err := NewClient(DefaultBootstrapURL, t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.now = e.job.now
+	c.servers = c.parseList([]byte(`{"services":[[["com","net"],["https://` + strings.ToLower(marker) + `/"]],[["org"],["https://10.0.0.1/"]]]}`))
+	e.job.lookup = c.Lookup
+	for _, d := range []string{"example.com", "example.net", "example.org"} {
+		e.monitor(d, "https://"+d+"/")
+	}
+	lines := func() int { return strings.Count(e.log.String(), "level=WARN") }
+	c.loadedAt = e.now
+	e.pass(0)
+	if n := lines(); n != 2 {
+		t.Errorf("%d lines, want 2: one per server", n)
+	}
+	for _, d := range []string{"example.com", "example.net", "example.org"} {
+		if r := e.row(d); r.State != Failed || r.Error == nil || *r.Error != errRefused.Error() {
+			t.Errorf("%s = %+v, want the error", d, r)
+		}
+	}
+	for range 23 {
+		c.loadedAt = e.now
+		e.pass(time.Hour)
+	}
+	if n := lines(); n != 2 || e.row("example.com").Failures < 2 {
+		t.Errorf("%d lines within a day after %d lookups, want 2", n, e.row("example.com").Failures)
+	}
+	for range 24 {
+		c.loadedAt = e.now
+		e.pass(time.Hour)
+	}
+	if n := lines(); n != 4 {
+		t.Errorf("%d lines after the second day, want 4", n)
+	}
+	if strings.Contains(strings.ToLower(e.log.String()), strings.ToLower(marker)) {
+		t.Errorf("the log has text from the list: %s", e.log)
 	}
 }

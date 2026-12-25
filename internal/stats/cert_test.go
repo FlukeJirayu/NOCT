@@ -61,6 +61,10 @@ func TestCertAlerts(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := st.SetAlertLanguage(ctx, notify.Thai); err != nil {
+		t.Fatal(err)
+	}
+
 	exp := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 	beat := func(daysLeft float64, fp string) {
 		at := exp.Add(-time.Duration(daysLeft * 24 * float64(time.Hour)))
@@ -100,9 +104,13 @@ func TestCertAlerts(t *testing.T) {
 		t.Errorf("monitor cert = %v %v", cur.CertExpiresAt, cur.CertIssuer)
 	}
 
-	// Renewed cert with 5 days left (e.g. a short-lived one): history clears, one alert.
+	// Renewed cert with 5 days left (e.g. a short-lived one): history clears, one alert, in the
+	// language set since the last one.
+	if err := st.SetAlertLanguage(ctx, notify.English); err != nil {
+		t.Fatal(err)
+	}
 	beat(5, "bb")
-	if got := jobs(); len(got) != 4 || !strings.Contains(got[3], "อีก 5 วัน") {
+	if got := jobs(); len(got) != 4 || !strings.Contains(got[3], "expires in 5 days") {
 		t.Errorf("after new fingerprint jobs = %q", got)
 	}
 	beat(4, "bb")

@@ -3,13 +3,11 @@ package domain
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/check"
@@ -30,7 +28,6 @@ const (
 	lookupEvery  = 24 * time.Hour
 	expiredCheck = 5 * time.Minute     // after the expiry date, plus up to as much again
 	keepUnused   = 30 * 24 * time.Hour // so turning the option off and on does not ask or alert again
-	maxNames     = 5                   // monitors named in an alert
 )
 
 // backoff after each failed lookup in a row; the last one repeats.
@@ -49,10 +46,11 @@ type Job struct {
 	// notBefore repeats next_check_at in memory: while the database refuses writes, a lookup
 	// must not run again every minute.
 	notBefore map[string]time.Time
+	warned    map[string]time.Time // by refused server: logged once a day, not for each domain
 }
 
 func NewJob(st *store.Store, c *Client, log *slog.Logger) *Job {
-	return &Job{st: st, log: log, lookup: c.Lookup, now: time.Now, jitter: rand.N[time.Duration], pause: lookupPause, notBefore: map[string]time.Time{}}
+	return &Job{st: st, log: log, lookup: c.Lookup, now: time.Now, jitter: rand.N[time.Duration], pause: lookupPause, notBefore: map[string]time.Time{}, warned: map[string]time.Time{}}
 }
 
 // Run makes a pass every minute until ctx ends.
@@ -161,7 +159,12 @@ func (j *Job) record(name string, d store.Domain, res Result) store.Domain {
 	}
 	wait := lookupEvery
 	if res.State == Failed {
-		j.log.Warn("domain lookup failed, will retry", "domain", name, "err", res.Error)
+		if res.Refused == "" || now.Sub(j.warned[res.Refused]).Abs() >= 24*time.Hour {
+			j.log.Warn("domain lookup failed, will retry", "domain", name, "err", res.Error)
+			if res.Refused != "" {
+				j.warned[res.Refused] = now
+			}
+		}
 		d.Error = &res.Error
 		wait = backoff[min(int(d.Failures), len(backoff)-1)]
 		d.Failures++
@@ -253,10 +256,14 @@ func (j *Job) alert(ctx context.Context, d store.Domain, monitors []store.Monito
 	for i, m := range monitors {
 		ids[i], names[i] = m.ID, m.Name
 	}
+	language, err := store.New(j.st.R).AlertLanguage(ctx)
+	if err != nil {
+		return err
+	}
 	payload, err := json.Marshal(notify.Event{
 		Event: "domain.expiring", Domain: Display(d.Name), DomainState: state, Status: first.Status, Time: now.UTC().Truncate(time.Millisecond),
-		Monitor: notify.Monitor{ID: first.ID, Name: first.Name, Type: first.Type, Target: cfg.Target()},
-		Message: message(d, names, now),
+		Monitor:  notify.Monitor{ID: first.ID, Name: first.Name, Type: first.Type, Target: cfg.Target()},
+		Language: language, Message: notify.Message(language, "domain.expiring", notify.Facts{Subject: Display(d.Name), ExpiresAt: time.UnixMilli(*d.ExpiresAt), Now: now, Gone: d.State == NotFound, Monitors: names}),
 	})
 	if err != nil {
 		return err
@@ -269,23 +276,4 @@ func (j *Job) alert(ctx context.Context, d store.Domain, monitors []store.Monito
 		}
 		return q.SetDomainAlerted(ctx, marks)
 	})
-}
-
-func message(d store.Domain, monitors []string, now time.Time) string {
-	at := time.UnixMilli(*d.ExpiresAt)
-	name, date, days := Display(d.Name), at.Local().Format(time.DateOnly), DaysLeft(at, now)
-	msg := fmt.Sprintf("โดเมน %s จะหมดอายุในอีก %d วัน (%s)", name, days, date)
-	switch {
-	case d.State == NotFound:
-		msg = fmt.Sprintf("ทะเบียนไม่มีโดเมน %s แล้ว (วันหมดอายุที่ทราบล่าสุด %s) ควรตรวจกับผู้ให้บริการจดโดเมนทันที", name, date)
-	case !at.After(now):
-		msg = fmt.Sprintf("โดเมน %s หมดอายุแล้ว (%s) ควรต่ออายุทันที", name, date)
-	case days == 0:
-		msg = fmt.Sprintf("โดเมน %s จะหมดอายุภายใน 24 ชั่วโมง (%s)", name, date)
-	}
-	msg += "\nmonitor ที่ใช้: " + strings.Join(monitors[:min(len(monitors), maxNames)], ", ")
-	if more := len(monitors) - maxNames; more > 0 {
-		msg += fmt.Sprintf(" และอีก %d ตัว", more)
-	}
-	return msg
 }
