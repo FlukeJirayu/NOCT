@@ -754,6 +754,8 @@ still fails goes down after its usual retries, so with 0 retries the alert comes
 after the end. With retries, it also takes that many retry intervals. It is sent once per
 channel. If the monitor was already down before the window, the same incident goes on and there
 is no second down alert. A push monitor gets one full interval to send its next signal.
+Noct runs at most 50 checks at the same time, also at the end of a window, so with many slow
+monitors some checks wait for their turn and the first alert can come later than that.
 
 Windows that overlap count as one, so a monitor leaves maintenance when the last of them ends. A
 change to a window, or deleting it, takes effect at once. A window that starts in the past counts
