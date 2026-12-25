@@ -157,6 +157,8 @@
 		if (f.type === 'once') {
 			if (!schedule.startsAt) errors.startsAt = L.needDate;
 			if (!schedule.endsAt) errors.endsAt = L.needDate;
+			else if (Date.parse(schedule.endsAt) <= Date.parse(schedule.startsAt ?? ''))
+				errors.endsAt = L.endFirst;
 		} else if (!f.days.length) errors.days = L.needDay;
 		if (Object.keys(errors).length) return;
 		busy = true;

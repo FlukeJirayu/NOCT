@@ -363,7 +363,8 @@
 				['up', CircleCheck, 'text-status-up', t.status.up],
 				['down', CircleX, 'text-status-down', t.status.down],
 				['pending', TriangleAlert, 'text-status-pending', L.warn],
-				['maintenance', Wrench, 'text-status-maintenance', t.status.maintenance],
+				// Not all that are in maintenance: one that passes is up here.
+				['maintenance', Wrench, 'text-status-maintenance', L.health.planned],
 				['idle', CirclePause, 'text-status-paused', L.health.idle]
 			] as const
 		)

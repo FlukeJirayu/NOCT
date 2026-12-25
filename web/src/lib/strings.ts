@@ -130,6 +130,7 @@ const th = {
 			containers: 'Container',
 			cell: (name: string, state: string) => `${name} · ${state}`,
 			idle: 'พักหรือหยุด',
+			planned: 'ไม่ผ่านระหว่างปิดปรับปรุง',
 			byType: 'จำนวนตามชนิด'
 		},
 		projects: {
@@ -377,7 +378,8 @@ const th = {
 			needTag: 'เลือก tag',
 			needMonitor: 'เลือกอย่างน้อย 1 monitor',
 			needDay: 'เลือกอย่างน้อย 1 วัน',
-			needDate: 'กรอกวันและเวลา'
+			needDate: 'กรอกวันและเวลา',
+			endFirst: 'เวลาจบต้องอยู่หลังเวลาเริ่ม'
 		}
 	},
 	bulk: {
@@ -1144,6 +1146,7 @@ const en: typeof th = {
 			containers: 'Containers',
 			cell: (name: string, state: string) => `${name} · ${state}`,
 			idle: 'Paused or stopped',
+			planned: 'Failing in maintenance',
 			byType: 'Count by type'
 		},
 		projects: {
@@ -1403,7 +1406,8 @@ const en: typeof th = {
 			needTag: 'Choose a tag',
 			needMonitor: 'Choose at least one monitor',
 			needDay: 'Choose at least one day',
-			needDate: 'Enter a date and time'
+			needDate: 'Enter a date and time',
+			endFirst: 'The end must be after the start'
 		}
 	},
 	bulk: {
