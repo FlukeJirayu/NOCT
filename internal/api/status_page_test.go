@@ -953,3 +953,30 @@ func TestPublicStatusMaintenanceAcrossTheLimit(t *testing.T) {
 		t.Errorf("%d minutes of maintenance left out, want %d: only what is in the last 366 days", got, want)
 	}
 }
+
+// After a clock was set back, outages can lie in each other. An old long one that overlaps the
+// outage on the page is joined with it, however many short ones lie in it.
+func TestPublicStatusJoinsAcrossNestedOutages(t *testing.T) {
+	c := loggedIn(t)
+	id := c.tagged("m")
+	c.publish(publicEntry(id, "Shop"))
+	today := time.Now().UTC().Truncate(oneDay)
+	edge := today.AddDate(0, 0, -89)
+	long := edge.Add(-10 * oneDay)
+	outage(t, c.store().Queries, id, long, edge.Add(-30*time.Minute))
+	for i := 1; i <= 150; i++ { // in the long one, and they touch nothing
+		at := edge.Add(-2*time.Hour - time.Duration(i)*10*time.Minute)
+		outage(t, c.store().Queries, id, at, at.Add(time.Minute))
+	}
+	if err := c.store().StartIncident(context.Background(), store.StartIncidentParams{MonitorID: id, StartedAt: edge.Add(-time.Hour).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	for d := -101; d <= 0; d++ {
+		c.hourly(id, today.AddDate(0, 0, d), 0, 1, 0)
+	}
+	a, b := c.build(today.Add(-12 * time.Hour)).Incidents[0], c.build(today.Add(12 * time.Hour)).Incidents[0]
+	if !a.StartedAt.Equal(long) || !b.StartedAt.Equal(long) || b.DurationMinutes != a.DurationMinutes+24*60 {
+		t.Errorf("the outage began at %s (%d min) yesterday and at %s (%d min) today, want %s both times and a day more",
+			a.StartedAt.Format(time.RFC3339), a.DurationMinutes, b.StartedAt.Format(time.RFC3339), b.DurationMinutes, long.Format(time.RFC3339))
+	}
+}

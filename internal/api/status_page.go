@@ -204,31 +204,25 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 			}
 		}
 		// One that ended in the minute before the first start may touch it. They are read from
-		// the latest on, as long as the chain goes on.
-		started := firstDay.Add(time.Minute)
-		for range maxPublicJoins {
-			if !first.Add(-time.Minute).Before(firstDay) {
-				break
-			}
+		// the one that ended last on, as long as the chain goes on: after one that does not
+		// touch, none does, also if the clock was set back and outages lie in each other.
+		goesOn := first.Add(-time.Minute).Before(firstDay)
+		for n := 0; goesOn && n < maxPublicJoins; n++ {
 			earlier, err := q.StatusPageIncidentsBefore(ctx, store.StatusPageIncidentsBeforeParams{
-				MonitorID: row.MonitorID, Started: started.UnixMilli(), Before: firstDay.UnixMilli(), Max: maxPublicJoins})
+				MonitorID: row.MonitorID, Before: firstDay.UnixMilli(), Max: maxPublicJoins, Skip: int64(n * maxPublicJoins)})
 			if err != nil {
 				return PublicStatus{}, err
 			}
-			goesOn := false
 			for _, in := range earlier {
-				started = time.UnixMilli(in.StartedAt)
 				if goesOn = *in.EndedAt >= first.Add(-time.Minute).UnixMilli(); !goesOn {
-					continue
+					break
 				}
 				add(i, in.StartedAt, in.EndedAt)
-				if at := started.UTC().Truncate(time.Minute); at.Before(first) {
+				if at := time.UnixMilli(in.StartedAt).UTC().Truncate(time.Minute); at.Before(first) {
 					first = at
 				}
 			}
-			if !goesOn || len(earlier) < maxPublicJoins {
-				break
-			}
+			goesOn = goesOn && len(earlier) == maxPublicJoins
 		}
 	}
 	// The occurrences of a window, also before the days of the page: an outage that began

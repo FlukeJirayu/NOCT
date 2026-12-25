@@ -45,10 +45,10 @@ WHERE i.ended_at >= CAST(@since AS INTEGER) OR i.ended_at IS NULL
 ORDER BY i.ended_at IS NOT NULL, i.started_at DESC, i.id DESC LIMIT @max;
 
 -- name: StatusPageIncidentsBefore :many
--- The outages of a monitor that ended before the days of the page and began before started,
--- the latest first: those that the page may have to join with one that began before its days.
+-- The outages of a monitor that ended before the days of the page, those that ended last
+-- first: the page may have to join them with one that began before its days. By their end,
+-- because after one that ended too early to touch, none can touch.
 SELECT i.started_at, i.ended_at
 FROM incidents i INDEXED BY incidents_monitor_started
-WHERE i.monitor_id = @monitor_id AND i.started_at < CAST(@started AS INTEGER)
-    AND i.ended_at < CAST(@before AS INTEGER)
-ORDER BY i.started_at DESC LIMIT @max;
+WHERE i.monitor_id = @monitor_id AND i.ended_at < CAST(@before AS INTEGER)
+ORDER BY i.ended_at DESC, i.id DESC LIMIT @max OFFSET @skip;

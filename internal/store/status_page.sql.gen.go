@@ -208,15 +208,14 @@ func (q *Queries) StatusPageIncidents(ctx context.Context, arg StatusPageInciden
 const statusPageIncidentsBefore = `-- name: StatusPageIncidentsBefore :many
 SELECT i.started_at, i.ended_at
 FROM incidents i INDEXED BY incidents_monitor_started
-WHERE i.monitor_id = ?1 AND i.started_at < CAST(?2 AS INTEGER)
-    AND i.ended_at < CAST(?3 AS INTEGER)
-ORDER BY i.started_at DESC LIMIT ?4
+WHERE i.monitor_id = ?1 AND i.ended_at < CAST(?2 AS INTEGER)
+ORDER BY i.ended_at DESC, i.id DESC LIMIT ?4 OFFSET ?3
 `
 
 type StatusPageIncidentsBeforeParams struct {
 	MonitorID int64
-	Started   int64
 	Before    int64
+	Skip      int64
 	Max       int64
 }
 
@@ -225,13 +224,14 @@ type StatusPageIncidentsBeforeRow struct {
 	EndedAt   *int64
 }
 
-// The outages of a monitor that ended before the days of the page and began before started,
-// the latest first: those that the page may have to join with one that began before its days.
+// The outages of a monitor that ended before the days of the page, those that ended last
+// first: the page may have to join them with one that began before its days. By their end,
+// because after one that ended too early to touch, none can touch.
 func (q *Queries) StatusPageIncidentsBefore(ctx context.Context, arg StatusPageIncidentsBeforeParams) ([]StatusPageIncidentsBeforeRow, error) {
 	rows, err := q.db.QueryContext(ctx, statusPageIncidentsBefore,
 		arg.MonitorID,
-		arg.Started,
 		arg.Before,
+		arg.Skip,
 		arg.Max,
 	)
 	if err != nil {
