@@ -228,6 +228,35 @@ func TestSetWhileRunning(t *testing.T) {
 	})
 }
 
+// A Set during a check that takes longer than the interval runs the job once when the check ends,
+// and then a whole interval later.
+func TestSetDuringLongCheckRunsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec := &recorder{}
+		s := New(func(_ context.Context, id int64) time.Duration {
+			rec.add(id)
+			if rec.count(id) == 1 {
+				time.Sleep(2 * interval)
+			}
+			return interval
+		}, 1, every, quiet)
+		ctx := start(t, s)
+		s.Set(ctx, 1, 0)
+		time.Sleep(time.Second)
+		s.Set(ctx, 1, 0)
+		time.Sleep(3*interval - 2*time.Second) // a second before the next round
+		synctest.Wait()
+		if n := rec.count(1); n != 2 {
+			t.Errorf("ran %d times, want the long check and one after it", n)
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if n := rec.count(1); n != 3 {
+			t.Errorf("ran %d times after another interval, want 3", n)
+		}
+	})
+}
+
 // A check cut short by shutdown is not rescheduled, and Run waits for it.
 func TestShutdownWaitsForJobs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
