@@ -26,9 +26,11 @@ func logAlerts(t *testing.T, d *dockerRig, start time.Time, chans ...int64) {
 
 // an outage from 100 s to 300 s. Docker is back at 300 s. At 340.5 s the check of the group g
 // gets a 502 for g2 (g1 answers). Is docker.reachable sent as if Docker answered without a break
-// since about 300 s?
+// since about 300 s? With missing, g1 does not exist: its check then has a result, the monitor
+// is down, and still Docker gave no answer about g2.
 func TestDockerPartAnswerBreaksTheSteadyTime(t *testing.T) {
-	for _, single := range []bool{false, true} {
+	for _, how := range []string{"group", "single", "missing"} {
+		single := how == "single"
 		dockerTest(t, nil, func(d *dockerRig) {
 			chS, chG := d.channel(), d.channel()
 			f := &tracedDocker{start: time.Now()}
@@ -38,6 +40,8 @@ func TestDockerPartAnswerBreaksTheSteadyTime(t *testing.T) {
 					return 502, 0
 				case name == "g2" && at >= 338*time.Second && at < 342*time.Second:
 					return 502, 0
+				case name == "g1" && how == "missing":
+					return 404, 0
 				}
 				return 200, 0
 			}
@@ -61,9 +65,9 @@ func TestDockerPartAnswerBreaksTheSteadyTime(t *testing.T) {
 				}
 			}
 			took := d.after(start, chS, back)
-			t.Logf("single=%v: reachable at %v, last request without an answer ended at %v", single, took, breakEnd)
-			if took-breakEnd < 90*time.Second {
-				t.Errorf("single=%v: docker.reachable at %v, only %v after a request about g2 got no answer at %v", single, took, took-breakEnd, breakEnd)
+			t.Logf("%s: reachable at %v, last request without an answer ended at %v", how, took, breakEnd)
+			if breakEnd == 0 || took-breakEnd < 90*time.Second {
+				t.Errorf("%s: docker.reachable at %v, only %v after a request about g2 got no answer at %v", how, took, took-breakEnd, breakEnd)
 			}
 		})
 	}
@@ -370,4 +374,37 @@ func TestDockerGoesAwaySlowly(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The latest check of u got no answer, a maintenance window over it has ended, and the check
+// that the end asked for was under way when Noct restarted. The start checks u at once, and the
+// window, which the new process sees as ended since the latest result, asks for the same check:
+// that is one check, not two in a row.
+func TestDockerRestartAfterAWindow(t *testing.T) {
+	dockerTest(t, nil, func(d *dockerRig) {
+		ch := d.channel()
+		f := &tracedDocker{start: time.Now()}
+		f.rule = func(name string, at time.Duration) (int, time.Duration) {
+			if at >= 250*time.Second {
+				return 0, 0
+			}
+			return 200, 0
+		}
+		d.dc.SetTransport(f)
+		u := d.monitorEvery(5*time.Minute, store.CreateMonitorParams{Name: "u", TimeoutS: 60}, ch)
+		time.Sleep(362 * time.Second) // the check of 300 s had no answer at 360 s
+		d.maintain(2*time.Second, u.ID)
+		time.Sleep(4 * time.Second) // the window is over, and its check hangs
+		d.stop()
+		d.start()
+		restarted := time.Now()
+		time.Sleep(200 * time.Second)
+		var n int
+		if err := d.st.R.QueryRow("SELECT count(*) FROM heartbeats_raw WHERE monitor_id = ? AND time >= ?", u.ID, restarted.UnixMilli()).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 {
+			t.Errorf("%d checks of u in the 200 s after the restart, want 1: its interval is 5 minutes", n)
+		}
+	})
 }
