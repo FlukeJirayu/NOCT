@@ -637,6 +637,12 @@ func (s *stage) judge(alerts [playChannels][]playAlert) string {
 				k.missing, k.alone, k.answeredAt, silent = 0, false, call.end, -1
 				continue
 			}
+			if k.answeredAt >= call.begin {
+				// Docker answered about the monitor after this question began, so it says nothing
+				// about the monitor: only that Docker's answers had a break.
+				steady = call.end
+				continue
+			}
 			if silent < 0 && k.missing == 0 { // the silence begins with a monitor that lacked nothing
 				silent = call.end
 			}
@@ -883,6 +889,7 @@ func TestDockerPlays(t *testing.T) {
 			1300637,   // Docker answers every question about a monitor, and none of its checks
 			982341707, // a monitor that alerted alone at a question is checked when Docker answers about it
 			982377777, // the same for a monitor that was down already
+			8300162,   // a question ends without an answer after a check of the same monitor got one
 		} {
 			runPlay(t, newPlay(seed), count)
 		}

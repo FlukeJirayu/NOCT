@@ -130,8 +130,8 @@ func (w *dockerWatch) begins(id int64, now time.Time) {
 	l.busy, l.began = true, now
 }
 
-// told takes that question a has its answer. It is false if nobody waits for it any more: a
-// check of the monitor got an answer, or it was paused, edited or deleted meanwhile.
+// told takes that question a has its result. It is false if nobody waits for it any more: the
+// monitor was paused, edited or deleted meanwhile, or the watch asked about it anew.
 func (w *dockerWatch) told(a asking) bool {
 	l := w.looks[a.id]
 	if l == nil || l.ask != a.token {
@@ -179,6 +179,9 @@ func (w *dockerWatch) answered(id int64, now time.Time, ask bool) (news dockerNe
 	l := w.look(id)
 	unchecked = !l.unchecked.IsZero()
 	next := look{at: now, answered: now, quiet: l.quiet}
+	if !ask { // a question that is out stays: what comes of it counts too
+		next.ask, next.asked = l.ask, l.asked
+	}
 	if ask && l.busy { // the check that is under way says the rest
 		next.busy, next.began, next.unchecked, unchecked = true, l.began, l.unchecked, false
 	}
@@ -248,6 +251,14 @@ func (w *dockerWatch) heard(now time.Time) dockerNews {
 // monitor is under way: else that check does.
 func (w *dockerWatch) missed(id int64, partly bool, now time.Time, ask bool) (news dockerNews, alone bool) {
 	l := w.look(id)
+	if ask && !l.asked.IsZero() && !l.asked.After(l.answered) {
+		// Docker answered about the monitor after this question began, so it says nothing
+		// about the monitor. It is a break in Docker's answers all the same.
+		if !partly {
+			w.up = time.Time{}
+		}
+		return w.repeat(), false
+	}
 	first := l.missing.IsZero()
 	l.at, l.from = now, l.began
 	if ask {
@@ -266,12 +277,10 @@ func (w *dockerWatch) missed(id int64, partly bool, now time.Time, ask bool) (ne
 			l.unchecked = now
 		}
 	}
-	if partly { // an answer (R2), also from a monitor that has its own alert
-		w.deaf, w.last = false, now
-		news = w.heard(now)
-	}
+	// With partly, Docker answered about another container of the monitor (R2). That counted
+	// when it came, see any, which may be a timeout ago: it is no answer of this moment.
 	if l.alerted {
-		return news, false
+		return w.repeat(), false
 	}
 	if !partly {
 		w.up = time.Time{}
