@@ -57,7 +57,8 @@ type monitorFields struct {
 	config        string // JSON with every default filled
 }
 
-// checkSettings is what PUT compares to decide on a reset.
+// checkSettings is what PUT compares to decide on a reset. Name, tags, resendEvery and the
+// linked channels are not in it; nor are the config options that checkConfig leaves out.
 func (f monitorFields) checkSettings() any {
 	return [6]any{f.interval, val(f.retryInterval), f.timeout, f.retries, f.upsideDown, checkConfig(f.config)}
 }
@@ -70,7 +71,8 @@ func checkConfig(config string) string {
 		return config
 	}
 	delete(fields, "domainExpiryAlert")
-	b, err := json.Marshal(fields) // sorted
+	delete(fields, "certExpiryAlert") // the runner reads it for each beat, after the check
+	b, err := json.Marshal(fields)    // sorted
 	if err != nil {
 		return config
 	}
