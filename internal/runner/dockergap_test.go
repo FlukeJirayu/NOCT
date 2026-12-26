@@ -1,9 +1,12 @@
 package runner
 
 import (
+	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/FlukeJirayu/NOCT/internal/check"
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
 
@@ -302,4 +305,41 @@ func TestDockerUnknownThenRestart(t *testing.T) {
 			}
 		})
 	}
+}
+
+// panickyList is Docker with a question whether it is there that panics a few times.
+type panickyList struct {
+	*check.Docker
+	left atomic.Int32
+}
+
+func (p *panickyList) Answers(ctx context.Context) bool {
+	if p.left.Add(-1) >= 0 {
+		panic("boom")
+	}
+	return p.Docker.Answers(ctx)
+}
+
+// The question whether Docker is there panics. Like a check or a question about containers that
+// does, it does not end Noct, and the watch goes on asking: the outage is told, and its end.
+func TestDockerPanicInTheListQuestion(t *testing.T) {
+	dockerTest(t, map[string]string{"web": "running", "db": "running"}, func(d *dockerRig) {
+		d.stop()
+		checker := check.NewChecker(d.dc, nil)
+		api := &panickyList{Docker: checker.Docker}
+		d.st, d.r, _, d.stop = bootAll(d.t, d.path, checker.Probe, api, nil)
+		ch := d.channel()
+		d.monitor(store.CreateMonitorParams{Name: "web"}, ch)
+		d.monitor(store.CreateMonitorParams{Name: "db"}, ch)
+		time.Sleep(30 * time.Second)
+		api.left.Store(3)
+		d.docker(true, 5*time.Minute)
+		d.expect("away", ch, lost)
+		if api.left.Load() > 0 {
+			t.Fatal("the question did not panic three times")
+		}
+		api.left.Store(3)
+		d.docker(false, 5*time.Minute)
+		d.expect("back", ch, lost, back)
+	})
 }

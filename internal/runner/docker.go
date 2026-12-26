@@ -194,7 +194,14 @@ func (r *Runner) askDocker() {
 				return
 			case <-tick.C:
 			}
-			ok := r.Docker.Answers(r.ctx)
+			ok := func() (ok bool) {
+				defer func() { // as for a question about containers: no reason to end Noct
+					if p := recover(); p != nil {
+						r.log.Error("docker question", "panic", p)
+					}
+				}()
+				return r.Docker.Answers(r.ctx)
+			}()
 			if r.ctx.Err() != nil {
 				return
 			}
