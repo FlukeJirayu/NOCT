@@ -8,6 +8,7 @@
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { isCurrentPage } from '#lib/current-page.js';
 	import { pinnedShown, shownStatus } from '#lib/monitor-list.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { navGroups } from '#lib/nav.js';
@@ -46,9 +47,7 @@
 						<li>
 							<a
 								href={link.href}
-								aria-current={path === link.href || (link.under && path.startsWith(link.under))
-									? 'page'
-									: undefined}
+								aria-current={isCurrentPage(path, link.href) ? 'page' : undefined}
 								onclick={onnavigate}
 								class="flex h-11 items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-foreground"
 							>
