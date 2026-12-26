@@ -108,6 +108,32 @@ type dockerRig struct {
 	r    *Runner
 	stop func()
 	seen func([]stats.Beat) // gets every beat that was written
+	via  *swapTransport
+}
+
+// swapTransport lets a test replace the fake Docker while checks are on their way.
+type swapTransport struct {
+	mu sync.Mutex
+	rt http.RoundTripper
+}
+
+func (s *swapTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.mu.Lock()
+	rt := s.rt
+	s.mu.Unlock()
+	return rt.RoundTrip(r)
+}
+
+// transport makes rt the Docker that the runner talks to from now on.
+func (d *dockerRig) transport(rt http.RoundTripper) {
+	if d.via == nil {
+		d.via = &swapTransport{rt: rt}
+		d.dc.SetTransport(d.via)
+		return
+	}
+	d.via.mu.Lock()
+	d.via.rt = rt
+	d.via.mu.Unlock()
 }
 
 // dockerTest runs fn on a fake clock.
@@ -120,7 +146,7 @@ func dockerTest(t *testing.T, containers map[string]string, fn func(d *dockerRig
 			t.Fatal(err)
 		}
 		d := &dockerRig{t: t, path: path, dc: dc, fake: &fakeDocker{containers: containers}}
-		dc.SetTransport(d.fake)
+		d.transport(d.fake)
 		d.start()
 		fn(d)
 	})

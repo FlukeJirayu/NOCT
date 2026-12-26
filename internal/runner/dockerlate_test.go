@@ -34,7 +34,7 @@ func TestDockerOutageWithAlertedGroup(t *testing.T) {
 					}
 					return 200, 0
 				}
-				d.dc.SetTransport(f)
+				d.transport(f)
 				start := time.Now()
 				time.Sleep(250 * time.Millisecond)
 				d.monitorEvery(time.Minute, store.CreateMonitorParams{Name: "s", TimeoutS: 10}, chS)
@@ -78,7 +78,7 @@ func TestDockerLateAnswerToAQuestionCounts(t *testing.T) {
 			}
 			return 200, 0
 		}
-		d.dc.SetTransport(f)
+		d.transport(f)
 		start := time.Now()
 		time.Sleep(250 * time.Millisecond)
 		d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "x", TimeoutS: 10}, chX)
@@ -133,7 +133,7 @@ func TestDockerPartAnswerCountsWhenItCame(t *testing.T) {
 			}
 			return 200, 0
 		}
-		d.dc.SetTransport(f)
+		d.transport(f)
 		start := time.Now()
 		time.Sleep(250 * time.Millisecond)
 		d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "s", TimeoutS: 10}, chS)
@@ -185,7 +185,7 @@ func TestDockerLateQuestionBreaksTheSteadyTime(t *testing.T) {
 			}
 			return 200, 0
 		}
-		d.dc.SetTransport(f)
+		d.transport(f)
 		start := time.Now()
 		time.Sleep(250 * time.Millisecond)
 		d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "x", TimeoutS: 10}, ch) // 0.25, 20.25 ...
@@ -246,7 +246,7 @@ func TestDockerFlakyThenAway(t *testing.T) {
 				}
 				return 200, 0
 			}
-			d.dc.SetTransport(f)
+			d.transport(f)
 			start := time.Now()
 			for i := range tc.n {
 				p := store.CreateMonitorParams{Name: fmt.Sprintf("c%02d", i), TimeoutS: 10}

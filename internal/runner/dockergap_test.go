@@ -45,7 +45,7 @@ func TestDockerPartAnswerBreaksTheSteadyTime(t *testing.T) {
 				}
 				return 200, 0
 			}
-			d.dc.SetTransport(f)
+			d.transport(f)
 			start := time.Now()
 			time.Sleep(250 * time.Millisecond)
 			d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "s", TimeoutS: 10}, chS)
@@ -105,7 +105,7 @@ func shortBreak(t *testing.T, list int, until time.Duration, wantAlert bool) {
 			}
 			return 200, 0
 		}
-		d.dc.SetTransport(f)
+		d.transport(f)
 		start := time.Now()
 		time.Sleep(100 * time.Millisecond)
 		d.monitorEvery(5*time.Minute, store.CreateMonitorParams{Name: "a", TimeoutS: 60}, chA)
@@ -142,7 +142,7 @@ func TestDockerAloneThenRestart(t *testing.T) {
 					}
 					return 200, 0
 				}
-				d.dc.SetTransport(f)
+				d.transport(f)
 				start := time.Now()
 				d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "b", TimeoutS: 10}, chB)
 				time.Sleep(10 * time.Second)
@@ -207,7 +207,7 @@ func TestDockerAnswerLongBeforeTheEndOfAQuestion(t *testing.T) {
 				}
 				return 200, 0
 			}
-			d.dc.SetTransport(f)
+			d.transport(f)
 			start := time.Now()
 			time.Sleep(250 * time.Millisecond)
 			d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "m", TimeoutS: 10}, chM)
@@ -252,7 +252,7 @@ func TestDockerAnswerLongBeforeTheEndOfACheck(t *testing.T) {
 			}
 			return 200, 0
 		}
-		d.dc.SetTransport(f)
+		d.transport(f)
 		start := time.Now()
 		time.Sleep(250 * time.Millisecond)
 		d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "m", TimeoutS: 10}, chM)
@@ -290,7 +290,7 @@ func TestDockerUnknownThenRestart(t *testing.T) {
 				}
 				return 200, 0
 			}
-			d.dc.SetTransport(f)
+			d.transport(f)
 			u := d.monitorEvery(5*time.Minute, store.CreateMonitorParams{Name: "u", TimeoutS: 10}, ch)
 			time.Sleep(305 * time.Second) // its second check, at 300 s, got no answer
 			d.stop()
@@ -363,7 +363,7 @@ func TestDockerGoesAwaySlowly(t *testing.T) {
 				}
 				return 200, 0
 			}
-			d.dc.SetTransport(f)
+			d.transport(f)
 			start := time.Now()
 			d.monitorEvery(time.Minute, store.CreateMonitorParams{Name: "g", Type: "docker", Config: `{"containers":["g1","g2"]}`, TimeoutS: 10}, ch)
 			time.Sleep(10 * time.Minute)
@@ -390,7 +390,7 @@ func TestDockerRestartAfterAWindow(t *testing.T) {
 			}
 			return 200, 0
 		}
-		d.dc.SetTransport(f)
+		d.transport(f)
 		u := d.monitorEvery(5*time.Minute, store.CreateMonitorParams{Name: "u", TimeoutS: 60}, ch)
 		time.Sleep(362 * time.Second) // the check of 300 s had no answer at 360 s
 		d.maintain(2*time.Second, u.ID)

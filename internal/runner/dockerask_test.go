@@ -46,7 +46,7 @@ func TestDockerQuestionKeepsRestart(t *testing.T) {
 	for _, watched := range []bool{false, true} {
 		dockerTest(t, map[string]string{"b": "running", "c": "running"}, func(d *dockerRig) {
 			rd := &restartDocker{fake: d.fake, restarts: map[string]int{}}
-			d.dc.SetTransport(rd)
+			d.transport(rd)
 			ch, other := d.channel(), d.channel()
 			d.fake.set(func() { d.fake.list = 504 })
 			c := d.monitorEvery(5*time.Minute, store.CreateMonitorParams{Name: "c"}, other).ID // checked at 0, 5, 10 minutes
@@ -115,7 +115,7 @@ func TestDockerAnswersEveryOtherTime(t *testing.T) {
 	for _, list := range []int{200, 504} {
 		dockerTest(t, map[string]string{"a": "running", "b": "running", "c": "running", "d": "running"}, func(d *dockerRig) {
 			hd := &halfDocker{fake: d.fake, calls: map[string]int{}}
-			d.dc.SetTransport(hd)
+			d.transport(hd)
 			d.fake.set(func() { d.fake.list = list })
 			ch, other := d.channel(), d.channel()
 			a := d.monitorEvery(every, store.CreateMonitorParams{Name: "a"}, ch).ID
@@ -593,7 +593,7 @@ func (f *lossyDocker) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestDockerThatAnswersMostly(t *testing.T) {
 	dockerTest(t, running(10), func(d *dockerRig) {
 		ld := &lossyDocker{fake: d.fake, r: rand.New(rand.NewPCG(1, 2)), share: 1}
-		d.dc.SetTransport(ld)
+		d.transport(ld)
 		ch := d.channel()
 		d.spread(10, 1, ch)
 		time.Sleep(3 * time.Minute)

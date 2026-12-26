@@ -102,7 +102,7 @@ func TestDockerAnswerToQuestionDuringCheck(t *testing.T) {
 			}
 			return 3 * time.Second, false, false
 		}
-		d.dc.SetTransport(td)
+		d.transport(td)
 		d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "x"}, ch)
 		time.Sleep(125 * time.Second)
 		d.expect("before", ch)
@@ -160,7 +160,7 @@ func TestDockerGroupPlays(t *testing.T) {
 		}
 		dockerTest(t, containers, func(d *dockerRig) {
 			gd := &groupDocker{fake: d.fake, mode: map[string]int{}}
-			d.dc.SetTransport(gd)
+			d.transport(gd)
 			chans := []int64{d.channel(), d.channel()}
 			nm := 1 + rnd.IntN(4)
 			var desc []string
@@ -249,7 +249,7 @@ func TestDockerGroupOrder(t *testing.T) {
 			dockerTest(t, map[string]string{"a": "running", "b": "504"}, func(d *dockerRig) {
 				ch := d.channel()
 				if hang {
-					d.dc.SetTransport(&timedDocker{fake: &fakeDocker{containers: map[string]string{"a": "running", "x": "running"}}, start: time.Now(),
+					d.transport(&timedDocker{fake: &fakeDocker{containers: map[string]string{"a": "running", "x": "running"}}, start: time.Now(),
 						rule: func(time.Duration) (time.Duration, bool, bool) { return 0, false, true }})
 					order = map[string]string{`["a","b"]`: `["a","x"]`, `["b","a"]`: `["x","a"]`}[order]
 				}
@@ -363,7 +363,7 @@ func TestDockerQuestionsUseNoRetry(t *testing.T) {
 		d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "y"}, ch)
 		time.Sleep(5 * time.Second)
 		ed := &exitedDocker{fake: d.fake, start: time.Now()}
-		d.dc.SetTransport(ed)
+		d.transport(ed)
 		x := d.monitorEvery(10*time.Minute, store.CreateMonitorParams{Name: "x", Retries: 3}, ch)
 		for time.Since(ed.start) < 9*time.Minute+30*time.Second {
 			// y and z get no answer for 25 s now and then, so the watch asks about the other monitor: x.
@@ -483,7 +483,7 @@ func TestDockerQuestionAfterWindowWithBusyWorkers(t *testing.T) {
 	containers["m"], containers["ok"] = "running", "running"
 	dockerTest(t, containers, func(d *dockerRig) {
 		zz := &hangDocker{fake: d.fake, hang: map[string]bool{}}
-		d.dc.SetTransport(zz)
+		d.transport(zz)
 		for i := range 50 {
 			zz.set(fmt.Sprintf("c%02d", i), true)
 		}
@@ -529,7 +529,7 @@ func TestDockerQuestionEndsWithTheWindow(t *testing.T) {
 	for range 20 {
 		dockerTest(t, map[string]string{"m": "running", "ok": "running"}, func(d *dockerRig) {
 			zz := &hangDocker{fake: d.fake, hang: map[string]bool{}}
-			d.dc.SetTransport(zz)
+			d.transport(zz)
 			ch, other := d.channel(), d.channel()
 			x := time.Now()
 			m := d.monitorEvery(5*time.Minute, store.CreateMonitorParams{Name: "m", TimeoutS: 7}, ch)
@@ -645,7 +645,7 @@ func TestDockerAloneByQuestionsRecovers(t *testing.T) {
 func TestDockerShortBreakDuringCheckOfSilentMonitor(t *testing.T) {
 	dockerTest(t, map[string]string{"a": "running", "b": "running"}, func(d *dockerRig) {
 		zz := &hangDocker{fake: d.fake, hang: map[string]bool{"b": true}}
-		d.dc.SetTransport(zz)
+		d.transport(zz)
 		cha, chb := d.channel(), d.channel()
 		d.monitorEvery(time.Hour, store.CreateMonitorParams{Name: "a"}, cha)
 		time.Sleep(3 * time.Second)
@@ -726,7 +726,7 @@ func TestDockerTwoSilentAmongMany(t *testing.T) {
 			ch, other := d.channel(), d.channel()
 			// In place before the first check, as a check in flight reads the transport.
 			seen := &firstRequest{next: d.fake}
-			d.dc.SetTransport(seen)
+			d.transport(seen)
 			for i := range n {
 				c := other
 				if i < 2 {
@@ -822,7 +822,7 @@ func TestDockerRequestFromBeforeAnAnswer(t *testing.T) {
 				}
 				return 200
 			}
-			d.dc.SetTransport(f)
+			d.transport(f)
 			d.monitorEvery(20*time.Second, store.CreateMonitorParams{Name: "b", TimeoutS: 10}, chb)
 			time.Sleep(500 * time.Millisecond)
 			d.monitorEvery(2*time.Minute, store.CreateMonitorParams{Name: "a", TimeoutS: 60}, cha) // checks at 0.5, 120.5 s
@@ -906,7 +906,7 @@ func TestDockerAnswerAboutOneOfSeveralCountsAtOnce(t *testing.T) {
 			}
 			return 0, 0
 		}
-		d.dc.SetTransport(f)
+		d.transport(f)
 		time.Sleep(50 * time.Second)
 		d.monitorEvery(time.Minute, store.CreateMonitorParams{Name: "s", TimeoutS: 30}, chS) // 50, 110, 170 s
 		time.Sleep(11 * time.Second)
@@ -937,7 +937,7 @@ func TestDockerAnswerThatNobodyWaitsForCounts(t *testing.T) {
 			}
 			return 200, 0
 		}
-		d.dc.SetTransport(f)
+		d.transport(f)
 		start := time.Now()
 		time.Sleep(5 * time.Second)
 		d.monitorEvery(time.Minute, store.CreateMonitorParams{Name: "c", TimeoutS: 10}, ch) // 5, 65 s
