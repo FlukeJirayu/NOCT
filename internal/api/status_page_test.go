@@ -355,6 +355,19 @@ func TestPublicStatusContent(t *testing.T) {
 	if got, want := statuses(), []PublicStatusEntryStatus{EntryOperational, EntryDown, EntryMaintenance, EntryNotMonitored, EntryUnknown, EntryOperational}; !slices.Equal(got, want) {
 		t.Errorf("statuses = %v, want %v", got, want)
 	}
+	// A check that could not tell leaves the status as it was: the page must not go on saying
+	// that the service works. One that is down or in a window stays that.
+	for _, n := range []string{"up", "down", "in window", "paused", "retrying"} {
+		if _, err := c.store().W.Exec("INSERT INTO heartbeats_raw (monitor_id, time, status, retries, down_count) VALUES (?, ?, 'unknown', 0, 0)", ids[n], now.UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := statuses(), []PublicStatusEntryStatus{EntryUnknown, EntryDown, EntryMaintenance, EntryNotMonitored, EntryUnknown, EntryUnknown}; !slices.Equal(got, want) {
+		t.Errorf("statuses after checks that could not tell = %v, want %v", got, want)
+	}
+	if _, err := c.store().W.Exec("DELETE FROM heartbeats_raw WHERE status = 'unknown'"); err != nil {
+		t.Fatal(err)
+	}
 
 	// Days: the first of the strip and the one before it, and three in between. The page is
 	// built at noon, so that today is half a day.

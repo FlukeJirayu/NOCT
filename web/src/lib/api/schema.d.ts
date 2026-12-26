@@ -1765,7 +1765,7 @@ export interface components {
             /** @description Empty when the entry has no group */
             group: string;
             /**
-             * @description `unknown` is before the first result, and while Noct cannot run its checks. `not_monitored` is while checks are paused
+             * @description `unknown` is before the first result, while Noct cannot run its checks, and after a check that could not tell. `not_monitored` is while checks are paused
              * @enum {string}
              */
             status: "operational" | "down" | "maintenance" | "unknown" | "not_monitored";

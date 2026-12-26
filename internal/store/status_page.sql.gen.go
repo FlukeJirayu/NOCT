@@ -66,7 +66,10 @@ const listStatusPageEntries = `-- name: ListStatusPageEntries :many
 SELECT e.monitor_id, e.display_name, e.group_name, m.status, m.tags,
     CAST(coalesce((
         SELECT c.status FROM status_changes c WHERE c.monitor_id = m.id ORDER BY c.time DESC LIMIT 1
-    ), '') AS TEXT) AS last_change
+    ), '') AS TEXT) AS last_change,
+    CAST(coalesce((
+        SELECT h.status FROM heartbeats_raw h WHERE h.monitor_id = m.id ORDER BY h.time DESC LIMIT 1
+    ), '') AS TEXT) AS latest_check
 FROM status_page_entries e JOIN monitors m ON m.id = e.monitor_id
 ORDER BY e.position
 `
@@ -78,10 +81,13 @@ type ListStatusPageEntriesRow struct {
 	Status      string
 	Tags        string
 	LastChange  string
+	LatestCheck string
 }
 
 // What the public page is made of: of the monitor only its status and the tags, which say whether
-// a maintenance window covers it. last_change tells a first check from a retry.
+// a maintenance window covers it. last_change tells a first check from a retry. latest_check is
+// the result of the latest check, which need not change the status: one that could not tell
+// whether the service is up leaves it as it was.
 func (q *Queries) ListStatusPageEntries(ctx context.Context) ([]ListStatusPageEntriesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listStatusPageEntries)
 	if err != nil {
@@ -98,6 +104,7 @@ func (q *Queries) ListStatusPageEntries(ctx context.Context) ([]ListStatusPageEn
 			&i.Status,
 			&i.Tags,
 			&i.LastChange,
+			&i.LatestCheck,
 		); err != nil {
 			return nil, err
 		}

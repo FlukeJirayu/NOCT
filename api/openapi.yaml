@@ -2480,8 +2480,8 @@ components:
           enum: [operational, down, maintenance, unknown, not_monitored]
           x-enum-varnames: [EntryOperational, EntryDown, EntryMaintenance, EntryUnknown, EntryNotMonitored]
           description: >
-            `unknown` is before the first result, and while Noct cannot run its checks.
-            `not_monitored` is while checks are paused
+            `unknown` is before the first result, while Noct cannot run its checks, and after a
+            check that could not tell. `not_monitored` is while checks are paused
         uptimePercent:
           type: [number, "null"]
           format: float

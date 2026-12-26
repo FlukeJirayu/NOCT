@@ -476,6 +476,8 @@ func publicEntryStatus(row store.ListStatusPageEntriesRow, inMaintenance, stalle
 		return EntryMaintenance
 	case row.Status == string(Down):
 		return EntryDown
+	case row.LatestCheck == "unknown": // it could not tell, so the stored status is the one before
+		return EntryUnknown
 	case row.Status == string(Up), row.Status == string(Pending) && row.LastChange == string(Up): // a retry is not an outage yet
 		return EntryOperational
 	default:

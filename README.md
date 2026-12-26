@@ -812,6 +812,8 @@ that you choose work, and nothing about how or where they run. It is off until y
   you are logged in, so the two numbers differ a little. A day is left out when Noct has no
   result of the service on it, nor on the day before.
 - While Noct cannot run its checks, every service shows "No data" and not its last status.
+  So does a single service whose latest check could not tell whether it is up, unless it is
+  down or in maintenance.
 - The page does not depend on how many checks there were, only on when outages began and ended,
   to the minute. Somebody who watches the page all the time sees a status change within 15
   seconds, and from the times of many outages can still estimate how often you check. When you
