@@ -601,6 +601,9 @@ ProxyPassReverse /noct http://127.0.0.1:8080
 </Location>
 ```
 
+Noct's icon is then at `/noct/favicon.ico`. `/favicon.ico` at the root of the host is not
+passed to Noct, so it stays with whatever else you serve there.
+
 The session cookie is then limited to `/noct/`, so the browser does not send it to other
 sites on the host. That is the only isolation a shared host gives: a page from another
 site on the same host can still call Noct's API as a logged-in admin who opens it. Use a
