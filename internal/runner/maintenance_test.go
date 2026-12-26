@@ -372,3 +372,21 @@ func TestOnMaintenance(t *testing.T) {
 		b.expect("up")
 	})
 }
+
+// A monitor that was deleted while a check of it ran is gone for the windows too: the check that
+// ends after a window began does not report it.
+func TestOnMaintenanceNotForDeleted(t *testing.T) {
+	inBubble(t, tcp, func(b *bench) {
+		heard := make(chan []int64, 10)
+		b.r.OnMaintenance = func(ids []int64) { heard <- ids }
+		b.slow.Store(int64(4 * time.Second))
+		b.window(m+2*time.Second, 3*m)
+		b.until(m + time.Second) // the check that began at 1m is running
+		b.r.Remove(b.id)
+		b.until(m + 10*time.Second)
+		close(heard)
+		for ids := range heard {
+			b.Errorf("heard of %v after the monitor was deleted", ids)
+		}
+	})
+}

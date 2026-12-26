@@ -334,10 +334,13 @@ func (r *Runner) job(ctx context.Context, id int64) time.Duration {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	r.sync(l)
+	gone := r.get(id) != l // deleted: from then on nothing is recorded or told about it, as in Push
+	if !gone {
+		r.sync(l)
+	}
 	// Shutdown, a pause/reset/delete or the end of a maintenance window during the check:
 	// record nothing (no false down).
-	if ctx.Err() != nil || l.gen != gen {
+	if ctx.Err() != nil || gone || l.gen != gen {
 		if l.docker {
 			r.dockerMu.Lock()
 			r.docker.dropped(id)
