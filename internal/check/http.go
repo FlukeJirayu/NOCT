@@ -52,7 +52,7 @@ type HTTPConfig struct {
 	Keyword             *string           `json:"keyword"`
 	InvertKeyword       bool              `json:"invertKeyword,omitempty"`
 	IgnoreTLS           bool              `json:"ignoreTls,omitempty"`
-	CertExpiryAlert     bool              `json:"certExpiryAlert,omitempty"`
+	CertExpiryAlert     bool              `json:"certExpiryAlert,omitempty"`   // read by the runner, not by the check
 	DomainExpiryAlert   bool              `json:"domainExpiryAlert,omitempty"` // read by package domain, not by the check
 }
 
