@@ -62,7 +62,7 @@ With `docker run`:
 ```bash
 docker run -d --name noct --restart unless-stopped \
   -p 8080:8080 -v noct-data:/data -e TZ=Etc/UTC \
-  ghcr.io/flukejirayu/noct:v0.1.0
+  ghcr.io/flukejirayu/noct:v0.2.0-rc.2
 ```
 
 Or with Docker Compose: save [`deploy/compose.yaml`](deploy/compose.yaml) in an empty
@@ -70,7 +70,7 @@ directory, then start it there. The container and the volume get the same names 
 the other commands in this README work for both.
 
 ```bash
-curl -fLO https://raw.githubusercontent.com/FlukeJirayu/NOCT/v0.1.0/deploy/compose.yaml
+curl -fLO https://raw.githubusercontent.com/FlukeJirayu/NOCT/main/deploy/compose.yaml
 ```
 
 ```bash
@@ -78,8 +78,9 @@ docker compose up -d
 ```
 
 - **Version.** Pin a version tag, as above, so that Noct changes only when you decide. The
-  tag `latest` is the newest final release; it never points to a release candidate. All
-  versions are on the [releases page](https://github.com/FlukeJirayu/NOCT/releases).
+  tag `latest` is the newest final release; it never points to a release candidate, so it
+  does not exist before the first final release. All versions are on the
+  [releases page](https://github.com/FlukeJirayu/NOCT/releases).
 - **Time zone.** Set `TZ` to your own zone, for example `Europe/Berlin`. Times in alert
   messages use it.
 - **Data.** Keep the volume. Without it, the database is lost when the container is
@@ -191,10 +192,10 @@ macOS and Windows (amd64 and arm64), and `checksums.txt` with their SHA-256 sums
 example, on Linux amd64:
 
 ```bash
-curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.1.0/noct_0.1.0_linux_amd64.tar.gz
-curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.1.0/checksums.txt
+curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.2.0-rc.2/noct_0.2.0-rc.2_linux_amd64.tar.gz
+curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.2.0-rc.2/checksums.txt
 sha256sum -c --ignore-missing checksums.txt
-tar -xzf noct_0.1.0_linux_amd64.tar.gz noct
+tar -xzf noct_0.2.0-rc.2_linux_amd64.tar.gz noct
 ./noct
 ```
 
@@ -238,8 +239,9 @@ then the volume holds the database and two backups.
 docker run --rm -v noct-data:/data:ro busybox sh -c 'ls -lh /data; df -h /data'
 ```
 
-The automatic backup is in the same volume as the database. To have a copy elsewhere, make
-[a backup](#backup) before you go on.
+The automatic backup is in the same volume as the database, so back up the data directory
+first, as under [Backup](#backup). To go back to an older version after a schema change, you
+need a backup from before the upgrade.
 
 **When `PUBLIC_URL` is `https`:** this version and later refuse a login that did not arrive
 over `https`. That includes `http://localhost`, an SSH tunnel to the port of Noct, and scripts
@@ -958,7 +960,7 @@ services:
     environment: { CONTAINERS: 1 } # GET /containers/* only; POST stays off
     volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
   noct:
-    image: ghcr.io/flukejirayu/noct:v0.1.0
+    image: ghcr.io/flukejirayu/noct:v0.2.0-rc.2
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
       DOCKER_AUTO_MONITOR: "true"
