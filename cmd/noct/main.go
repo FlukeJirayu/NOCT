@@ -147,7 +147,11 @@ func main() {
 	})
 	go writer.Run()
 	server.Writer = writer
-	server.Runner = runner.New(ctx, st, writer, check.NewChecker(dc, server.Memory.Latest).Probe, log)
+	checker := check.NewChecker(dc, server.Memory.Latest)
+	server.Runner = runner.New(ctx, st, writer, checker.Probe, log)
+	if dc != nil {
+		server.Runner.Docker = checker.Docker
+	}
 	server.Runner.OnMaintenance = server.PublishMonitors
 	if err := server.Runner.Start(); err != nil {
 		log.Error("load monitors", "err", err)

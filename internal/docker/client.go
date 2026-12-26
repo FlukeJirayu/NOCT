@@ -24,7 +24,35 @@ import (
 var (
 	ErrNotFound    = errors.New("container not found")
 	ErrInvalidName = errors.New("invalid container name")
+	// ErrUnreachable matches every error that means the Engine API did not answer, see noAnswer.
+	ErrUnreachable = errors.New("docker unreachable")
 )
+
+// unreachable makes err match ErrUnreachable and keeps its text.
+type unreachable struct{ error }
+
+func (unreachable) Is(target error) bool { return target == ErrUnreachable }
+func (e unreachable) Unwrap() error      { return e.error }
+
+// noAnswer decides what counts as silence of the Engine API rather than an answer: no HTTP
+// response at all (status 0), a gateway status, which a proxy sends for a daemon that is down,
+// or a connection that broke off in the middle of the reply. Any other status is an answer, a
+// 500 and a 403 too, and so is a complete reply that makes no sense.
+func noAnswer(status int, cutShort bool) bool {
+	switch status {
+	case 0, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return cutShort
+}
+
+// failure counts err and marks it as unreachable if Docker did not answer.
+func (c *Client) failure(status int, cutShort bool, err error) error {
+	if err = c.failed(err); noAnswer(status, cutShort) {
+		return unreachable{err}
+	}
+	return err
+}
 
 // validName is Docker's own rule for container names. Checking it before a name goes
 // into a URL path keeps a crafted name from reaching another Engine endpoint.
@@ -38,6 +66,9 @@ type Client struct {
 
 	failures atomic.Int64
 }
+
+// SetTransport replaces the connection to the Engine. For tests.
+func (c *Client) SetTransport(rt http.RoundTripper) { c.http.Transport = rt }
 
 // Failures counts the requests that failed since the start: no connection, a timeout, an
 // error status or an unreadable answer. A missing container is an answer, not a failure.
@@ -90,7 +121,7 @@ func (c *Client) get(ctx context.Context, path string, q url.Values) (*http.Resp
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, c.failed(fmt.Errorf("docker unreachable: %w", unwrapURL(err)))
+		return nil, c.failure(0, false, fmt.Errorf("docker unreachable: %w", unwrapURL(err)))
 	}
 	switch {
 	case res.StatusCode == http.StatusNotFound:
@@ -98,7 +129,7 @@ func (c *Client) get(ctx context.Context, path string, q url.Values) (*http.Resp
 		return nil, ErrNotFound
 	case res.StatusCode != http.StatusOK:
 		_ = res.Body.Close()
-		return nil, c.failed(fmt.Errorf("docker answered HTTP %d", res.StatusCode))
+		return nil, c.failure(res.StatusCode, false, fmt.Errorf("docker answered HTTP %d", res.StatusCode))
 	}
 	return res, nil
 }
@@ -114,10 +145,25 @@ func unwrapURL(err error) error {
 
 func (c *Client) decode(res *http.Response, v any) error {
 	defer func() { _ = res.Body.Close() }()
-	if err := json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(v); err != nil {
-		return c.failed(err)
+	b, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	if err != nil {
+		return c.failure(res.StatusCode, true, err)
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		return c.failure(res.StatusCode, false, err)
 	}
 	return nil
+}
+
+// Answers reports whether the Engine API answers at all, by asking for the container list. What
+// it answers does not matter.
+func (c *Client) Answers(ctx context.Context) bool {
+	res, err := c.get(ctx, "/containers/json", url.Values{"all": {"1"}})
+	if err != nil {
+		return !errors.Is(err, ErrUnreachable)
+	}
+	_ = res.Body.Close()
+	return true
 }
 
 // projectLabel is set by Docker Compose on every container it creates.

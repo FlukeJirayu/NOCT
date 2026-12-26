@@ -164,6 +164,22 @@ func (q *Queries) EnqueueMonitorNotify(ctx context.Context, arg EnqueueMonitorNo
 	return items, nil
 }
 
+const enqueueNotify = `-- name: EnqueueNotify :exec
+INSERT INTO notify_jobs (notification_id, payload, attempts, next_attempt_at, created_at)
+VALUES (?1, ?2, 0, ?3, ?3)
+`
+
+type EnqueueNotifyParams struct {
+	NotificationID int64
+	Payload        string
+	Now            int64
+}
+
+func (q *Queries) EnqueueNotify(ctx context.Context, arg EnqueueNotifyParams) error {
+	_, err := q.db.ExecContext(ctx, enqueueNotify, arg.NotificationID, arg.Payload, arg.Now)
+	return err
+}
+
 const getNotification = `-- name: GetNotification :one
 SELECT id, name, type, is_default, config, created_at, last_error, last_error_at FROM notifications WHERE id = ?
 `

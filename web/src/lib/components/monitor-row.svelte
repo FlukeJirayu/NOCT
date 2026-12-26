@@ -32,7 +32,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { untilText } from '#lib/maintenance.js';
-	import { alertsNobody } from '#lib/monitor-list.js';
+	import { alertsNobody, shownStatus } from '#lib/monitor-list.js';
 	import { t } from '#lib/strings.js';
 
 	type Props = {
@@ -49,6 +49,8 @@
 	let { m, cause, wide, selected, onselect, ontoggle, onpin, onmaintenance, ondelete }: Props =
 		$props();
 	const window = $derived(m.maintenance?.active ? m.maintenance : null);
+	const status = $derived(shownStatus(m));
+	const known = $derived(status === 'unknown' ? undefined : cause);
 	const paused = $derived(m.status === 'paused');
 	const cell = $derived(wide ? 'cell' : undefined);
 	const checked = $derived(m.lastCheckedAt ? new Date(m.lastCheckedAt) : null);
@@ -66,7 +68,7 @@
 	role={wide ? 'row' : 'listitem'}
 	class="relative flex items-center **:scroll-mb-56 lg:min-h-16 {columns} {selected
 		? 'bg-muted hover:bg-accent'
-		: m.status === 'down'
+		: status === 'down'
 			? 'row-down hover:bg-muted'
 			: 'hover:bg-muted'}"
 >
@@ -124,8 +126,8 @@
 		>
 			<span class="flex justify-self-end">
 				<StatusBadge
-					status={m.status}
-					text={cause ? t.dashboard.forSpan(t.status[m.status], spanText(cause.time)) : undefined}
+					{status}
+					text={known ? t.dashboard.forSpan(t.status[status], spanText(known.time)) : undefined}
 				/>
 			</span>
 			{#if alertNote}
@@ -141,13 +143,13 @@
 						: ''}
 				</span>
 			{/if}
-			{#if cause?.message}
+			{#if known?.message}
 				<span
-					class="col-span-2 text-[0.8125rem] wrap-anywhere lg:basis-full {m.status === 'down'
+					class="col-span-2 text-[0.8125rem] wrap-anywhere lg:basis-full {status === 'down'
 						? 'text-status-down'
 						: 'text-status-pending'}"
 				>
-					{causeText(cause.message)}
+					{causeText(known.message)}
 				</span>
 			{/if}
 		</div>

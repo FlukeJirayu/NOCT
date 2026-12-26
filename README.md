@@ -155,8 +155,8 @@ Time (Etc/UTC): 4 Jan 2027 10:04:05
 
 In the JSON of a webhook, the field names and the values of `event`, `status`, `previousStatus`
 and `domainState` are the same in both languages, and `time` is always in UTC. Only `message` is
-text for people. In `cert.expiring` and `domain.expiring` it is in the language that the field
-`language` names. In the `monitor.*` events it is the result of the check, which is often empty in
+text for people. In `cert.expiring`, `domain.expiring` and the `docker.*` events it is in the
+language that the field `language` names. In the `monitor.*` events it is the result of the check, which is often empty in
 `monitor.up`, and in a test it is always empty. Do not parse `message`.
 
 ### ntfy
@@ -170,7 +170,8 @@ You can run your own server or use a hosted one.
    - **Topic**: the same topic, up to 64 letters, digits, `_` and `-`.
    - **Authentication**: an access token, or a username and password, if your server needs one.
      Over an `http` URL these are sent unencrypted.
-   - **Priority when down**: 1 to 5, 4 by default. All other messages use 3.
+   - **Priority when down**: 1 to 5, 4 by default, also used when Docker is
+     unreachable. All other messages use 3.
 3. Select **Save**, then **Send test**.
 
 **On a public server the topic name works like a password.** Anyone who knows it can read your
@@ -666,8 +667,8 @@ down    ──(passes)───────────────────�
   monitor that Noct created for a container is still deleted when the container is gone, and
   the pin goes with it.
 - **The monitor list can be sorted.** It starts with problems first: down, then pending, then
-  monitors that fail during [maintenance](#maintenance-windows), then pinned monitors, then the
-  rest. The other orders ignore pins. On a wide screen, click a
+  unknown, then monitors that fail during [maintenance](#maintenance-windows), then pinned
+  monitors, then the rest. The other orders ignore pins. On a wide screen, click a
   column header to sort by name, last response or 24-hour uptime: the first click sorts
   ascending, the second descending, and the third goes back to problems first. **Status** is
   already the sorted column at the start, so its first click puts problems last and its second
@@ -691,6 +692,36 @@ down    ──(passes)───────────────────�
   or the number of monitors when there are several. If some monitors could not be changed, the
   result names them and says why.
 
+- **Docker itself is one alert.** When Noct cannot reach Docker, you get one alert about
+  Docker, not one per container. See [When Docker is unreachable](#when-docker-is-unreachable).
+
+A webhook channel receives each alert as JSON:
+
+```json
+{
+  "event": "docker.reachable",
+  "monitor": { "id": 0, "name": "Docker", "type": "docker", "target": "" },
+  "status": "up",
+  "previousStatus": "down",
+  "message": "Docker answers again",
+  "language": "en",
+  "time": "2026-01-02T03:04:05Z",
+  "downtimeSeconds": 300,
+  "url": "https://status.example.com/containers"
+}
+```
+
+| `event` | Sent when |
+|---|---|
+| `monitor.down`, `monitor.up` | A monitor's confirmed status changes. |
+| `monitor.still_down` | A monitor is still down after the number of checks set for repeated alerts. |
+| `cert.expiring` | A TLS certificate has 21, 14 or 7 days left, or has expired. |
+| `docker.unreachable`, `docker.reachable` | Noct can no longer reach Docker, or can again. `monitor.id` is 0, as these are about no single monitor. |
+| `test` | You press the test button. `monitor.id` is 0 and `monitor.name` is the channel's name. |
+
+`previousStatus` and `downtimeSeconds` are `null` where they do not apply, and `url` is
+missing when `PUBLIC_URL` is unset.
+
 Raw check results are kept for 7 days. 10-minute rollups are kept for 30 days and
 1-hour rollups for a year. A background job purges expired rows in small batches, so
 writes are never blocked for long. Purging 1 million rows holds the write lock for at
@@ -712,6 +743,7 @@ An incident starts when a monitor is confirmed down. It ends at the monitor's ne
 | A check passes | Shows as `Resolved`. |
 | Somebody pauses the monitor | Shows as `Ended (paused)`, because Noct no longer checks. |
 | Somebody changes the check settings | Shows as `Ended (settings changed)`, because the monitor starts over. If it still fails, a new incident starts. |
+| Docker cannot be reached | Stays open until Docker says that the containers run again. No new incident starts for the monitors that [cannot be checked](#when-docker-is-unreachable). |
 | Noct restarts | Stays open. Time while Noct was stopped counts. |
 | A maintenance window starts or ends | Stays open, and the time in the window counts. No new incident starts inside a window. |
 | Somebody deletes the monitor | Disappears, with the monitor's other history. |
@@ -746,6 +778,7 @@ While a monitor is in a window:
 | A monitor that was down before the window | You were told about it, so its incident stays open. If it recovers inside the window, the incident ends and you get the recovery alert. Reminders stop until the window ends. |
 | An alert that was queued before the window | Still sent: the failure was before the planned work. |
 | Certificate and domain expiry alerts | Sent as usual. They are about a date, not about the work. |
+| Docker cannot be reached | Shows `Maintenance`. The channels of the monitor hear of it only if it [goes on after the window](#when-docker-is-unreachable). |
 | Incidents | None starts. |
 | Uptime | A check inside the window counts as neither up nor down, whether it passes or fails, and its response time is not in the averages. For a 10-minute or 1-hour period that is only partly in a window, the checks outside it decide. A period with no other checks has no uptime. |
 | Paused monitors | Stay paused. |
@@ -937,6 +970,124 @@ volumes: { noct-data: {} }
 The proxy closes requests that are idle for 10 minutes. When that happens, Noct reopens
 the log stream from just after the last line it saw, and ends the stream only when the
 container has stopped.
+
+### When Docker is unreachable
+
+**No answer** means that the connection is refused or breaks off, that the request takes longer
+than the timeout of the monitor, or that a proxy in between answers 502, 503 or 504. That says
+nothing about your container, so Noct does not call it down. Every other answer counts: a
+container that Docker reports as stopped or missing, or cannot read (such as a 500 error), fails
+its monitor and alerts as usual, also while Docker comes and goes.
+
+- **Monitors without an answer show as unknown.** The overview has one row for all of them, and
+  the page of each shows the reason. These checks do not count in the uptime, nor as one of the
+  retries of the monitor.
+- **Noct then asks Docker itself, every 10 seconds**: about the containers of the monitor that
+  got no answer, and about those of other monitors, to learn whether Docker answers at all.
+  These questions are not checks. They are not stored, use up no retry and count in no uptime,
+  an answer to one changes no status, and a restart of a container that the next check should
+  report is still reported by it. When Docker answers again about a monitor whose check had no
+  answer, Noct checks that monitor at once, not only after its interval. Apart from that a
+  monitor is checked when it is due, so its retries are never used up faster than its interval
+  allows. A monitor of several containers asks about all of them at the same time, so one that
+  gets no answer does not hide what Docker says about the others.
+- **If Docker answers no monitor, you get one alert**, `docker.unreachable`, with the number of
+  docker monitors. Before that, Noct has asked about every docker monitor and got no answer
+  about any: first about one that still had its answer, and when that fails too, about all the
+  others at once, also those that have their own alert. While a check or a question of one that
+  lacks no answer yet is still on its way, it is no outage. Afterwards Noct goes on asking, and the first answer shows that Docker is there after
+  all. The alert goes once to each channel that an active docker monitor uses. A docker monitor
+  without a channel tells nobody. With more docker monitors than Noct asks about at a time, it
+  asks in turns, so none is left out. If Docker still answers the container list, the text says so.
+- **You get one alert when Docker is back**, after it has answered for 90 seconds without a
+  break: every check and every question that began in that time got its answer, about every
+  container that it asked about. Those of a monitor that has its own alert do not count. Until then a
+  new silence is part of the same outage. The alert has the length of the outage and goes to
+  the same channels, even if Noct restarted in between.
+- **If Docker answers other monitors, but not this one**, that monitor alerts alone, once, as
+  `monitor.down` with the text `Docker does not answer about` and the name. That may follow
+  from a check or from one of Noct's questions, whichever is the third time and 2 minutes
+  after the first. It counts as down once, and the next checks as unknown. Noct goes on asking
+  about it once a minute, and checks it at once when Docker answers. An answer about one of several containers of a
+  monitor is an answer too: such a monitor alerts alone, and it is no outage of Docker.
+- **An answer to one of Noct's questions counts like an answer to a check.** While Docker
+  answers those about a container, its monitor does not alert for want of answers, even if its
+  own checks happen to get none: it shows as unknown until a check gets through. A Docker that
+  answers only some requests can still leave a monitor without any answer for 2 minutes. Then
+  that monitor alerts alone, and recovers with the next answer.
+- **A monitor that you add or resume while Docker is unreachable** is told of the outage only
+  when Docker did not answer about it either: its first check, or a question of Noct before that.
+
+The timing is fixed:
+
+| What | When |
+| --- | --- |
+| Docker counts as unreachable | when a check or a question of every docker monitor began 20 seconds or more after the silence began, and ended without an answer. The silence begins when a monitor that had its answers gets none, or with the first request without an answer that began after Docker's latest answer. With timeouts of 10 seconds that is about 40 seconds. A shorter interruption sends nothing. |
+| No monitor gets an answer, but the container list does | after 2 minutes and three times without an answer, checks and questions together |
+| One monitor alone gets no answer | after 2 minutes and three times without an answer, checks and questions together |
+| Docker counts as back | after 90 seconds of answers, and when the checks and questions that began in them have ended |
+| The next alert that Docker is unreachable, per channel | at least 10 minutes after the last one. An outage that begins earlier alerts when the 10 minutes have passed, if Docker is still away. |
+
+A check that hangs takes the timeout of its monitor, and so does a question about its
+containers, so a long timeout makes each of these longer: three times with a timeout of 60
+seconds take over 3 minutes. Docker monitors that hang do not hold up monitors of other types.
+More than 50 of them wait for each other, but Noct's questions do not wait for them. Noct asks
+about at most 50 monitors at a time, so with more docker monitors than that, or with long
+timeouts, it takes longer until Docker counts as unreachable: with 120 monitors and timeouts of
+60 seconds about 5 minutes.
+
+Some orders of events make these times longer or the alert less exact:
+
+- A request that began before Docker's latest answer and ends without one says nothing about the
+  time after that answer. Noct asks again about that monitor before Docker counts as unreachable.
+- A request that began in the first 20 seconds does not count either, however long it hangs, and
+  Noct asks again when it has ended. With requests that hang and timeouts of 60 seconds, Docker
+  counts as unreachable after about 2 and a half minutes.
+- A monitor alerts alone only by a check or a question that began after Docker answered about
+  another container. If that answer comes while the request is still on its way, the alert waits
+  for the next one.
+- If one container of a monitor is stopped or missing and Docker does not answer about another,
+  the monitor is down, as Docker said. For the question whether Docker is there, the answer counts
+  when it came, and the missing one is a break.
+- After a restart, Noct checks at once every docker monitor that was down or whose latest check
+  had no answer. What it had counted for the monitors that got no answer starts anew.
+- If the container list answers after the monitors went without an answer, Docker is not away:
+  the alert then comes after the 2 minutes of the second row, not after 20 seconds.
+- A monitor that has its own alert is asked about once a minute. With one of those, the alert
+  that Docker is unreachable can take up to a minute longer.
+- Answers to the container list count for the 90 seconds too. With long intervals, Docker can
+  count as back while Noct has not asked about a container again; the next check without an
+  answer begins a new silence.
+- The number of docker monitors in the alert is the number at that moment. Channels that are told
+  at different moments, such as after a maintenance window, can get different numbers.
+
+So a docker monitor that keeps failing always has an alert that is open: its own, or the one for
+Docker. With an interval of 60 seconds, a timeout of 10 seconds and one retry that takes about 12
+minutes at worst, and usually much less. Only when Docker goes away again within 10 minutes of the
+last such alert can it take until those 10 minutes are over.
+
+**During a [maintenance window](#maintenance-windows)** a docker monitor without an answer shows
+`Maintenance`, not unknown. The alert does not count it, and its channels hear nothing of an
+outage for its sake. So if Docker goes away while every docker monitor is in a window, nobody
+hears of it. If Docker is still away when the window ends, the monitor becomes unknown, not down,
+and its channels get `docker.unreachable` after its first check without an answer. A channel that
+was told of an outage before the window started also hears in the window that Docker is back.
+
+If you pause or delete the last docker monitor during an outage, the outage stays open. It is
+the same outage when you resume the monitor, so there is no second alert. With no docker monitor
+left, the outage ends when Docker has answered the container list for 90 seconds without a
+break, and the channels that heard of it hear that Docker is back.
+
+Only monitors of type `docker` work this way. A `memory` monitor for containers still goes
+down and alerts by itself when Docker cannot be read.
+
+A socket proxy that forbids the container list answers it with 403. That is an answer, so the
+checks of single containers work as described here. The containers page and automatic monitors
+do need the list.
+
+In the API, `GET /monitors` keeps the last known `status` of a monitor during an outage, and the
+latest entry of `recent` has the status `unknown`. `/metrics` leaves out `noct_monitor_up` for
+such a monitor, because it is neither 1 nor 0. Alert on `noct_docker_up == 0`.
 
 ### Automatic monitors
 
@@ -1447,9 +1598,9 @@ series have the labels `id`, `name` and `type`.
 | Series | Type | Meaning |
 |---|---|---|
 | `noct_build_info` | gauge | Always 1; the label `version` is the running version. |
-| `noct_monitor_up` | gauge | 1 when the monitor's confirmed status is up, else 0. During maintenance it stays true to the checks: 0 while they fail. |
+| `noct_monitor_up` | gauge | 1 when the monitor's confirmed status is up, else 0. During maintenance it stays true to the checks: 0 while they fail. Absent while the latest check [could not reach Docker](#when-docker-is-unreachable). |
 | `noct_monitor_maintenance` | gauge | 1 while the monitor is in a [maintenance window](#maintenance-windows), else 0. Use `noct_monitor_up == 0 and noct_monitor_maintenance == 0` to alert only outside them. |
-| `noct_monitor_status` | gauge | Always 1; the label `status` is the current status. |
+| `noct_monitor_status` | gauge | Always 1; the label `status` is the current status, or the last known one while Docker is unreachable. |
 | `noct_monitor_response_ms` | gauge | Response time of the latest check in milliseconds. |
 | `noct_monitor_uptime_24h_ratio` | gauge | Share of up checks over the last 24 hours, 0 to 1. |
 | `noct_monitor_cert_expiry_timestamp_seconds` | gauge | When the TLS certificate expires, as a Unix time. |

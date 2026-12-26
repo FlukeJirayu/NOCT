@@ -488,6 +488,88 @@ func testTypeMigration(t *testing.T, from int64, typ string) {
 	}
 }
 
+// 00018 adds docker_outage; the data of an existing install stays, and a deleted channel takes
+// its row along.
+func TestDockerOutageMigration(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 17); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO monitors (name, type, interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, created_at, updated_at)
+			VALUES ('web', 'docker', 60, 10, 1, 0, 0, 'up', '[]', '{"containers":["web"]}', 1, 1)`,
+		`INSERT INTO notifications (name, type, is_default, config, created_at) VALUES ('n', 'discord', 0, '{}', 1)`,
+		`INSERT INTO monitor_notifications VALUES (1, 1)`,
+		`INSERT INTO notify_jobs (notification_id, payload, attempts, next_attempt_at, created_at) VALUES (1, '{}', 0, 1, 1)`,
+		`INSERT INTO heartbeats_raw VALUES (1, 1, 'up', 1, NULL, 0, 0)`,
+		`INSERT INTO status_changes VALUES (1, 1, 'up', NULL, NULL)`,
+		`INSERT INTO heartbeats_10m VALUES (1, 600000, 5, 2, 1, 12.5, 10, 20)`,
+		`INSERT INTO heartbeats_1h VALUES (1, 3600000, 6, 3, 1, 13.5, 11, 21)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	_ = db.Close()
+
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	expect := func(query, want string) {
+		t.Helper()
+		var got string
+		if err := st.W.QueryRowContext(ctx, query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %s (%v), want %s", query, got, err, want)
+		}
+	}
+	for _, table := range []string{"monitors", "notifications", "monitor_notifications", "notify_jobs", "heartbeats_raw", "status_changes"} {
+		expect("SELECT count(*) FROM "+table, "1")
+	}
+	const rollup = "SELECT json_array(monitor_id, bucket, up, down, maintenance, avg_ms, min_ms, max_ms, unknown) FROM "
+	expect(rollup+"heartbeats_10m", "[1,600000,5,2,1,12.5,10,20,0]")
+	expect(rollup+"heartbeats_1h", "[1,3600000,6,3,1,13.5,11,21,0]")
+	expect("SELECT count(*) FROM docker_outage", "0")
+	const minute = 60_000
+	tell := func(what string, since, now int64, want int) {
+		t.Helper()
+		if told, err := st.AddDockerOutage(ctx, AddDockerOutageParams{Since: since, Now: now, MonitorIds: "[1]"}); err != nil || len(told) != want {
+			t.Errorf("%s: told %v, %v; want %d channels", what, told, err, want)
+		}
+	}
+	end := func(what string, want ...EndDockerOutageRow) {
+		t.Helper()
+		if told, err := st.EndDockerOutage(ctx); err != nil || !slices.Equal(told, want) {
+			t.Errorf("%s: %v, %v; want %v", what, told, err, want)
+		}
+	}
+	tell("first outage", 5, 100*minute, 1)
+	if told, err := st.AddDockerOutage(ctx, AddDockerOutageParams{Since: 9, Now: 300 * minute, MonitorIds: "[2]"}); err != nil || len(told) != 0 {
+		t.Errorf("about another monitor: told %v, %v; want nobody", told, err)
+	}
+	tell("the same one", 5, 200*minute, 0)
+	end("over", EndDockerOutageRow{NotificationID: 1, Since: 5})
+	end("over again")
+	tell("second outage, 9 minutes after the alert", 7, 109*minute, 0)
+	end("over, but nobody was told")
+	tell("10 minutes after the alert", 7, 110*minute, 1)
+	tell("another one, and the end of the last was never written", 9, 130*minute, 1)
+	end("over", EndDockerOutageRow{NotificationID: 1, Since: 9})
+	tell("after the clock was set back", 11, 50*minute, 1)
+	if _, err := st.DeleteNotification(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	expect("SELECT count(*) FROM docker_outage", "0")
+}
+
 // 00010: keys from before scopes existed keep every column, and their full access.
 func TestAPIKeyScopeMigrationKeepsKeys(t *testing.T) {
 	ctx := context.Background()

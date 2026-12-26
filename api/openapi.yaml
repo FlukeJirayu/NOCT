@@ -1399,11 +1399,13 @@ components:
 
     MonitorStatus:
       type: string
-      enum: [up, down, pending, maintenance, paused]
+      enum: [up, down, pending, maintenance, paused, unknown]
       description: |
         `pending` = no confirmed result yet (never checked, or failing within retries).
         `maintenance` = the last check failed, inside a maintenance window. A monitor that passes
         its checks is `up` there too: `maintenance.active` says whether it is in a window.
+        `unknown` is the status of a check, never of a monitor: Docker did not answer. The
+        monitor keeps its last known status, and the check does not count in the uptime.
 
     MonitorType:
       type: string
@@ -2028,7 +2030,11 @@ components:
         id: { type: integer, format: int64 }
         name: { type: string }
         type: { $ref: "#/components/schemas/MonitorType" }
-        status: { $ref: "#/components/schemas/MonitorStatus" }
+        status:
+          description: |
+            The last known status. While Docker does not answer, a docker monitor keeps the status
+            from before, and the latest entry of `recent` is `unknown`.
+          allOf: [{ $ref: "#/components/schemas/MonitorStatus" }]
         tags:
           type: array
           items: { type: string }
@@ -2073,7 +2079,7 @@ components:
       type: object
       description: |
         uptime = up / (up + down) * 100, 2 decimals; pending counts as down,
-        checks inside a maintenance window and paused time are excluded. null = no data yet.
+        unknown checks, checks inside a maintenance window and paused time are excluded. null = no data yet.
       required: [uptime24h, uptime7d, uptime30d, uptime1y, avgResponseMs24h, certExpiresAt, certIssuer]
       properties:
         uptime24h: { type: [number, "null"] }
@@ -2307,7 +2313,7 @@ components:
       type: object
       description: |
         For `raw`: one check. For `10m`/`1h`: aggregate of the bucket
-        (`status` = worst in bucket: down > maintenance > up, pending counted as down;
+        (`status` = worst in bucket: down > maintenance > unknown > up, pending counted as down;
         `responseMs` = average of up checks). Count and min/max fields are aggregates only.
       required: [time, status, responseMs]
       properties:
@@ -2322,6 +2328,7 @@ components:
         upCount: { type: integer }
         downCount: { type: integer }
         maintenanceCount: { type: integer }
+        unknownCount: { type: integer }
 
     AlertLanguage:
       type: string
@@ -2579,7 +2586,7 @@ components:
               minimum: 1
               maximum: 5
               default: 4
-              description: Priority of down alerts. All other messages have ntfy's default, 3
+              description: Priority of down alerts, also when Docker is unreachable. All other messages have ntfy's default, 3
 
     NtfyAuth:
       type: string

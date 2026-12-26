@@ -30,7 +30,7 @@ docker:
 	docker build --platform linux/$(ARCH) -t noct:$(VERSION) -t noct:dev -f Dockerfile dist/docker
 
 test:
-	go test -race ./...
+	go test -race -timeout 30m ./...
 	cd web && pnpm check && pnpm test
 
 lint:

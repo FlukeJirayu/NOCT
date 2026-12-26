@@ -67,8 +67,11 @@ func (s *Server) Metrics() http.Handler {
 		gauge("noct_build_info", "Build information.")
 		fmt.Fprintf(&b, "noct_build_info{version=%s} 1\n", quote(s.Version))
 
-		gauge("noct_monitor_up", "1 when the monitor's confirmed status is up, else 0.")
+		gauge("noct_monitor_up", "1 when the monitor's confirmed status is up, else 0. No series while the latest check got no answer from Docker.")
 		for _, m := range items {
+			if n := len(m.Recent); n > 0 && m.Recent[n-1].Status == Unknown && m.Status != Paused {
+				continue
+			}
 			fmt.Fprintf(&b, "noct_monitor_up{%s} %d\n", labels(m), oneIf(m.Status == Up))
 		}
 		gauge("noct_monitor_status", "Current status of each monitor; the series with value 1 names it.")

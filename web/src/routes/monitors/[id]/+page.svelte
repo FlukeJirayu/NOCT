@@ -28,6 +28,7 @@
 	import { daysAgo, DOMAIN_WARN_DAYS, domainPhase } from '#lib/domains.js';
 	import { untilText } from '#lib/maintenance.js';
 	import { hideUserInfo } from '#lib/monitor-form.js';
+	import { shownStatus } from '#lib/monitor-list.js';
 	import { deleteMonitor, monitors, setPaused, setPinned } from '#lib/monitors.svelte.js';
 	import { locale, t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
@@ -62,6 +63,7 @@
 	const status = $derived(live?.status ?? data.monitor.status);
 	const maintenance = $derived(live ? live.maintenance : data.monitor.maintenance);
 	const pinned = $derived(live?.pinned ?? data.monitor.pinned);
+	const unknown = $derived(!!live && shownStatus(live) === 'unknown');
 
 	async function loadPoints(r: Range) {
 		const to = Date.now();
@@ -124,14 +126,17 @@
 	});
 
 	// The changes hold only the value from when the state began, and none from maintenance, so a
-	// metric or disk monitor, or one that fails in maintenance, also reads its latest message.
+	// metric or disk monitor, or one that fails in maintenance, also reads its latest message. So
+	// does a docker monitor: while Docker cannot be reached it keeps its status, and only that
+	// message says so.
 	const F = t.monitor.fields;
 	const metric = $derived(data.monitor.metric);
 	const disk = $derived(data.monitor.disk);
 	const reads = $derived(!!(metric || disk) || status === 'maintenance');
 	let latestBeat = $state<{ id: number; message: string | null } | null>(null);
-	const latest = $derived(reads && latestBeat?.id === id ? latestBeat.message : null);
-	const checkedAt = $derived(reads ? live?.lastCheckedAt : null);
+	const readsLatest = $derived(reads || data.monitor.type === 'docker');
+	const latest = $derived(readsLatest && latestBeat?.id === id ? latestBeat.message : null);
+	const checkedAt = $derived(readsLatest ? live?.lastCheckedAt : null);
 	$effect(() => {
 		if (!checkedAt) return;
 		let stale = false;
@@ -190,7 +195,10 @@
 		spanText(changes[i].time, i === 0 ? Date.now() : Date.parse(changes[i - 1].time));
 
 	const gone = $derived(
-		data.monitor.type === 'docker' && status === 'down' && current?.message === CONTAINER_GONE
+		data.monitor.type === 'docker' &&
+			status === 'down' &&
+			!unknown &&
+			current?.message === CONTAINER_GONE
 	);
 	const editUrl = $derived(resolve('/monitors/[id]/edit', { id: String(id) }));
 	let deleteOpen = $state(false);
@@ -262,15 +270,17 @@
 
 	<!-- First: the state, why, and since when. -->
 	<section
-		class="flex flex-wrap items-start gap-x-10 gap-y-4 p-4 sm:p-4.5 {status === 'down'
+		class="flex flex-wrap items-start gap-x-10 gap-y-4 p-4 sm:p-4.5 {status === 'down' && !unknown
 			? 'panel-down'
 			: 'panel'}"
 	>
 		<div class="min-w-0 flex-[1_1_20rem]">
 			<p class="flex flex-wrap gap-2 text-lg">
 				<StatusBadge
-					{status}
-					text={current ? t.dashboard.forSpan(t.status[status], spanText(current.time)) : undefined}
+					status={unknown ? 'unknown' : status}
+					text={current && !unknown
+						? t.dashboard.forSpan(t.status[status], spanText(current.time))
+						: undefined}
 				/>
 				{#if maintenance?.active && status !== 'maintenance'}
 					<StatusBadge status="maintenance" />
@@ -294,12 +304,12 @@
 				</p>
 			{/if}
 			<!-- While a metric or disk is up, its message at the change is an old value: see the latest one. -->
-			{#if current?.message && !(reads && status === 'up')}<p
+			{#if current?.message && !unknown && !(reads && status === 'up')}<p
 					class="mt-1 text-base break-words {tone}"
 				>
 					{causeText(current.message)}
 				</p>{/if}
-			{#if current}
+			{#if current && !unknown}
 				<p class="mt-1 text-[0.8125rem] text-muted-foreground">
 					{L.since(fmt.format(new Date(current.time)))}
 				</p>
@@ -321,8 +331,8 @@
 			<dd class="tabular-nums">
 				{live?.lastCheckedAt ? clock.format(new Date(live.lastCheckedAt)) : L.never}
 			</dd>
-			<!-- While down, the reason on the left is often the same text. -->
-			{#if latest && status !== 'maintenance' && (status === 'up' || latest !== current?.message)}
+			<!-- The reason on the left is often the same text; an up metric or disk shows none there. -->
+			{#if latest && status !== 'maintenance' && (unknown || (reads && status === 'up') || latest !== current?.message)}
 				<dt class="text-muted-foreground">{L.latestMessage}</dt>
 				<dd class="wrap-anywhere tabular-nums">{latest}</dd>
 			{/if}
@@ -435,7 +445,11 @@
 		<section class="panel p-4 sm:p-4.5">
 			<div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
 				<h2 class="font-semibold">{L.beats}</h2>
-				<p class="text-[0.8125rem] text-muted-foreground">{L.beatsLegend}</p>
+				<p class="text-[0.8125rem] text-muted-foreground">
+					{live.recent.some((b) => b.status === 'unknown')
+						? `${L.beatsLegend} · ${L.beatsUnknown}`
+						: L.beatsLegend}
+				</p>
 			</div>
 			<HeartbeatBar beats={live.recent} />
 		</section>

@@ -24,6 +24,13 @@ type Result struct {
 	ResponseMs *int // nil when no response arrived
 	Message    string
 	Cert       *Cert
+	Docker     DockerAPI
+	// DockerHeard is when Docker's latest answer about a container came in this check, zero if
+	// none did. That may be a timeout before the check ended: it waits for every container.
+	DockerHeard time.Time
+	// DockerGap is set with DockerAnswered when Docker gave no answer about one of several
+	// containers. The result holds all the same: another container fails the monitor.
+	DockerGap bool
 }
 
 // Cert is the leaf TLS certificate the target presented.

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
+	import CircleQuestionMark from '@lucide/svelte/icons/circle-question-mark';
 	import Pause from '@lucide/svelte/icons/pause';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import Wrench from '@lucide/svelte/icons/wrench';
@@ -29,6 +30,7 @@
 				{#if c.state === 'up'}<Check class="size-4" aria-hidden="true" />
 				{:else if c.state === 'down'}<X class="size-4" aria-hidden="true" />
 				{:else if c.state === 'pending'}<TriangleAlert class="size-4" aria-hidden="true" />
+				{:else if c.state === 'unknown'}<CircleQuestionMark class="size-4" aria-hidden="true" />
 				{:else if c.state === 'maintenance'}<Wrench class="size-4" aria-hidden="true" />
 				{:else if c.state === 'idle'}<Pause class="size-4" aria-hidden="true" />{/if}
 			</svelte:element>
@@ -54,6 +56,10 @@
 	}
 	.maintenance {
 		background: var(--status-maintenance);
+		color: var(--card);
+	}
+	.unknown {
+		background: var(--status-unknown);
 		color: var(--card);
 	}
 	.idle {

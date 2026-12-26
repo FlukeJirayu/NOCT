@@ -28,7 +28,8 @@ import (
 //	   changes nothing. After a start, a window that was active since the last check counts as
 //	   just ended, and M4 applies.
 //	M6 Only monitor.down, monitor.up and monitor.still_down go through here, for every type of
-//	   monitor, memory too. Certificate and domain alerts are about dates, not about the work.
+//	   monitor, memory too. Certificate and domain alerts are about dates, not about the work. What a
+//	   window means for docker.unreachable is R6 of dockerWatch.
 //	M7 Windows are a union. A change to a window applies before the request that made it returns.
 //	   A paused monitor is not in maintenance.
 //	M8 The windows ask only for the id and tags of a monitor, never for who created it.
@@ -146,6 +147,15 @@ func (r *Runner) sync(l *live) (ended bool) {
 		return false
 	}
 	l.inWindow = active
+	if l.docker { // the channels count from the first check after the end, see recordDocker
+		r.dockerMu.Lock()
+		if active {
+			r.docker.covered(l.row.ID, true)
+		} else {
+			r.docker.uncounted(l.row.ID)
+		}
+		r.dockerMu.Unlock()
+	}
 	state := monitor.EndMaintenance(l.state)
 	if active {
 		state = monitor.StartMaintenance(l.state)

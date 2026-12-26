@@ -162,6 +162,7 @@ const th = {
 			allPaused: 'ไม่มีตัวที่กำลังเช็ก',
 			paused: (n: number) => (n ? `พักไว้ ${n}` : 'ไม่มีที่พักไว้'),
 			pending: (n: number) => `รอผล ${n}`,
+			unknown: (n: number) => `ไม่รู้สถานะ ${n}`,
 			containers: (n: number) => `container ${n}`,
 			nothing: 'ไม่มี',
 			more: (n: number) => `และอีก ${n}`
@@ -189,6 +190,9 @@ const th = {
 		// "ล่มมา 12 นาที ตั้งแต่ 14:20"; the status word comes from t.status.
 		since: (status: string, length: string, at: string) => `${status}มา ${length} ตั้งแต่ ${at}`,
 		noReason: 'ไม่มีข้อความจากการเช็ค',
+		noDocker: 'Docker ไม่ตอบ',
+		noDockerBody: (n: number) => `ไม่รู้สถานะของ monitor ${n} ตัว`,
+		seeContainers: 'ดู container',
 		noChannel: 'ยังไม่มีช่องทางแจ้งเตือน',
 		noChannelBody: 'ถ้า monitor ล่ม จะไม่มีใครได้รับข้อความ',
 		domainExpires: (d: number) =>
@@ -255,7 +259,8 @@ const th = {
 	},
 	bar: {
 		empty: 'ยังไม่มีผลการเช็ค',
-		summary: (n: number, parts: string) => `ผล ${n} ครั้งล่าสุด: ${parts}`
+		summary: (n: number, parts: string) => `ผล ${n} ครั้งล่าสุด: ${parts}`,
+		unknown: 'ไม่รู้สถานะ (Docker ไม่ตอบ)'
 	},
 	dashboard: {
 		search: 'ค้นหาชื่อ URL tag ประเภท',
@@ -454,7 +459,8 @@ const th = {
 		down: 'ล่ม',
 		pending: 'รอผล',
 		maintenance: 'ปิดปรับปรุง',
-		paused: 'พักไว้'
+		paused: 'พักไว้',
+		unknown: 'ไม่รู้สถานะ'
 	},
 	monitor: {
 		pin: 'ปักหมุด',
@@ -643,6 +649,7 @@ const th = {
 		retrying: 'เช็คไม่ผ่าน กำลังเช็คซ้ำ',
 		checksFailed: (n: number, of: number) => `เช็คไม่ผ่าน ${n} จาก ${of} ครั้ง`,
 		checksMaintenance: (n: number, of: number) => `ปิดปรับปรุง ${n} จาก ${of} ครั้ง`,
+		checksUnknown: (n: number, of: number) => `ไม่รู้สถานะ ${n} จาก ${of} ครั้ง (Docker ไม่ตอบ)`,
 		chartLabel: (n: number, down: number) => `กราฟ response time ${n} จุด มีช่วงที่ล่ม ${down} จุด`,
 		noPoints: 'ยังไม่มีข้อมูลในช่วงนี้',
 		events: 'ประวัติสถานะ',
@@ -655,6 +662,7 @@ const th = {
 		related: 'เกี่ยวข้อง',
 		beats: 'ผลเช็คล่าสุด',
 		beatsLegend: 'แท่งเต็ม = ปกติ แท่งสั้น = ล่ม แท่งสั้นสีฟ้า = ไม่ผ่านระหว่างปิดปรับปรุง กรอบ = พักไว้',
+		beatsUnknown: 'แท่งสั้นสีม่วงเทา = ไม่รู้สถานะ (Docker ไม่ตอบ)',
 		lasted: 'นาน',
 		settings: 'การตั้งค่า',
 		every: 'เช็คทุก',
@@ -1216,6 +1224,7 @@ const en: typeof th = {
 			allPaused: 'Nothing is being checked',
 			paused: (n: number) => (n ? `${n} paused` : 'None paused'),
 			pending: (n: number) => `${n} pending`,
+			unknown: (n: number) => `${n} unknown`,
 			containers: (n: number) => (n === 1 ? '1 container' : `${n} containers`),
 			nothing: 'None',
 			more: (n: number) => `and ${n} more`
@@ -1245,6 +1254,9 @@ const en: typeof th = {
 		// "Down for 12 min, since 14:20"; the status word comes from t.status.
 		since: (status: string, length: string, at: string) => `${status} for ${length}, since ${at}`,
 		noReason: 'The check gave no message',
+		noDocker: 'No answer from Docker',
+		noDockerBody: (n: number) => (n === 1 ? '1 monitor unknown' : `${n} monitors unknown`),
+		seeContainers: 'See containers',
 		noChannel: 'No notification channels',
 		noChannelBody: 'If a monitor goes down, nobody gets a message',
 		domainExpires: (d: number) =>
@@ -1317,7 +1329,8 @@ const en: typeof th = {
 	},
 	bar: {
 		empty: 'No check results yet',
-		summary: (n: number, parts: string) => `Last ${n} results: ${parts}`
+		summary: (n: number, parts: string) => `Last ${n} results: ${parts}`,
+		unknown: 'Unknown (no answer from Docker)'
 	},
 	dashboard: {
 		search: 'Name, URL, tag or type',
@@ -1522,7 +1535,8 @@ const en: typeof th = {
 		down: 'Down',
 		pending: 'Pending',
 		maintenance: 'Maintenance',
-		paused: 'Paused'
+		paused: 'Paused',
+		unknown: 'Unknown'
 	},
 	monitor: {
 		pin: 'Pin',
@@ -1718,6 +1732,8 @@ const en: typeof th = {
 			`${n} of ${of} ${of === 1 ? 'check' : 'checks'} failed`,
 		checksMaintenance: (n: number, of: number) =>
 			`${n} of ${of} ${of === 1 ? 'check' : 'checks'} in maintenance`,
+		checksUnknown: (n: number, of: number) =>
+			`${n} of ${of} ${of === 1 ? 'check' : 'checks'} unknown (no answer from Docker)`,
 		chartLabel: (n: number, down: number) =>
 			`Response time chart, ${n} ${n === 1 ? 'point' : 'points'}, ${down} down`,
 		noPoints: 'No data in this range yet',
@@ -1732,6 +1748,7 @@ const en: typeof th = {
 		beats: 'Latest checks',
 		beatsLegend:
 			'Full bar = up, short bar = down, short blue bar = failed in maintenance, outline = paused',
+		beatsUnknown: 'short grey-violet bar = unknown (no answer from Docker)',
 		lasted: 'Lasted',
 		settings: 'Settings',
 		every: 'Check every',

@@ -149,6 +149,9 @@ func (s *Scheduler) Run(ctx context.Context) {
 			e.running = false
 			switch {
 			case e.pending != nil:
+				if now := time.Now(); e.pending.due.Before(now) {
+					e.pending.due = now // the round starts now, or the one after it would come at once
+				}
 				heap.Push(q, *e.pending)
 				e.pending = nil
 			case e.gen != r.gen: // removed while running

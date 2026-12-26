@@ -4,6 +4,20 @@ import { matchRank, searchWords } from './search.ts';
 
 type Summary = components['schemas']['MonitorSummary'];
 
+// The status to show. While Docker does not answer, the server keeps the last status of a
+// monitor, but its latest check says that nobody knows how it is now. In a maintenance window
+// that is planned, and the server says so.
+export function shownStatus(m: Pick<Summary, 'status' | 'recent'>): Summary['status'] {
+	return !['paused', 'maintenance'].includes(m.status) && m.recent.at(-1)?.status === 'unknown'
+		? 'unknown'
+		: m.status;
+}
+
+// Whether a monitor needs a look: down, not confirmed yet, or unknown.
+export function isProblem(m: Pick<Summary, 'status' | 'recent'>): boolean {
+	return statuses.indexOf(shownStatus(m)) < statuses.indexOf('maintenance');
+}
+
 // No channel, or every channel fails. A paused monitor sends no alerts by choice.
 export function alertsNobody(m: Pick<Summary, 'status' | 'alerts'>): boolean {
 	return m.alerts !== 'ok' && m.status !== 'paused';
@@ -12,10 +26,10 @@ export function alertsNobody(m: Pick<Summary, 'status' | 'alerts'>): boolean {
 // Whether a monitor belongs under a status in the filter. One that passes its checks during a
 // maintenance window is under both "up" and "maintenance".
 export function hasStatus(
-	m: Pick<Summary, 'status' | 'maintenance'>,
-	status: Summary['status']
+	m: Pick<Summary, 'status' | 'recent' | 'maintenance'>,
+	status: Summary['status'] | null
 ): boolean {
-	return m.status === status || (status === 'maintenance' && !!m.maintenance?.active);
+	return shownStatus(m) === status || (status === 'maintenance' && !!m.maintenance?.active);
 }
 
 // What a search looks in besides the name. A memory monitor is shown as RAM.
@@ -24,10 +38,12 @@ export function searchFields(m: Pick<Summary, 'target' | 'type' | 'tags'>): stri
 }
 
 // The monitors page's filters. notAlerting keeps the monitors whose alerts reach nobody.
+// The shown status is untracked here and in sortMonitors: it reads the latest check, which is
+// new on every beat. The page tracks it as one string instead.
 export function filterMonitors<
 	T extends Pick<
 		Summary,
-		'name' | 'target' | 'type' | 'status' | 'tags' | 'alerts' | 'pinned' | 'maintenance'
+		'name' | 'target' | 'type' | 'status' | 'recent' | 'tags' | 'alerts' | 'pinned' | 'maintenance'
 	>
 >(
 	items: T[],
@@ -43,7 +59,7 @@ export function filterMonitors<
 	const words = searchWords(f.q);
 	return items.filter(
 		(m) =>
-			(!f.status || hasStatus(m, f.status)) &&
+			(!f.status || untrack(() => hasStatus(m, f.status))) &&
 			(!f.type || m.type === f.type) &&
 			(!f.tag || m.tags.includes(f.tag)) &&
 			(!f.notAlerting || alertsNobody(m)) &&
@@ -54,7 +70,14 @@ export function filterMonitors<
 
 // Problems first, then a check that fails during maintenance: below the problems, above what is
 // healthy. Also the order of the status filter.
-export const statuses: Summary['status'][] = ['down', 'pending', 'maintenance', 'up', 'paused'];
+export const statuses: Summary['status'][] = [
+	'down',
+	'pending',
+	'unknown',
+	'maintenance',
+	'up',
+	'paused'
+];
 // A record, so that a new type cannot be left out.
 const types = Object.keys({
 	http: 0,
@@ -70,7 +93,7 @@ const types = Object.keys({
 const sortKeys = ['name', 'status', 'response', 'uptime'] as const;
 export type SortKey = (typeof sortKeys)[number];
 type Order = { key: SortKey; dir: 'asc' | 'desc' };
-// null: the default order, which is status ascending: down, pending,
+// null: the default order, which is status ascending: down, pending, unknown,
 // maintenance, pinned, then the rest
 export type Sort = Order | null;
 const byStatus: Order = { key: 'status', dir: 'asc' };
@@ -88,7 +111,7 @@ export function nextSort(sort: Sort, key: SortKey): Sort {
 // Response and uptime are untracked: a new number alone does not reorder the list, or it would
 // move on almost every check.
 export function sortMonitors<
-	T extends Pick<Summary, 'name' | 'status' | 'lastResponseMs' | 'uptime24h' | 'pinned'>
+	T extends Pick<Summary, 'name' | 'status' | 'recent' | 'lastResponseMs' | 'uptime24h' | 'pinned'>
 >(items: T[], sort: Sort, locale: string): T[] {
 	const { key, dir } = sort ?? byStatus;
 	const usePins = key === byStatus.key && dir === byStatus.dir;
@@ -98,12 +121,12 @@ export function sortMonitors<
 		.map((m) => {
 			const value = {
 				name: 0,
-				status: statuses.indexOf(m.status),
+				status: statuses.indexOf(untrack(() => shownStatus(m))),
 				response: untrack(() => m.lastResponseMs),
 				uptime: untrack(() => m.uptime24h)
 			}[key];
 			const last = m.status === 'paused' ? 2 : value === null ? 1 : 0;
-			const failing = statuses.indexOf(m.status) < statuses.indexOf('up');
+			const failing = untrack(() => statuses.indexOf(shownStatus(m))) < statuses.indexOf('up');
 			const group = !usePins || failing ? 0 : m.pinned ? 1 : 2;
 			return { m, name: m.name, value, last, group };
 		})
@@ -126,6 +149,7 @@ export function pinnedShown<T extends Parameters<typeof sortMonitors>[0][number]
 	locale: string
 ): { shown: T[]; total: number } {
 	const all = items.filter((m) => m.pinned);
+	all.forEach(shownStatus); // tracked, unlike in sortMonitors
 	const kept = sortMonitors(all, null, locale).slice(0, PINNED_MAX);
 	return { shown: sortMonitors(kept, { key: 'name', dir: 'asc' }, locale), total: all.length };
 }

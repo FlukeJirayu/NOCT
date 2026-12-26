@@ -199,6 +199,8 @@ func TestSendLink(t *testing.T) {
 		{"https://example.com/noct", down, "https://example.com/noct/monitors/42"},
 		{"https://example.com/noct", domain, "https://example.com/noct/monitors/42"},
 		{"https://example.com/noct", test, "https://example.com/noct/notifications"},
+		{"https://example.com/noct", Event{Event: "docker.unreachable"}, "https://example.com/noct/containers"},
+		{"https://example.com/noct", Event{Event: "docker.reachable"}, "https://example.com/noct/containers"},
 		{"", down, ""},
 		{"", test, ""},
 	} {
