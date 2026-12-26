@@ -724,6 +724,9 @@ func TestDockerTwoSilentAmongMany(t *testing.T) {
 	for _, n := range []int{10, 70} {
 		dockerTest(t, running(n), func(d *dockerRig) {
 			ch, other := d.channel(), d.channel()
+			// In place before the first check, as a check in flight reads the transport.
+			seen := &firstRequest{next: d.fake}
+			d.dc.SetTransport(seen)
 			for i := range n {
 				c := other
 				if i < 2 {
@@ -733,8 +736,7 @@ func TestDockerTwoSilentAmongMany(t *testing.T) {
 				time.Sleep(600 * time.Second / time.Duration(n))
 			}
 			time.Sleep(15 * time.Second)
-			seen := &firstRequest{next: d.fake, about: "/containers/c00/json"}
-			d.dc.SetTransport(seen)
+			seen.watch("/containers/c00/json")
 			d.fake.set(func() { d.fake.containers["c00"], d.fake.containers["c01"] = "504", "504" })
 			time.Sleep(2 * time.Hour)
 			first := seen.first()
@@ -747,7 +749,7 @@ func TestDockerTwoSilentAmongMany(t *testing.T) {
 	}
 }
 
-// firstRequest remembers when Docker was first asked about a container.
+// firstRequest remembers when Docker was first asked about a container, once watch named it.
 type firstRequest struct {
 	next  http.RoundTripper
 	about string
@@ -762,6 +764,13 @@ func (f *firstRequest) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	f.mu.Unlock()
 	return f.next.RoundTrip(r)
+}
+
+// watch begins to wait for the first request about path.
+func (f *firstRequest) watch(path string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.about = path
 }
 
 func (f *firstRequest) first() time.Time {
