@@ -131,7 +131,7 @@
 					style={slot >= 0 ? `background: var(${colorOf(c.name)}); border-color: transparent` : ''}
 					aria-hidden="true"
 				></span>
-				<span class="truncate text-sm">{c.name}</span>
+				<span class="truncate text-sm" title={c.name}>{c.name}</span>
 				{#if c.growth}<TrendingUp
 						class="size-4 shrink-0 text-status-pending"
 						aria-label={L.growing}
@@ -257,6 +257,7 @@
 									<a
 										href={resolve('/containers/[name]', { name: c.name })}
 										class="block truncate font-medium hover:underline"
+										title={c.name}
 									>
 										{c.name}
 									</a>
@@ -279,6 +280,7 @@
 									<a
 										href={resolve('/containers/[name]', { name: c.name })}
 										class="block truncate font-medium hover:underline"
+										title={c.name}
 									>
 										{c.name}
 									</a>
@@ -319,7 +321,7 @@
 								style="background: var({colorOf(name)})"
 								aria-hidden="true"
 							></span>
-							<span class="truncate">{name}</span><X aria-hidden="true" />
+							<span class="truncate" title={name}>{name}</span><X aria-hidden="true" />
 						</Button>
 					{/each}
 					<Button variant="ghost" size="xs" onclick={() => slots.fill(null)}>{L.showHost}</Button>
@@ -379,7 +381,7 @@
 											: ''}"
 										aria-hidden="true"
 									/>
-									<span class="truncate text-sm font-medium">
+									<span class="truncate text-sm font-medium" title={g.project || undefined}>
 										{g.project || t.containers.noProject}
 									</span>
 									<span class="shrink-0 text-xs text-muted-foreground">

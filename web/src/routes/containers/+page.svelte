@@ -111,7 +111,7 @@
 {#snippet row(c: Container)}
 	<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 sm:px-4.5">
 		<div class="grid min-w-48 flex-1 gap-0.5">
-			<p class="truncate font-mono text-sm font-medium">{c.name}</p>
+			<p class="truncate font-mono text-sm font-medium" title={c.name}>{c.name}</p>
 			<p class="truncate text-xs text-muted-foreground" title={c.image}>{c.image}</p>
 		</div>
 		{@render ram(data.memory[c.name])}
@@ -259,7 +259,9 @@
 											class="size-4 shrink-0 transition-transform {g.open ? 'rotate-90' : ''}"
 											aria-hidden="true"
 										/>
-										<span class="truncate">{g.project || L.noProject}</span>
+										<span class="truncate" title={g.project || undefined}>
+											{g.project || L.noProject}
+										</span>
 									</button>
 								</h2>
 								{@render ram(g.used)}
