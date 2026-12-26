@@ -9,7 +9,7 @@
 	{#each ranges as r (r)}
 		<Button
 			size="sm"
-			class="max-sm:px-2"
+			class="max-sm:px-1.5 max-[22rem]:text-xs"
 			variant={value === r ? 'secondary' : 'ghost'}
 			role="radio"
 			aria-checked={value === r}
