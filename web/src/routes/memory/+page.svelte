@@ -249,7 +249,7 @@
 				{#if growing.length + near.length === 0}
 					<p class="mt-4 text-sm">{L.noWarnings}</p>
 				{:else}
-					<ul class="mt-4 grid gap-2 text-sm">
+					<ul class="mt-4 grid grid-cols-1 gap-2 text-sm">
 						{#each growing as c (c.name)}
 							<li class="flex items-start gap-2">
 								<TrendingUp class="mt-0.5 size-4 shrink-0 text-status-pending" aria-hidden="true" />
