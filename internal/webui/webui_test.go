@@ -1,7 +1,9 @@
 package webui
 
 import (
+	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -78,6 +80,38 @@ func TestHandlerBasePath(t *testing.T) {
 	// A build without the markers must fail at startup, not serve a page that cannot load.
 	if _, err := Handler(fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}}, "/noct", pageOff); err == nil {
 		t.Error("no error for an index.html without base path markers")
+	}
+}
+
+// Browsers and link previews ask for /favicon.ico whatever the page names. The proxy or main
+// strips the sub-path, so the request is the same in both set-ups.
+func TestHandlerFavicon(t *testing.T) {
+	icon, err := os.ReadFile("../../web/static/favicon.ico")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := `<script src="/_app/start.js"></script><script>x = { base: "" }</script>`
+	static := fstest.MapFS{"index.html": {Data: []byte(page)}, "favicon.ico": {Data: icon}}
+	for _, base := range []string{"", "/noct"} {
+		h, err := Handler(static, base, pageOff)
+		if err != nil {
+			t.Fatal(err)
+		}
+		get := func(path string) *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+			return rec
+		}
+		rec := get("/favicon.ico")
+		if ct := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || !strings.HasPrefix(ct, "image/") || rec.Body.String() != string(icon) {
+			t.Errorf("base %q: /favicon.ico = %d %q, %d bytes", base, rec.Code, ct, rec.Body.Len())
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Errorf("base %q: Cache-Control = %q", base, got)
+		}
+		if rec := get("/gone.ico"); rec.Code != http.StatusNotFound {
+			t.Errorf("base %q: a missing icon = %d, want 404", base, rec.Code)
+		}
 	}
 }
 

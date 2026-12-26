@@ -335,3 +335,42 @@ func TestDiskMonitor(t *testing.T) {
 		t.Fatal("no alert")
 	}
 }
+
+// Which edits start a monitor over: the ones that change what is checked or how it is judged.
+func TestCheckSettings(t *testing.T) {
+	two := int64(2)
+	base := monitorFields{name: "a", interval: 60, timeout: 10, retries: 1, tags: `[]`, config: `{"url":"https://a","certExpiryAlert":true}`}
+	for name, tc := range map[string]struct {
+		edit  func(*monitorFields)
+		reset bool
+	}{
+		"name":            {func(f *monitorFields) { f.name = "b" }, false},
+		"tags":            {func(f *monitorFields) { f.tags = `["x"]` }, false},
+		"resendEvery":     {func(f *monitorFields) { f.resendEvery = 5 }, false},
+		"certExpiryAlert": {func(f *monitorFields) { f.config = `{"url":"https://a"}` }, false},
+		"domainExpiryAlert": {func(f *monitorFields) {
+			f.config = `{"domainExpiryAlert":true,"url":"https://a","certExpiryAlert":true}`
+		}, false},
+		"interval":      {func(f *monitorFields) { f.interval = 30 }, true},
+		"retryInterval": {func(f *monitorFields) { f.retryInterval = &two }, true},
+		"timeout":       {func(f *monitorFields) { f.timeout = 5 }, true},
+		"retries":       {func(f *monitorFields) { f.retries = 2 }, true},
+		"upsideDown":    {func(f *monitorFields) { f.upsideDown = 1 }, true},
+		"url":           {func(f *monitorFields) { f.config = `{"url":"https://b","certExpiryAlert":true}` }, true},
+		"ignoreTls":     {func(f *monitorFields) { f.config = `{"url":"https://a","ignoreTls":true,"certExpiryAlert":true}` }, true},
+	} {
+		f := base
+		tc.edit(&f)
+		if got := f.checkSettings() != base.checkSettings(); got != tc.reset {
+			t.Errorf("%s: reset = %v, want %v", name, got, tc.reset)
+		}
+	}
+	for _, tc := range [][2]string{
+		{`{"host":"a","port":1}`, `{"host":"a","port":2}`}, {`{"host":"a","port":1}`, `{"host":"b","port":1}`},
+		{`{"containers":["a"]}`, `{"containers":["b"]}`},
+	} {
+		if (monitorFields{config: tc[0]}).checkSettings() == (monitorFields{config: tc[1]}).checkSettings() {
+			t.Errorf("%s to %s: no reset", tc[0], tc[1])
+		}
+	}
+}
