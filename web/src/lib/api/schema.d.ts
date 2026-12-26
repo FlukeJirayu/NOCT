@@ -600,6 +600,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/status-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Settings of the public status page */
+        get: operations["getStatusPage"];
+        /**
+         * Replace the settings of the public status page
+         * @description Applies to the next request for the page. A browser or proxy can show its copy of the old one for up to 15 seconds.
+         */
+        put: operations["updateStatusPage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the public status page shows
+         * @description For visitors: needs no login, and ignores a session cookie and an API key. It says
+         *     nothing about how or where a service is checked.
+         *
+         *     GET and HEAD only. While the page is off, and for any other method, the answer is that of
+         *     an unknown path.
+         *
+         *     Noct works the answer out at most once in 15 seconds, however many ask, and
+         *     `Cache-Control` lets browsers and proxies keep it for as long.
+         */
+        get: operations["getPublicStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/export": {
         parameters: {
             query?: never;
@@ -610,7 +658,7 @@ export interface paths {
         /**
          * Monitors and notification channels as one JSON file
          * @description For moving Noct to another machine with `POST /import`. The file has no history, users,
-         *     sessions, API keys or maintenance windows, and names channels instead of using ids.
+         *     sessions, API keys, maintenance windows or status page, and names channels instead of using ids.
          *     Without `secrets=true` the secrets are left out, and `secrets` of each item lists them. The URL of a monitor keeps
          *     its path but not its user, password, query string and fragment; the URL of a channel is
          *     cut to its scheme, host and port. So is the URL of a monitor with a known token path: a
@@ -1619,6 +1667,122 @@ export interface components {
         };
         SettingsInput: {
             alertLanguage?: components["schemas"]["AlertLanguage"];
+        };
+        StatusPage: {
+            enabled: boolean;
+            title: string;
+            description: string;
+            searchable: boolean;
+            entries: components["schemas"]["StatusPageEntry"][];
+        };
+        StatusPageEntry: {
+            /** Format: int64 */
+            monitorId: number;
+            displayName: string;
+            /** @description Empty when the entry has no group */
+            group: string;
+        };
+        StatusPageInput: {
+            /** @description While it is off, the page and `/public/status` answer as an unknown path does */
+            enabled: boolean;
+            /** @description Shown to visitors */
+            title: string;
+            /**
+             * @description Shown to visitors
+             * @default
+             */
+            description: string;
+            /**
+             * @description Let search engines list the page. Otherwise it is sent with `X-Robots-Tag` `noindex`
+             * @default false
+             */
+            searchable: boolean;
+            /** @description The monitors on the page, in this order. The page never mentions the others. An entry goes when its monitor is deleted */
+            entries: {
+                /**
+                 * Format: int64
+                 * @description Not shown. A monitor can be listed once
+                 */
+                monitorId: number;
+                /** @description The name that visitors see. The name of the monitor is not shown */
+                displayName: string;
+                /**
+                 * @description Entries with the same group are shown together under it, as a heading. Those without one come first
+                 * @default
+                 */
+                group: string;
+            }[];
+        };
+        PublicStatus: {
+            title: string;
+            description: string;
+            /**
+             * Format: date-time
+             * @description When Noct worked this out
+             */
+            updatedAt: string;
+            /**
+             * @description `down` when any entry is, else `maintenance` when any entry is, else `unknown` when any entry is or when none is monitored
+             * @enum {string}
+             */
+            status: "operational" | "down" | "maintenance" | "unknown";
+            /**
+             * Format: date
+             * @description The UTC day of the first item of every `days`
+             */
+            firstDay: string;
+            entries: components["schemas"]["PublicStatusEntry"][];
+            /** @description Current maintenance and the next time of each planned one, by start. At most 50 */
+            maintenance: components["schemas"]["PublicStatusMaintenance"][];
+            /** @description Outages in the last 14 days, the ongoing ones first and then the newest. At most 100. Outages that fall into the same minute, or of which one begins in the minute in which the page lets the other end, are one */
+            incidents: components["schemas"]["PublicStatusIncident"][];
+        };
+        PublicStatusMaintenance: {
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+            active: boolean;
+            /** @description Positions in the `entries` of the page, from 0 */
+            entries: number[];
+        };
+        PublicStatusIncident: {
+            /** @description Position in the `entries` of the page, from 0 */
+            entry: number;
+            /**
+             * Format: date-time
+             * @description To the minute
+             */
+            startedAt: string;
+            /**
+             * Format: date-time
+             * @description To the minute, and a minute after `startedAt` at least. null while the outage is ongoing
+             */
+            endedAt: string | null;
+            /** @description From `startedAt` to `endedAt`, or while ongoing to the end of the minute that is running, without the time in maintenance windows as they are stored now */
+            durationMinutes: number;
+        };
+        /**
+         * @description `operational` without any outage, `down` when outages took 10% of the day or more, else `partial`. Of today, the part up to the end of the minute that is running. Time in maintenance is no outage
+         * @enum {string}
+         */
+        PublicStatusDay: "operational" | "partial" | "down";
+        PublicStatusEntry: {
+            displayName: string;
+            /** @description Empty when the entry has no group */
+            group: string;
+            /**
+             * @description `unknown` is before the first result, while Noct cannot run its checks, and after a check that could not tell. `not_monitored` is while checks are paused
+             * @enum {string}
+             */
+            status: "operational" | "down" | "maintenance" | "unknown" | "not_monitored";
+            /**
+             * Format: float
+             * @description The share of time without an outage, over those of the 90 days of `days` that are not null, to one decimal. Outages count as in `incidents`. 100 means no outage and 0 no time without one: with a little of either it is 99.9 or 0.1. Time in maintenance is no outage. null without any result
+             */
+            uptimePercent: number | null;
+            /** @description Each UTC day, today last. null for a day that has no result, and the day before it has none either */
+            days: (components["schemas"]["PublicStatusDay"] | null)[];
         };
         /** @enum {string} */
         NotificationType: "line" | "discord" | "telegram" | "email" | "webhook" | "ntfy";
@@ -2987,6 +3151,85 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             422: components["responses"]["ValidationError"];
+        };
+    };
+    getStatusPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings. Before the first change the page is off, with no title and no entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    updateStatusPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusPageInput"];
+            };
+        };
+        responses: {
+            /** @description The settings after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    getPublicStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    /** @description `noindex`, unless the page may be listed by search engines */
+                    "X-Robots-Tag"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicStatus"];
+                };
+            };
+            /** @description The page is off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     exportConfiguration: {

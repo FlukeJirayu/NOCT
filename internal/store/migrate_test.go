@@ -858,3 +858,72 @@ func TestMaintenanceMigrationKeepsMonitors(t *testing.T) {
 		t.Errorf("after both monitors went: %+v (%v), %d targets; want the empty window", got, err, targets())
 	}
 }
+
+// 00019: monitors, their history and the maintenance windows stay, and the page starts off and
+// empty. Then an entry goes with its monitor, and only that one.
+func TestStatusPageMigrationKeepsData(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := open(path, "_txlock=immediate", "auto_vacuum(incremental)", "foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, _ := fs.Sub(migrations, "migrations")
+	p, _ := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if _, err := p.UpTo(ctx, 17); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO monitors (id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers, pinned)
+			VALUES (3, 'web', 'docker', 61, 31, 11, 2, 3, 1, 'down', '["t"]', '{"containers":["web"]}', 'tok', 1001, 'ca', 1002, 1003, '["web"]', 1),
+			(5, 'site', 'http', 60, NULL, 10, 0, 0, 0, 'up', '[]', '{}', NULL, NULL, NULL, 1, 1, NULL, 0)`,
+		`INSERT INTO notifications (name, type, is_default, config, created_at) VALUES ('n', 'discord', 0, '{}', 1)`,
+		`INSERT INTO monitor_notifications VALUES (3, 1)`,
+		`INSERT INTO heartbeats_raw VALUES (3, 1, 'down', 1, NULL, 2, 1)`,
+		`INSERT INTO heartbeats_1h VALUES (3, 0, 4, 2, 0, 5, 1, 9)`,
+		`INSERT INTO status_changes VALUES (3, 1, 'down', NULL, NULL)`,
+		`INSERT INTO incidents (monitor_id, started_at, alerts_recorded) VALUES (3, 1, 1)`,
+		`INSERT INTO maintenance_windows (id, name, note, target, kind, starts_at, ends_at, created_at, updated_at) VALUES (7, 'w', 'n', 'monitors', 'once', 1, 2, 3, 4)`,
+		`INSERT INTO maintenance_window_monitors VALUES (7, 3)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	const all = `SELECT (SELECT json_group_array(json_array(id, name, type, interval_s, retry_interval_s, timeout_s, retries, resend_every, upside_down, status, tags, config, push_token, cert_expires_at, cert_issuer, created_at, updated_at, auto_containers, pinned)) FROM monitors)
+		|| (SELECT count(*) FROM notifications) || (SELECT count(*) FROM monitor_notifications) || (SELECT count(*) FROM heartbeats_raw) || (SELECT count(*) FROM status_changes) || (SELECT count(*) FROM incidents WHERE ended_at IS NULL)
+		|| (SELECT json_group_array(json_array(up, down, maintenance, avg_ms)) FROM heartbeats_1h)
+		|| (SELECT json_group_array(json_array(id, name, note, target, kind, starts_at, ends_at)) FROM maintenance_windows) || (SELECT json_group_array(json_array(window_id, monitor_id)) FROM maintenance_window_monitors)`
+	var before, after string
+	if err := db.QueryRowContext(ctx, all).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.R.QueryRowContext(ctx, all).Scan(&after); err != nil || after != before {
+		t.Errorf("after the migration = %s (%v), want %s", after, err, before)
+	}
+	if page, err := st.GetStatusPage(ctx); err != nil || page != (GetStatusPageRow{}) {
+		t.Errorf("page = %+v (%v), want it off and empty", page, err)
+	}
+
+	for i, id := range []int64{5, 3} {
+		if err := st.AddStatusPageEntry(ctx, AddStatusPageEntryParams{MonitorID: id, Position: int64(i), DisplayName: "d"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.AddStatusPageEntry(ctx, AddStatusPageEntryParams{MonitorID: 99, DisplayName: "d"}); err == nil {
+		t.Error("an entry for a monitor that does not exist was accepted")
+	}
+	if _, err := st.DeleteMonitor(ctx, 5); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := st.ListStatusPageEntries(ctx); err != nil || len(rows) != 1 || rows[0].MonitorID != 3 || rows[0].LastChange != "down" {
+		t.Errorf("entries after a monitor went = %+v (%v), want only that of monitor 3", rows, err)
+	}
+}

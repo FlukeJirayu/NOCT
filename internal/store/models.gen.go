@@ -210,6 +210,21 @@ type StatusChange struct {
 	Message        *string
 }
 
+type StatusPage struct {
+	ID          int64
+	Enabled     int64
+	Title       string
+	Description string
+	Searchable  int64
+}
+
+type StatusPageEntry struct {
+	MonitorID   int64
+	Position    int64
+	DisplayName string
+	GroupName   string
+}
+
 type User struct {
 	ID           int64
 	Username     string

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/FlukeJirayu/NOCT/web"
 )
 
 // Handler serves files from fsys, and index.html for any other path without a file
@@ -20,7 +22,10 @@ import (
 // base is the sub-path the app is reached under ("/noct"), or "" at the root. The build
 // assumes the root, so index.html is rewritten to load its scripts from base and to tell
 // the app its base path; everything else in the build uses relative paths.
-func Handler(fsys fs.FS, base string) (http.Handler, error) {
+//
+// publicPage reports whether the public status page is on, and whether search engines may list
+// it. While it is off, /status is a client route that does not exist, like any other.
+func Handler(fsys fs.FS, base string, publicPage func() (enabled, searchable bool)) (http.Handler, error) {
 	index, err := fs.ReadFile(fsys, "index.html")
 	if err != nil {
 		return nil, err
@@ -40,6 +45,17 @@ func Handler(fsys fs.FS, base string) (http.Handler, error) {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "same-origin")
+		if r.URL.Path == "/status" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			if enabled, searchable := publicPage(); enabled {
+				if !searchable {
+					h.Set("X-Robots-Tag", "noindex")
+				}
+				h.Set("Cache-Control", "no-cache")
+				h.Set("Content-Type", "text/html; charset=utf-8")
+				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(web.StatusPage))
+				return
+			}
+		}
 		p := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if p == "" {
 			p = "index.html"

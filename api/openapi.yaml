@@ -13,7 +13,7 @@ info:
     API keys have a scope. A `read` key gets 403 with `type` `urn:noct:read-only-key` for
     every operation here that is not a GET, except those that need no login, which ignore
     the key. Checked earlier, for any key: a body that is not JSON gets 415, an unknown path
-    404 and a method that a path does not have 405 (HEAD too: no path here has it).
+    404 and a method that a path does not have 405 (HEAD too: only `/public/status` has it).
     Errors use RFC 9457 problem details (`application/problem+json`).
     Every response carries `X-Request-Id`.
 
@@ -33,6 +33,7 @@ tags:
   - name: auth
   - name: monitors
   - name: maintenance
+  - name: status-page
   - name: heartbeats
   - name: notifications
   - name: api-keys
@@ -896,6 +897,73 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/ValidationError" }
 
+  # ---------- status page ----------
+  /status-page:
+    get:
+      tags: [status-page]
+      operationId: getStatusPage
+      summary: Settings of the public status page
+      responses:
+        "200":
+          description: The settings. Before the first change the page is off, with no title and no entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatusPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [status-page]
+      operationId: updateStatusPage
+      summary: Replace the settings of the public status page
+      description: >
+        Applies to the next request for the page. A browser or proxy can show its copy of the old
+        one for up to 15 seconds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StatusPageInput" }
+      responses:
+        "200":
+          description: The settings after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatusPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /public/status:
+    get:
+      tags: [status-page]
+      operationId: getPublicStatus
+      summary: What the public status page shows
+      description: |
+        For visitors: needs no login, and ignores a session cookie and an API key. It says
+        nothing about how or where a service is checked.
+
+        GET and HEAD only. While the page is off, and for any other method, the answer is that of
+        an unknown path.
+
+        Noct works the answer out at most once in 15 seconds, however many ask, and
+        `Cache-Control` lets browsers and proxies keep it for as long.
+      security: []
+      responses:
+        "200":
+          description: The page
+          headers:
+            Cache-Control:
+              schema: { type: string }
+            X-Robots-Tag:
+              description: "`noindex`, unless the page may be listed by search engines"
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicStatus" }
+        "404":
+          description: The page is off
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
   # ---------- export and import ----------
   /export:
     get:
@@ -904,7 +972,7 @@ paths:
       summary: Monitors and notification channels as one JSON file
       description: |
         For moving Noct to another machine with `POST /import`. The file has no history, users,
-        sessions, API keys or maintenance windows, and names channels instead of using ids.
+        sessions, API keys, maintenance windows or status page, and names channels instead of using ids.
         Without `secrets=true` the secrets are left out, and `secrets` of each item lists them. The URL of a monitor keeps
         its path but not its user, password, query string and fragment; the URL of a channel is
         cut to its scheme, host and port. So is the URL of a monitor with a known token path: a
@@ -2284,6 +2352,160 @@ components:
       minProperties: 1
       properties:
         alertLanguage: { $ref: "#/components/schemas/AlertLanguage" }
+
+    StatusPage:
+      type: object
+      required: [enabled, title, description, searchable, entries]
+      properties:
+        enabled: { type: boolean }
+        title: { type: string }
+        description: { type: string }
+        searchable: { type: boolean }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/StatusPageEntry" }
+
+    StatusPageEntry:
+      type: object
+      required: [monitorId, displayName, group]
+      properties:
+        monitorId: { type: integer, format: int64 }
+        displayName: { type: string }
+        group: { type: string, description: Empty when the entry has no group }
+
+    StatusPageInput:
+      type: object
+      required: [enabled, title, entries]
+      properties:
+        enabled:
+          type: boolean
+          description: While it is off, the page and `/public/status` answer as an unknown path does
+        title: { type: string, minLength: 1, maxLength: 100, description: Shown to visitors }
+        description: { type: string, maxLength: 500, default: "", description: Shown to visitors }
+        searchable:
+          type: boolean
+          default: false
+          description: Let search engines list the page. Otherwise it is sent with `X-Robots-Tag` `noindex`
+        entries:
+          type: array
+          maxItems: 100
+          description: >
+            The monitors on the page, in this order. The page never mentions the others. An entry
+            goes when its monitor is deleted
+          items:
+            type: object
+            required: [monitorId, displayName]
+            properties:
+              monitorId: { type: integer, format: int64, description: Not shown. A monitor can be listed once }
+              displayName:
+                type: string
+                minLength: 1
+                maxLength: 100
+                description: The name that visitors see. The name of the monitor is not shown
+              group:
+                type: string
+                maxLength: 100
+                default: ""
+                description: Entries with the same group are shown together under it, as a heading. Those without one come first
+
+    PublicStatus:
+      type: object
+      required: [title, description, updatedAt, status, firstDay, entries, maintenance, incidents]
+      properties:
+        title: { type: string }
+        description: { type: string }
+        updatedAt: { type: string, format: date-time, description: When Noct worked this out }
+        status:
+          type: string
+          enum: [operational, down, maintenance, unknown]
+          x-enum-varnames: [PageOperational, PageDown, PageMaintenance, PageUnknown]
+          description: >
+            `down` when any entry is, else `maintenance` when any entry is, else `unknown` when
+            any entry is or when none is monitored
+        firstDay: { type: string, format: date, description: The UTC day of the first item of every `days` }
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/PublicStatusEntry" }
+        maintenance:
+          type: array
+          description: Current maintenance and the next time of each planned one, by start. At most 50
+          items: { $ref: "#/components/schemas/PublicStatusMaintenance" }
+        incidents:
+          type: array
+          description: >
+            Outages in the last 14 days, the ongoing ones first and then the newest. At most 100.
+            Outages that fall into the same minute, or of which one begins in the minute in which
+            the page lets the other end, are one
+          items: { $ref: "#/components/schemas/PublicStatusIncident" }
+
+    PublicStatusMaintenance:
+      type: object
+      required: [startsAt, endsAt, active, entries]
+      properties:
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        active: { type: boolean }
+        entries:
+          type: array
+          description: Positions in the `entries` of the page, from 0
+          items: { type: integer }
+
+    PublicStatusIncident:
+      type: object
+      required: [entry, startedAt, endedAt, durationMinutes]
+      properties:
+        entry: { type: integer, description: "Position in the `entries` of the page, from 0" }
+        startedAt: { type: string, format: date-time, description: To the minute }
+        endedAt:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            To the minute, and a minute after `startedAt` at least. null while the outage is ongoing
+        durationMinutes:
+          type: integer
+          description: >
+            From `startedAt` to `endedAt`, or while ongoing to the end of the minute that is
+            running, without the time in maintenance windows as they are stored now
+
+    PublicStatusDay:
+      type: string
+      enum: [operational, partial, down]
+      x-enum-varnames: [DayOperational, DayPartial, DayDown]
+      description: >
+        `operational` without any outage, `down` when outages took 10% of the day or more, else
+        `partial`. Of today, the part up to the end of the minute that is running. Time in maintenance
+        is no outage
+
+    PublicStatusEntry:
+      type: object
+      required: [displayName, group, status, uptimePercent, days]
+      properties:
+        displayName: { type: string }
+        group: { type: string, description: Empty when the entry has no group }
+        status:
+          type: string
+          enum: [operational, down, maintenance, unknown, not_monitored]
+          x-enum-varnames: [EntryOperational, EntryDown, EntryMaintenance, EntryUnknown, EntryNotMonitored]
+          description: >
+            `unknown` is before the first result, while Noct cannot run its checks, and after a
+            check that could not tell. `not_monitored` is while checks are paused
+        uptimePercent:
+          type: [number, "null"]
+          format: float
+          description: >
+            The share of time without an outage, over those of the 90 days of `days` that are not
+            null, to one decimal. Outages count as in `incidents`. 100 means no outage and 0 no
+            time without one: with a little of either it is 99.9 or 0.1. Time in maintenance is no
+            outage. null without any result
+        days:
+          type: array
+          minItems: 90
+          maxItems: 90
+          description: Each UTC day, today last. null for a day that has no result, and the day before it has none either
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/PublicStatusDay"
+              - type: "null"
 
     NotificationType:
       type: string
