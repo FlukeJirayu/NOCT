@@ -139,7 +139,7 @@ func TestDockerSilence(t *testing.T) {
 // What Docker said about one container of a group counts, although it is silent about the next.
 func TestDockerGroupHalfAnswered(t *testing.T) {
 	for state, want := range map[string]Result{
-		"exited":  {Message: "1 of 2 down: a: exited with code 0", Docker: DockerAnswered},
+		"exited":  {Message: "1 of 2 down: a: exited with code 0", Docker: DockerAnswered, DockerGap: true},
 		"running": {Message: "Docker does not answer about b: docker answered HTTP 502", Docker: DockerPartly},
 	} {
 		dc, _ := docker.New("tcp://docker")
@@ -152,10 +152,30 @@ func TestDockerGroupHalfAnswered(t *testing.T) {
 			}
 			return res.Result(), nil
 		}))
+		before := time.Now()
 		r := (&Docker{Client: dc}).Check(context.Background(), DockerConfig{Containers: []string{"a", "b"}}, time.Second)
 		if r.OK || r.Message != want.Message || r.Docker != want.Docker {
 			t.Errorf("a %s: docker %d, %q; want %d, %q", state, r.Docker, r.Message, want.Docker, want.Message)
 		}
+		// The runner has to know that b got no answer, and when the answer about a came.
+		if r.DockerGap != want.DockerGap || r.DockerHeard.Before(before) || r.DockerHeard.After(time.Now()) {
+			t.Errorf("a %s: gap %v, heard %v; want gap %v and the time of the answer about a", state, r.DockerGap, r.DockerHeard, want.DockerGap)
+		}
+	}
+}
+
+// An error of Docker about one container is an answer, and it fails the monitor. That Docker
+// gave none about the other is said too.
+func TestDockerGroupErrorAndSilence(t *testing.T) {
+	dc, _ := docker.New("tcp://docker")
+	dc.SetTransport(roundTrip(func(r *http.Request) (*http.Response, error) {
+		res := httptest.NewRecorder()
+		res.WriteHeader(map[bool]int{true: 500, false: 502}[r.URL.Path == "/containers/a/json"])
+		return res.Result(), nil
+	}))
+	r := (&Docker{Client: dc}).Check(context.Background(), DockerConfig{Containers: []string{"a", "b"}}, time.Second)
+	if r.OK || r.Docker != DockerAnswered || !r.DockerGap || r.DockerHeard.IsZero() {
+		t.Errorf("ok %v, docker %d, gap %v, heard %v, %q; want an answer that fails, with a gap", r.OK, r.Docker, r.DockerGap, r.DockerHeard, r.Message)
 	}
 }
 

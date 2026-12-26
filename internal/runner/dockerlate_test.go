@@ -46,7 +46,8 @@ func TestDockerOutageWithAlertedGroup(t *testing.T) {
 				took := d.after(start.Add(gone), chS, lost)
 				worst = max(worst, took)
 				// g is asked about at once, and a question about it that hangs takes its 60 s.
-				if limit := map[bool]time.Duration{false: 110 * time.Second, true: 130 * time.Second}[hang]; took > limit {
+				// One that began in the first 20 s does not count, so g is asked about twice.
+				if limit := map[bool]time.Duration{false: 110 * time.Second, true: 160 * time.Second}[hang]; took > limit {
 					t.Errorf("hang=%v, Docker away at 20 min + %v: docker.unreachable after %v; channel of g: %v", hang, off, took, d.tally(chG))
 				}
 			})

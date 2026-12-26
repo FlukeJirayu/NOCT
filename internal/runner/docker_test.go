@@ -548,7 +548,7 @@ func TestDockerOutageWithoutMonitors(t *testing.T) {
 				d.expect("second outage", ch, want...)
 				d.docker(false, 3*time.Minute)
 				d.expect("second outage over", ch, append(want, back)...)
-				if _, e := d.alerts(ch); len(e) > len(want) && *e[len(want)].DowntimeSeconds > 600 {
+				if _, e := d.alerts(ch); len(e) > len(want) && e[len(want)].DowntimeSeconds != nil && *e[len(want)].DowntimeSeconds > 600 {
 					t.Errorf("downtime %d s counts from the first outage", *e[len(want)].DowntimeSeconds)
 				}
 			})

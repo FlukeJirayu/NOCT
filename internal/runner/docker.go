@@ -55,7 +55,7 @@ func (r *Runner) recordDocker(l *live, at time.Time, res check.Result) time.Dura
 	defer r.dockerMu.Unlock()
 	r.docker.covered(l.row.ID, l.inWindow)
 	if res.Docker == check.DockerAnswered {
-		news, _ := r.docker.answered(l.row.ID, time.Now(), false)
+		news, _ := r.docker.answered(l.row.ID, heardAt(res), time.Now(), res.DockerGap, false)
 		next := r.record(l, at, res, false)
 		r.tellDocker(news) // after the beat of the check that it follows from
 		return next
@@ -129,7 +129,7 @@ func (r *Runner) askMonitor(a asking) {
 	var news dockerNews
 	var now, alone bool
 	if res.Docker == check.DockerAnswered {
-		news, now = r.docker.answered(a.id, time.Now(), true)
+		news, now = r.docker.answered(a.id, heardAt(res), time.Now(), res.DockerGap, true)
 	} else {
 		_, r.dockerReason, _ = strings.Cut(res.Message, ": ")
 		news, alone = r.docker.missed(a.id, res.Docker == check.DockerPartly, time.Now(), true)
@@ -144,6 +144,14 @@ func (r *Runner) askMonitor(a asking) {
 		l.catchUp = true
 		r.schedule(a.id, 0) // with the locks held, so stop cannot come in between
 	}
+}
+
+// heardAt is when the answer of res came.
+func heardAt(res check.Result) time.Time {
+	if res.DockerHeard.IsZero() {
+		return time.Now()
+	}
+	return res.DockerHeard
 }
 
 // dockerHeard takes that Docker answered about a container just now (R2), whatever becomes of

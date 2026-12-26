@@ -160,8 +160,10 @@ func (r *Runner) Start() error {
 		// As of the last check, so that the first sync sees a window that ended while Noct was
 		// not running.
 		l.inWindow = state.Status == monitor.Maintenance
+		unknown := false
 		if beat, err := store.New(r.st.R).LatestHeartbeat(ctx, row.ID); err == nil {
 			l.synced = time.UnixMilli(beat.Time)
+			unknown = beat.Status == string(monitor.Unknown)
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -172,6 +174,11 @@ func (r *Runner) Start() error {
 			delay := scheduler.Jitter(interval(row))
 			if row.Type == "push" {
 				delay = interval(row) // a full window from now, see live.lastPush
+			}
+			// The watch that asked Docker about a monitor without an answer, to have it checked
+			// as soon as there is one, did not outlive the restart: this check takes its place.
+			if l.docker && r.Docker != nil && (unknown || state.Status == monitor.Down) {
+				delay = 0
 			}
 			l.mu.Lock()
 			r.addDocker(l)

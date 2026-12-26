@@ -73,9 +73,9 @@ func (d *Docker) look(ctx context.Context, cfg DockerConfig, timeout time.Durati
 		return Result{Message: "Docker is not configured (set DOCKER_HOST)"}
 	}
 	start := time.Now()
-	states, silent, msg, err := d.inspect(ctx, cfg.Containers, timeout)
+	states, silent, heard, msg, err := d.inspect(ctx, cfg.Containers, timeout)
 	if err != nil && !errors.Is(err, docker.ErrUnreachable) {
-		return Result{Message: msg, Docker: DockerAnswered}
+		return Result{Message: msg, Docker: DockerAnswered, DockerHeard: heard, DockerGap: len(silent) > 0}
 	}
 	failed, last := d.judgeAll(cfg.Containers, states, silent, keep)
 	if len(silent) > 0 && len(failed) == 0 {
@@ -84,10 +84,13 @@ func (d *Docker) look(ctx context.Context, cfg DockerConfig, timeout time.Durati
 			silence = DockerPartly
 		}
 		name := cfg.Containers[silent[0]]
-		return Result{Message: fmt.Sprintf("Docker does not answer about %s: %s", name, strings.TrimPrefix(msg, "docker unreachable: ")), Docker: silence}
+		return Result{
+			Message: fmt.Sprintf("Docker does not answer about %s: %s", name, strings.TrimPrefix(msg, "docker unreachable: ")),
+			Docker:  silence, DockerHeard: heard,
+		}
 	}
 	return Result{
-		OK: len(failed) == 0, ResponseMs: elapsedMs(start), Docker: DockerAnswered,
+		OK: len(failed) == 0, ResponseMs: elapsedMs(start), Docker: DockerAnswered, DockerHeard: heard, DockerGap: len(silent) > 0,
 		Message: groupMessage(len(cfg.Containers), failed, last, "running", "down"),
 	}
 }
@@ -95,13 +98,14 @@ func (d *Docker) look(ctx context.Context, cfg DockerConfig, timeout time.Durati
 // inspect reads the state of every container, nil for one that does not exist. It asks about
 // all of them side by side, in the same timeout: one that gets no answer must not hide that
 // Docker answers about another, whichever comes first. silent are the positions of those
-// without an answer. err is the first error that is not silence, or else the first silence, and
-// msg describes it.
-func (d *Docker) inspect(ctx context.Context, names []string, timeout time.Duration) (states []*docker.State, silent []int, msg string, err error) {
+// without an answer, and heard is when the latest answer came. err is the first error that is
+// not silence, or else the first silence, and msg describes it.
+func (d *Docker) inspect(ctx context.Context, names []string, timeout time.Duration) (states []*docker.State, silent []int, heard time.Time, msg string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	states = make([]*docker.State, len(names))
 	errs := make([]error, len(names))
+	at := make([]time.Time, len(names))
 	var wg sync.WaitGroup
 	var panicked atomic.Value
 	for i, name := range names {
@@ -112,8 +116,10 @@ func (d *Docker) inspect(ctx context.Context, names []string, timeout time.Durat
 				}
 			}()
 			st, err := d.Client.Inspect(ctx, name)
-			if d.hears != nil && !errors.Is(err, docker.ErrUnreachable) {
-				d.hears()
+			if !errors.Is(err, docker.ErrUnreachable) {
+				if at[i] = time.Now(); d.hears != nil {
+					d.hears()
+				}
 			}
 			switch {
 			case err == nil:
@@ -128,17 +134,22 @@ func (d *Docker) inspect(ctx context.Context, names []string, timeout time.Durat
 		panic(p)
 	}
 	for i, e := range errs {
-		switch {
-		case e == nil:
-		case !errors.Is(e, docker.ErrUnreachable):
-			return states, nil, describe(ctx, e, timeout), e
-		default:
-			if silent = append(silent, i); err == nil {
-				msg, err = describe(ctx, e, timeout), e
-			}
+		if at[i].After(heard) {
+			heard = at[i]
+		}
+		if errors.Is(e, docker.ErrUnreachable) {
+			silent = append(silent, i)
 		}
 	}
-	return states, silent, msg, err
+	for _, e := range errs { // an answer that is an error says more than silence
+		if e != nil && !errors.Is(e, docker.ErrUnreachable) {
+			return states, silent, heard, describe(ctx, e, timeout), e
+		}
+	}
+	if len(silent) > 0 {
+		msg, err = describe(ctx, errs[silent[0]], timeout), errs[silent[0]]
+	}
+	return states, silent, heard, msg, err
 }
 
 // judgeAll names the containers that are not as they should be, of those that Docker answered
