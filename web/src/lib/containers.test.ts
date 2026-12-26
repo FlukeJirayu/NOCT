@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { containerKind, filterContainers, projectCards } from './containers.ts';
+import {
+	chooseCards,
+	containerKind,
+	filterContainers,
+	parseProjectChoice,
+	projectCards
+} from './containers.ts';
 
 void test('containerKind keeps red out: stopped is paused, struggling is pending', () => {
 	assert.equal(containerKind({ state: 'running' }), 'up');
@@ -143,4 +149,59 @@ void test('projectCards tells how many containers have a RAM reading', () => {
 	assert.deepEqual([none.read, none.expected], [0, 2]);
 	const [some] = projectCards(items, [ram('shop', 'web', 6), ram('shop', 'job', 9)], []);
 	assert.deepEqual([some.read, some.expected, some.usedBytes], [1, 2, 6]);
+});
+
+// p1 has a problem, so it comes first; the containers without a project come last.
+const choices = [
+	{ project: 'p1', problem: true },
+	...Array.from({ length: 9 }, (_, i) => ({ project: `p${i + 2}`, problem: false })),
+	{ project: '', problem: false }
+];
+const pick = (choice: string[] | null, cards = choices) => {
+	const { shown, ...rest } = chooseCards(cards, choice, 6);
+	return { shown: shown.map((c) => c.project), ...rest };
+};
+
+void test('chooseCards without a choice shows the first ones and those without a project', () => {
+	assert.deepEqual(pick(null), {
+		shown: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', ''],
+		hidden: 4,
+		hiddenProblems: 0,
+		gone: 0
+	});
+	assert.deepEqual(pick(null, choices.slice(0, 6)).hidden, 0);
+});
+
+void test('chooseCards shows every chosen project in the usual order, without the cap', () => {
+	assert.deepEqual(pick(['p3']), { shown: ['p3'], hidden: 10, hiddenProblems: 1, gone: 0 });
+	const nine = ['p10', 'p9', 'p8', 'p7', 'p6', 'p5', 'p4', 'p3', 'p1'];
+	assert.deepEqual(pick(nine), {
+		shown: ['p1', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'],
+		hidden: 2,
+		hiddenProblems: 0,
+		gone: 0
+	});
+});
+
+void test('chooseCards shows the containers without a project only when they are chosen', () => {
+	assert.deepEqual(pick(['', 'p2']).shown, ['p2', '']);
+	assert.deepEqual(pick(['p2']).shown, ['p2']);
+	assert.equal(pick(['', 'p1'], choices.slice(0, 1)).gone, 0);
+});
+
+void test('chooseCards counts chosen projects that are gone; an empty choice shows nothing', () => {
+	assert.deepEqual(pick(['old', 'p2']), {
+		shown: ['p2'],
+		hidden: 10,
+		hiddenProblems: 1,
+		gone: 1
+	});
+	assert.deepEqual(pick([]), { shown: [], hidden: 11, hiddenProblems: 1, gone: 0 });
+});
+
+void test('parseProjectChoice reads a list of names and takes anything else as no choice', () => {
+	assert.deepEqual(parseProjectChoice('["shop",""]'), ['shop', '']);
+	assert.deepEqual(parseProjectChoice('[]'), []);
+	for (const bad of [null, '', 'shop', '[', 'null', '{}', '"shop"', '3', '[1]', '["a",null]'])
+		assert.equal(parseProjectChoice(bad), null, String(bad));
 });

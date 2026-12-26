@@ -2,13 +2,24 @@
 	import { resolve } from '$app/paths';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CirclePause from '@lucide/svelte/icons/circle-pause';
+	import ListChecks from '@lucide/svelte/icons/list-checks';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import type { components } from '#lib/api/schema.js';
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import RamBar from '#lib/components/ram-bar.svelte';
 	import StatusGrid from '#lib/components/status-grid.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { conditionKind, projectCards } from '#lib/containers.js';
+	import {
+		chooseCards,
+		conditionKind,
+		groupByProject,
+		parseProjectChoice,
+		projectCards
+	} from '#lib/containers.js';
 	import { formatBytes, nearLimit } from '#lib/memory.js';
 	import { t } from '#lib/strings.js';
 
@@ -26,7 +37,7 @@
 
 	const L = t.overview.projects;
 	const C = t.containers;
-	const MAX_CARDS = 6; // projects; the containers without one are always shown
+	const MAX_CARDS = 6; // projects shown until the user chooses
 	const MAX_SQUARES = 24;
 
 	const warnings = $derived(
@@ -48,7 +59,31 @@
 		)
 	);
 	const projects = $derived(cards.filter((c) => c.project));
-	const shown = $derived([...projects.slice(0, MAX_CARDS), ...cards.filter((c) => !c.project)]);
+
+	const CHOICE_KEY = 'noct.overview.projects';
+	let choice = $state.raw(readChoice());
+	const { shown, hidden, hiddenProblems, gone } = $derived(chooseCards(cards, choice, MAX_CARDS));
+
+	function readChoice() {
+		try {
+			return parseProjectChoice(localStorage.getItem(CHOICE_KEY));
+		} catch {
+			return null; // storage is blocked
+		}
+	}
+	function setChoice(next: string[] | null) {
+		choice = next;
+		try {
+			if (next) localStorage.setItem(CHOICE_KEY, JSON.stringify(next));
+			else localStorage.removeItem(CHOICE_KEY);
+		} catch {
+			// Storage is blocked or full: the choice lasts until the page is left.
+		}
+	}
+	// The first change starts from what is on the page.
+	const current = () => choice ?? shown.map((c) => c.project);
+	const toggle = (project: string, on: boolean) =>
+		setChoice(on ? [...current(), project] : current().filter((p) => p !== project));
 
 	const projectUrl = (project: string) =>
 		`${resolve('/containers')}?project=${encodeURIComponent(project)}`;
@@ -82,14 +117,69 @@
 	}
 </script>
 
+{#snippet option(id: string, label: string, checked: boolean, onchange: (on: boolean) => void)}
+	<div class="flex min-h-10 items-center gap-2">
+		<Checkbox {id} {checked} onCheckedChange={onchange} />
+		<Label for={id} class="min-w-0 flex-1 py-2.5 leading-snug font-normal wrap-anywhere">
+			{label}
+		</Label>
+	</div>
+{/snippet}
+
+{#snippet chooser()}
+	<Dialog.Root>
+		<Dialog.Trigger disabled={!list}>
+			{#snippet child({ props })}
+				<Button variant="outline" size="sm" {...props}>
+					<ListChecks aria-hidden="true" />{L.choose}
+				</Button>
+			{/snippet}
+		</Dialog.Trigger>
+		<Dialog.Content class="max-h-[90dvh] gap-4 overflow-y-auto">
+			<Dialog.Header>
+				<Dialog.Title class="pr-8 leading-snug">{L.chooseTitle}</Dialog.Title>
+				<Dialog.Description>{L.chooseBody}</Dialog.Description>
+			</Dialog.Header>
+			{@render option('projects-automatic', L.automatic(MAX_CARDS), !choice, (on) =>
+				setChoice(on ? null : current())
+			)}
+			<div
+				role="group"
+				aria-label={L.chooseTitle}
+				class="max-h-76 overflow-y-auto rounded-md border px-3 py-1"
+			>
+				<!-- By name: a problem that comes or goes must not move a row under the pointer. -->
+				{#each groupByProject(cards) as { project } (project)}
+					{@render option(
+						`project-${project}`,
+						project || C.noProject,
+						shown.some((c) => c.project === project),
+						(on) => toggle(project, on)
+					)}
+				{/each}
+			</div>
+			{#if gone}<p class="text-muted-foreground">{L.gone(gone)}</p>{/if}
+		</Dialog.Content>
+	</Dialog.Root>
+{/snippet}
+
 <section aria-labelledby="projects" aria-busy={!list}>
 	<div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
 		<h2 id="projects" class="font-semibold">{L.title}</h2>
-		{#if projects.length > MAX_CARDS}
-			<a href={resolve('/containers')} class="text-[0.8125rem] text-link hover:underline">
-				{L.showAll(projects.length)}
-			</a>
-		{/if}
+		<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+			{#if hidden}
+				<a
+					href={resolve('/containers')}
+					class="inline-flex items-center gap-1 text-[0.8125rem] text-link hover:underline"
+				>
+					{#if choice && hiddenProblems}
+						<TriangleAlert class="size-4 shrink-0 text-status-pending" aria-hidden="true" />
+					{/if}
+					{choice ? L.hidden(hidden, hiddenProblems) : L.showAll(projects.length)}
+				</a>
+			{/if}
+			{#if cards.length}{@render chooser()}{/if}
+		</div>
 	</div>
 	{#if !list}
 		<span class="sr-only">{t.home.loading}</span>
@@ -123,6 +213,8 @@
 		</p>
 	{:else if !list.items}
 		<div class="panel"><LoadFailed text={C.error} {onretry} /></div>
+	{:else if cards.length && !shown.length}
+		<p class="panel p-4 text-sm text-muted-foreground sm:p-4.5">{L.noneShown}</p>
 	{:else if !shown.length}
 		<p class="panel p-4 text-sm text-muted-foreground sm:p-4.5">{C.empty}</p>
 	{:else}
