@@ -108,12 +108,13 @@ func TestRollupUpsert(t *testing.T) {
 	ctx := context.Background()
 	ms := func(v float64) *float64 { return &v }
 
-	// up 100ms, down, up 300ms, maintenance, up 200ms
+	// up 100ms, down, up 300ms, maintenance, unknown, up 200ms
 	beats := []UpsertRollup10mParams{
 		{Up: 1, Ms: ms(100)},
 		{Down: 1},
 		{Up: 1, Ms: ms(300)},
 		{Maintenance: 1},
+		{Unknown: 1},
 		{Up: 1, Ms: ms(200)},
 	}
 	for _, b := range beats {
@@ -130,8 +131,8 @@ func TestRollupUpsert(t *testing.T) {
 		t.Fatalf("rows = %d, want 1", len(rows))
 	}
 	r := rows[0]
-	if r.Up != 3 || r.Down != 1 || r.Maintenance != 1 {
-		t.Errorf("counts up=%d down=%d maint=%d, want 3/1/1", r.Up, r.Down, r.Maintenance)
+	if r.Up != 3 || r.Down != 1 || r.Maintenance != 1 || r.Unknown != 1 {
+		t.Errorf("counts up=%d down=%d maint=%d unknown=%d, want 3/1/1/1", r.Up, r.Down, r.Maintenance, r.Unknown)
 	}
 	if r.AvgMs == nil || *r.AvgMs != 200 || r.MinMs == nil || *r.MinMs != 100 || r.MaxMs == nil || *r.MaxMs != 300 {
 		t.Errorf("avg/min/max = %v/%v/%v, want 200/100/300", deref(r.AvgMs), deref(r.MinMs), deref(r.MaxMs))
@@ -170,7 +171,7 @@ func TestOverviewTotals(t *testing.T) {
 			{2 * hour, 0, 2, nil},
 		} {
 			for _, table := range []string{"heartbeats_10m", "heartbeats_1h"} {
-				if _, err := s.W.ExecContext(ctx, "INSERT INTO "+table+" VALUES (?, ?, ?, ?, 0, ?, NULL, NULL)", m.ID, b.bucket, b.up, b.down, b.ms); err != nil {
+				if _, err := s.W.ExecContext(ctx, "INSERT INTO "+table+" VALUES (?, ?, ?, ?, 0, ?, NULL, NULL, 0)", m.ID, b.bucket, b.up, b.down, b.ms); err != nil {
 					t.Fatalf("row %d: %v", i, err)
 				}
 			}

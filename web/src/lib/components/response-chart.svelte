@@ -43,11 +43,14 @@
 				? t.detail.retrying
 				: p.status === 'up'
 					? null
-					: t.status[p.status];
-		const [failed, paused] = [p.downCount, p.maintenanceCount ?? 0];
-		const all = (p.upCount ?? 0) + failed + paused;
+					: p.status === 'unknown'
+						? t.bar.unknown
+						: t.status[p.status];
+		const [failed, paused, unknown] = [p.downCount, p.maintenanceCount ?? 0, p.unknownCount ?? 0];
+		const all = (p.upCount ?? 0) + failed + paused + unknown;
 		if (failed) return t.detail.checksFailed(failed, all);
-		return paused ? t.detail.checksMaintenance(paused, all) : null;
+		if (paused) return t.detail.checksMaintenance(paused, all);
+		return unknown ? t.detail.checksUnknown(unknown, all) : null;
 	}
 
 	let at: (Point | null)[] = []; // the point of each time on the axis

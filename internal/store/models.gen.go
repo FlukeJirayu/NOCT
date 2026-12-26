@@ -21,6 +21,13 @@ type CertAlertsSent struct {
 	Fingerprint string
 }
 
+type DockerOutage struct {
+	NotificationID int64
+	Since          int64
+	ToldAt         int64
+	Open           int64
+}
+
 type DockerSeen struct {
 	Name   string
 	SeenAt int64
@@ -49,6 +56,7 @@ type Heartbeats10m struct {
 	AvgMs       *float64
 	MinMs       *int64
 	MaxMs       *int64
+	Unknown     int64
 }
 
 type Heartbeats1h struct {
@@ -60,6 +68,7 @@ type Heartbeats1h struct {
 	AvgMs       *float64
 	MinMs       *int64
 	MaxMs       *int64
+	Unknown     int64
 }
 
 type HeartbeatsRaw struct {

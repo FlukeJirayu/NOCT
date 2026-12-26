@@ -2,7 +2,7 @@ import { untrack } from 'svelte';
 import { api, apiBase } from '#lib/api/client.js';
 import type { components } from '#lib/api/schema.js';
 import { countStatuses, liveKind, SILENT_MS } from '#lib/live-status.js';
-import { bulkProblem, type BulkProblem } from '#lib/monitor-list.js';
+import { bulkProblem, shownStatus, type BulkProblem } from '#lib/monitor-list.js';
 import { t } from '#lib/strings.js';
 
 type Summary = components['schemas']['MonitorSummary'];
@@ -40,7 +40,7 @@ class MonitorStore {
 	#healthy = $state(true);
 	failed = $state(false); // the last fetch, or the stream, failed
 
-	counts = $derived(countStatuses(this.items.map((m) => m.status)));
+	counts = $derived(countStatuses(this.items.map(shownStatus)));
 	// Also those that pass their checks.
 	inMaintenance = $derived(this.items.filter((m) => m.maintenance?.active).length);
 	kind = $derived(
@@ -286,7 +286,8 @@ class MonitorStore {
 		const m = this.items.find((x) => x.id === b.monitorId);
 		// Skip beats the last snapshot already holds (same ms time as the server stores).
 		if (!m || (m.lastCheckedAt && Date.parse(b.time) <= Date.parse(m.lastCheckedAt))) return;
-		m.status = b.status;
+		// A check that could not reach Docker says nothing about the monitor, which keeps its status.
+		if (b.status !== 'unknown') m.status = b.status;
 		m.lastCheckedAt = b.time;
 		m.lastResponseMs = b.responseMs;
 		m.recent = [...m.recent, { status: b.status, time: b.time }].slice(-RECENT);

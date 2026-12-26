@@ -48,6 +48,9 @@ type Facts struct {
 	ExpiresAt, Now time.Time
 	Gone           bool     // the registry no longer knows the domain
 	Monitors       []string // that use the domain
+	Affected       int64    // docker monitors that Docker does not answer
+	Reason         string   // what the latest try to reach Docker got
+	Listed         bool     // Docker still answers the container list
 }
 
 func (f Facts) expired() bool { return !f.ExpiresAt.After(f.Now) }
@@ -91,6 +94,14 @@ var thai = texts{
 		"test": {head: "[🔔 ทดสอบ]", message: func(Facts) string {
 			return "ช่องทางนี้รับข้อความแจ้งเตือนได้แล้ว"
 		}},
+		"docker.unreachable": {head: "[🔴 Down]", message: func(f Facts) string {
+			what := "ติดต่อ Docker ไม่ได้"
+			if f.Listed {
+				what = "Docker ตอบรายการ container แต่ไม่ตอบสถานะของแต่ละตัว"
+			}
+			return fmt.Sprintf("%s จึงไม่รู้สถานะของ docker monitor %d ตัว (%s)", what, f.Affected, f.Reason)
+		}},
+		"docker.reachable": {head: "[✅ Up]", message: func(Facts) string { return "ติดต่อ Docker ได้แล้ว" }},
 		"cert.expiring": {head: "[⚠️ Cert]", message: func(f Facts) string {
 			date := f.date(time.DateOnly)
 			switch {
@@ -143,6 +154,17 @@ var english = texts{
 		"monitor.up":         {head: "[✅ Up]"},
 		"monitor.still_down": {head: "[🔴 Still down]"},
 		"test":               {head: "[🔔 Test]", message: func(Facts) string { return "This channel can receive alerts" }},
+		"docker.unreachable": {head: "[🔴 Down]", message: func(f Facts) string {
+			what, whose := "Cannot reach Docker", fmt.Sprintf("%d docker monitors", f.Affected)
+			if f.Listed {
+				what = "Docker answers the container list, but not about any container"
+			}
+			if f.Affected == 1 {
+				whose = "1 docker monitor"
+			}
+			return fmt.Sprintf("%s, so the status of %s is unknown (%s)", what, whose, f.Reason)
+		}},
+		"docker.reachable": {head: "[✅ Up]", message: func(Facts) string { return "Docker answers again" }},
 		"cert.expiring": {head: "[⚠️ Cert]", message: func(f Facts) string {
 			date := f.date(englishDate)
 			switch {

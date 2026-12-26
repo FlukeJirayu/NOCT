@@ -39,11 +39,11 @@ func TestStatsAndHistory(t *testing.T) {
 		if tbl == "heartbeats_1h" {
 			b = b1h
 		}
-		exec("INSERT INTO "+tbl+" VALUES (?, ?, 5, 0, 0, 100, 90, 110)", m.Id, b(2*time.Hour))
-		exec("INSERT INTO "+tbl+" VALUES (?, ?, 3, 1, 0, 200, 150, 250)", m.Id, b(5*day))
-		exec("INSERT INTO "+tbl+" VALUES (?, ?, 1, 0, 0, NULL, NULL, NULL)", m.Id, b(20*day))
+		exec("INSERT INTO "+tbl+" VALUES (?, ?, 5, 0, 0, 100, 90, 110, 0)", m.Id, b(2*time.Hour))
+		exec("INSERT INTO "+tbl+" VALUES (?, ?, 3, 1, 0, 200, 150, 250, 0)", m.Id, b(5*day))
+		exec("INSERT INTO "+tbl+" VALUES (?, ?, 1, 0, 0, NULL, NULL, NULL, 0)", m.Id, b(20*day))
 	}
-	exec("INSERT INTO heartbeats_1h VALUES (?, ?, 10, 0, 0, 120, 100, 140)", m.Id, b1h(200*day))
+	exec("INSERT INTO heartbeats_1h VALUES (?, ?, 10, 0, 0, 120, 100, 140, 0)", m.Id, b1h(200*day))
 	for i, st := range []string{"up", "down", "up"} {
 		exec("INSERT INTO status_changes VALUES (?, ?, ?, NULL, 'x')", m.Id, at(time.Duration(3-i)*time.Hour), st)
 	}
@@ -200,7 +200,7 @@ func TestUptimeListMatchesPage(t *testing.T) {
 	}{{1439, 1, 99.93}, {99_999, 1, 99.99}, {1, 99_999, 0.01}, {10, 0, 100}, {0, 10, 0}} {
 		var m Monitor
 		c.do("POST", "/monitors", map[string]any{"name": "p", "type": "push", "intervalSeconds": 86400, "push": map[string]any{}}, &m)
-		if _, err := c.store().W.ExecContext(context.Background(), "INSERT INTO heartbeats_10m VALUES (?, ?, ?, ?, 0, NULL, NULL, NULL)",
+		if _, err := c.store().W.ExecContext(context.Background(), "INSERT INTO heartbeats_10m VALUES (?, ?, ?, ?, 0, NULL, NULL, NULL, 0)",
 			m.Id, floorMs(time.Now().Add(-2*time.Hour), 10*time.Minute), r.up, r.down); err != nil {
 			t.Fatal(err)
 		}
@@ -216,6 +216,19 @@ func TestUptimeListMatchesPage(t *testing.T) {
 		}
 		if inList == nil || page.Uptime24h == nil || *inList != r.want || *page.Uptime24h != r.want {
 			t.Errorf("%d up, %d down: list %v, page %v, want %v", r.up, r.down, inList, page.Uptime24h, r.want)
+		}
+	}
+}
+
+func TestRollupPointStatus(t *testing.T) {
+	for _, c := range []struct {
+		up, down, maint, unknown int64
+		want                     MonitorStatus
+	}{
+		{5, 0, 0, 0, Up}, {5, 0, 0, 1, Unknown}, {0, 0, 0, 3, Unknown}, {5, 0, 1, 1, Maintenance}, {5, 1, 1, 1, Down},
+	} {
+		if p := rollupPoint(0, c.up, c.down, c.maint, c.unknown, nil, nil, nil); p.Status != c.want || *p.UnknownCount != int(c.unknown) {
+			t.Errorf("%+v: status %s, unknown %d", c, p.Status, *p.UnknownCount)
 		}
 	}
 }

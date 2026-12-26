@@ -40,7 +40,7 @@ func (d overviewDB) monitor(name, typ string) int64 {
 // beats fills the 10m bucket that holds at. avgMs is nil or a number.
 func (d overviewDB) beats(id int64, at time.Time, up, down int, avgMs any) {
 	d.t.Helper()
-	d.exec("INSERT INTO heartbeats_10m VALUES (?, ?, ?, ?, 0, ?, NULL, NULL)", id, floorMs(at, 10*time.Minute), up, down, avgMs)
+	d.exec("INSERT INTO heartbeats_10m VALUES (?, ?, ?, ?, 0, ?, NULL, NULL, 0)", id, floorMs(at, 10*time.Minute), up, down, avgMs)
 }
 
 func (d overviewDB) exec(q string, args ...any) {
@@ -53,7 +53,7 @@ func (d overviewDB) exec(q string, args ...any) {
 // hour fills the 1h bucket that holds at, which 7d and 30d are read from.
 func (d overviewDB) hour(id int64, at time.Time, up, down int, avgMs any) {
 	d.t.Helper()
-	d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, ?, ?, 0, ?, NULL, NULL)", id, floorMs(at, time.Hour), up, down, avgMs)
+	d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, ?, ?, 0, ?, NULL, NULL, 0)", id, floorMs(at, time.Hour), up, down, avgMs)
 }
 
 // outage adds an incident; a zero end means that it is ongoing.
@@ -154,7 +154,7 @@ func TestOverviewKeepsFailuresVisible(t *testing.T) {
 				}
 				id := d.monitor("web", "tcp")
 				d.beats(id, at, up, down, nil)
-				d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, ?, ?, 0, NULL, NULL, NULL)", id, floorMs(at, time.Hour), up, down)
+				d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, ?, ?, 0, NULL, NULL, NULL, 0)", id, floorMs(at, time.Hour), up, down)
 			}
 			o := d.get()
 			for what, got := range map[string]*float32{"current": o.Current.Uptime, "point": o.Points[21].Uptime, "30 d": o.Uptime30d} {
@@ -201,9 +201,9 @@ func TestOverviewAveragesPerMonitor(t *testing.T) {
 	d.beats(gone, now, 0, 10, 99999)
 	d.beats(gone, before, 0, 10, 99999)
 	for id, up := range map[int64]int{often: 100, rare: 1, gone: 0} {
-		d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, ?, ?, 0, NULL, NULL, NULL)", id, floorMs(overviewNow.AddDate(0, 0, -20), time.Hour), up, 1-up/100)
+		d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, ?, ?, 0, NULL, NULL, NULL, 0)", id, floorMs(overviewNow.AddDate(0, 0, -20), time.Hour), up, 1-up/100)
 	}
-	d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, 0, 100, 0, NULL, NULL, NULL)", often, floorMs(overviewNow.AddDate(0, 0, -31), time.Hour))
+	d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, 0, 100, 0, NULL, NULL, NULL, 0)", often, floorMs(overviewNow.AddDate(0, 0, -31), time.Hour))
 	if _, err := d.DeleteMonitor(context.Background(), gone); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestOverviewEdges(t *testing.T) {
 	d.beats(id, at(9, 14, 0), 1, 0, 200) // second point
 	d.beats(id, at(10, 12, 30), 1, 0, 300)
 	for h, up := range map[int]int{11: 0, 12: 1} { // the 30 days start at 12:00
-		d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, ?, ?, 0, NULL, NULL, NULL)", id, time.Date(2026, 2, 8, h, 0, 0, 0, time.UTC).UnixMilli(), up, 1-up)
+		d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, ?, ?, 0, NULL, NULL, NULL, 0)", id, time.Date(2026, 2, 8, h, 0, 0, 0, time.UTC).UnixMilli(), up, 1-up)
 	}
 	o := d.get()
 	wantJSON(t, "uptime30d", o.Uptime30d, "100")
@@ -331,7 +331,7 @@ func TestOverviewPaused(t *testing.T) {
 	d := newOverviewDB(t)
 	id := d.monitor("web", "http")
 	d.hour(id, overviewNow.AddDate(0, 0, -5), 3, 1, 80)
-	d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, 0, 0, 60, NULL, NULL, NULL)", id, floorMs(overviewNow.AddDate(0, 0, -3), time.Hour))
+	d.exec("INSERT INTO heartbeats_1h VALUES (?, ?, 0, 0, 60, NULL, NULL, NULL, 0)", id, floorMs(overviewNow.AddDate(0, 0, -3), time.Hour))
 	o := d.getRange(OverviewRangeN7d)
 	wantJSON(t, "current", o.Current, `{"avgResponseMs":80,"uptime":75}`)
 	for _, p := range o.Points[9:] {
@@ -481,7 +481,7 @@ func TestOverviewEndpoint(t *testing.T) {
 		ago      time.Duration
 		up, down int
 	}{{2 * time.Hour, 2, 1}, {47*time.Hour + 30*time.Minute, 1, 1}} {
-		if _, err := c.store().W.ExecContext(context.Background(), "INSERT INTO heartbeats_10m VALUES (?, ?, ?, ?, 0, NULL, NULL, NULL)", m.Id, floorMs(now.Add(-r.ago), 10*time.Minute), r.up, r.down); err != nil {
+		if _, err := c.store().W.ExecContext(context.Background(), "INSERT INTO heartbeats_10m VALUES (?, ?, ?, ?, 0, NULL, NULL, NULL, 0)", m.Id, floorMs(now.Add(-r.ago), 10*time.Minute), r.up, r.down); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -511,7 +511,7 @@ func TestOverviewFullMonth(t *testing.T) {
 	}
 	for table, step := range map[string]time.Duration{"heartbeats_10m": 10 * time.Minute, "heartbeats_1h": time.Hour} {
 		d.exec(`WITH RECURSIVE b(t) AS (SELECT ? UNION ALL SELECT t - ? FROM b WHERE t > ?)
-			INSERT INTO `+table+` SELECT m.id, b.t, 9, 1, 0, m.id, m.id, m.id FROM monitors m CROSS JOIN b`,
+			INSERT INTO `+table+` SELECT m.id, b.t, 9, 1, 0, m.id, m.id, m.id, 0 FROM monitors m CROSS JOIN b`,
 			floorMs(overviewNow, step), step.Milliseconds(), overviewNow.AddDate(0, 0, -30).UnixMilli())
 	}
 	best := time.Hour

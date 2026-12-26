@@ -213,7 +213,7 @@ func (q *Queries) ListRecentChanges(ctx context.Context, arg ListRecentChangesPa
 }
 
 const listRollup10m = `-- name: ListRollup10m :many
-SELECT monitor_id, bucket, up, down, maintenance, avg_ms, min_ms, max_ms FROM heartbeats_10m
+SELECT monitor_id, bucket, up, down, maintenance, avg_ms, min_ms, max_ms, unknown FROM heartbeats_10m
 WHERE monitor_id = ? AND bucket >= ? AND bucket < ?
 ORDER BY bucket LIMIT ?
 `
@@ -248,6 +248,7 @@ func (q *Queries) ListRollup10m(ctx context.Context, arg ListRollup10mParams) ([
 			&i.AvgMs,
 			&i.MinMs,
 			&i.MaxMs,
+			&i.Unknown,
 		); err != nil {
 			return nil, err
 		}
@@ -263,7 +264,7 @@ func (q *Queries) ListRollup10m(ctx context.Context, arg ListRollup10mParams) ([
 }
 
 const listRollup1h = `-- name: ListRollup1h :many
-SELECT monitor_id, bucket, up, down, maintenance, avg_ms, min_ms, max_ms FROM heartbeats_1h
+SELECT monitor_id, bucket, up, down, maintenance, avg_ms, min_ms, max_ms, unknown FROM heartbeats_1h
 WHERE monitor_id = ? AND bucket >= ? AND bucket < ?
 ORDER BY bucket LIMIT ?
 `
@@ -298,6 +299,7 @@ func (q *Queries) ListRollup1h(ctx context.Context, arg ListRollup1hParams) ([]H
 			&i.AvgMs,
 			&i.MinMs,
 			&i.MaxMs,
+			&i.Unknown,
 		); err != nil {
 			return nil, err
 		}
@@ -649,15 +651,16 @@ func (q *Queries) SumRollup10mSince(ctx context.Context, bucket int64) ([]SumRol
 }
 
 const upsertRollup10m = `-- name: UpsertRollup10m :exec
-INSERT INTO heartbeats_10m (monitor_id, bucket, up, down, maintenance, avg_ms, min_ms, max_ms)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?6)
+INSERT INTO heartbeats_10m (monitor_id, bucket, up, down, maintenance, unknown, avg_ms, min_ms, max_ms)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?7)
 ON CONFLICT (monitor_id, bucket) DO UPDATE SET
     avg_ms = CASE WHEN excluded.avg_ms IS NOT NULL THEN (coalesce(avg_ms, 0) * up + excluded.avg_ms) / (up + 1) ELSE avg_ms END,
     min_ms = CASE WHEN excluded.avg_ms IS NOT NULL THEN min(coalesce(min_ms, excluded.min_ms), excluded.min_ms) ELSE min_ms END,
     max_ms = CASE WHEN excluded.avg_ms IS NOT NULL THEN max(coalesce(max_ms, excluded.max_ms), excluded.max_ms) ELSE max_ms END,
     up = up + excluded.up,
     down = down + excluded.down,
-    maintenance = maintenance + excluded.maintenance
+    maintenance = maintenance + excluded.maintenance,
+    unknown = unknown + excluded.unknown
 `
 
 type UpsertRollup10mParams struct {
@@ -666,10 +669,11 @@ type UpsertRollup10mParams struct {
 	Up          int64
 	Down        int64
 	Maintenance int64
+	Unknown     int64
 	Ms          *float64
 }
 
-// Adds one beat. up/down/maintenance are 0 or 1 (pending counts as down), ms is NULL
+// Adds one beat. up/down/maintenance/unknown are 0 or 1 (pending counts as down), ms is NULL
 // unless up, and may be NULL for an up beat (upsideDown on a failed connection).
 // SQLite evaluates every SET expression against the old row.
 // shortcut: avg weights by up, so a timed beat after an untimed up beat is under-weighted; add a sample count column if that matters.
@@ -680,21 +684,23 @@ func (q *Queries) UpsertRollup10m(ctx context.Context, arg UpsertRollup10mParams
 		arg.Up,
 		arg.Down,
 		arg.Maintenance,
+		arg.Unknown,
 		arg.Ms,
 	)
 	return err
 }
 
 const upsertRollup1h = `-- name: UpsertRollup1h :exec
-INSERT INTO heartbeats_1h (monitor_id, bucket, up, down, maintenance, avg_ms, min_ms, max_ms)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?6)
+INSERT INTO heartbeats_1h (monitor_id, bucket, up, down, maintenance, unknown, avg_ms, min_ms, max_ms)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?7)
 ON CONFLICT (monitor_id, bucket) DO UPDATE SET
     avg_ms = CASE WHEN excluded.avg_ms IS NOT NULL THEN (coalesce(avg_ms, 0) * up + excluded.avg_ms) / (up + 1) ELSE avg_ms END,
     min_ms = CASE WHEN excluded.avg_ms IS NOT NULL THEN min(coalesce(min_ms, excluded.min_ms), excluded.min_ms) ELSE min_ms END,
     max_ms = CASE WHEN excluded.avg_ms IS NOT NULL THEN max(coalesce(max_ms, excluded.max_ms), excluded.max_ms) ELSE max_ms END,
     up = up + excluded.up,
     down = down + excluded.down,
-    maintenance = maintenance + excluded.maintenance
+    maintenance = maintenance + excluded.maintenance,
+    unknown = unknown + excluded.unknown
 `
 
 type UpsertRollup1hParams struct {
@@ -703,6 +709,7 @@ type UpsertRollup1hParams struct {
 	Up          int64
 	Down        int64
 	Maintenance int64
+	Unknown     int64
 	Ms          *float64
 }
 
@@ -714,6 +721,7 @@ func (q *Queries) UpsertRollup1h(ctx context.Context, arg UpsertRollup1hParams) 
 		arg.Up,
 		arg.Down,
 		arg.Maintenance,
+		arg.Unknown,
 		arg.Ms,
 	)
 	return err

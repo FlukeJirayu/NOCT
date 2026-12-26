@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/check"
+	"github.com/FlukeJirayu/NOCT/internal/docker"
 	"github.com/FlukeJirayu/NOCT/internal/stats"
 	"github.com/FlukeJirayu/NOCT/internal/store"
 )
@@ -25,10 +26,25 @@ import (
 // order as cmd/noct. There is no notify worker, so queued alerts stay countable.
 func boot(t *testing.T, path string) (st *store.Store, r *Runner, w *stats.Writer, stop func()) {
 	t.Helper()
-	return bootWith(t, path, check.NewChecker(nil, nil).Probe)
+	return bootDocker(t, path, nil, nil)
+}
+
+func bootDocker(t *testing.T, path string, dc *docker.Client, onCommit func([]stats.Beat)) (st *store.Store, r *Runner, w *stats.Writer, stop func()) {
+	t.Helper()
+	checker := check.NewChecker(dc, nil)
+	var api DockerAPI
+	if dc != nil {
+		api = checker.Docker
+	}
+	return bootAll(t, path, checker.Probe, api, onCommit)
 }
 
 func bootWith(t *testing.T, path string, probe Probe) (st *store.Store, r *Runner, w *stats.Writer, stop func()) {
+	t.Helper()
+	return bootAll(t, path, probe, nil, nil)
+}
+
+func bootAll(t *testing.T, path string, probe Probe, dockerAPI DockerAPI, onCommit func([]stats.Beat)) (st *store.Store, r *Runner, w *stats.Writer, stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	st, err := store.Open(ctx, path)
@@ -36,9 +52,10 @@ func bootWith(t *testing.T, path string, probe Probe) (st *store.Store, r *Runne
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	w = stats.NewWriter(st, log, nil)
+	w = stats.NewWriter(st, log, onCommit)
 	go w.Run()
 	r = New(ctx, st, w, probe, log)
+	r.Docker = dockerAPI
 	if err := r.Start(); err != nil {
 		t.Fatal(err)
 	}

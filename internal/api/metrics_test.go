@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/FlukeJirayu/NOCT/internal/docker"
+	"github.com/FlukeJirayu/NOCT/internal/monitor"
+	"github.com/FlukeJirayu/NOCT/internal/stats"
 )
 
 var (
@@ -263,5 +265,78 @@ func TestMetricsAnswersWhileDatabaseIsBusy(t *testing.T) {
 				t.Errorf("scrape took %s, want about 1s", took)
 			}
 		})
+	}
+}
+
+// While Docker is unreachable a docker monitor is neither up nor down, so it has no
+// noct_monitor_up. The API keeps its last status, and says unknown in the latest check.
+func TestDockerOutageInMetrics(t *testing.T) {
+	var down atomic.Bool
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if down.Load() {
+			w.WriteHeader(502)
+			return
+		}
+		_, _ = io.WriteString(w, `{"Name":"/web","State":{"Status":"running"}}`)
+	}))
+	defer engine.Close()
+	dc, _ := docker.New("tcp://" + strings.TrimPrefix(engine.URL, "http://"))
+	c := newClient(t, newTestServerDocker(t, "", false, dc))
+	c.do("POST", "/auth/setup", admin, nil)
+	k := newKey(t, c, map[string]any{"name": "prometheus"})
+	c.do("POST", "/monitors", map[string]any{"name": "site", "type": "push", "intervalSeconds": 60, "push": map[string]any{}}, nil)
+	body := map[string]any{"name": "web", "type": "docker", "intervalSeconds": 20, "docker": map[string]any{"containers": []string{"web"}}}
+	if res := c.do("POST", "/monitors", body, nil); res.StatusCode != 201 {
+		t.Fatalf("create monitor = %d", res.StatusCode)
+	}
+	latest := func() (status, check MonitorStatus) {
+		var list struct{ Items []MonitorSummary }
+		c.do("GET", "/monitors", nil, &list)
+		m := list.Items[1]
+		if len(m.Recent) == 0 {
+			return m.Status, ""
+		}
+		return m.Status, m.Recent[len(m.Recent)-1].Status
+	}
+	wait := func(want MonitorStatus) {
+		t.Helper()
+		for range 100 {
+			if _, check := latest(); check == want {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("no check with status %s", want)
+	}
+	metrics := func() map[string]float64 {
+		req, _ := http.NewRequest("GET", c.srv.URL+"/metrics", nil)
+		req.Header.Set("Authorization", "Bearer "+k.Token)
+		res, err := c.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		b, _ := io.ReadAll(res.Body)
+		return parseMetrics(t, string(b))
+	}
+	const web, site = `noct_monitor_up{id="2",name="web",type="docker"}`, `noct_monitor_up{id="1",name="site",type="push"}`
+	wait(Up)
+	if v, ok := metrics()[web]; !ok || v != 1 {
+		t.Errorf("before the outage: %v %v, want 1", v, ok)
+	}
+
+	down.Store(true)
+	s, _ := testServers.Load(c.srv.URL)
+	s.(*Server).Writer.Add(stats.Beat{MonitorID: 2, Time: time.Now(), Status: monitor.Unknown, Message: "Docker unreachable"})
+	wait(Unknown)
+	if status, _ := latest(); status != Up {
+		t.Errorf("status during the outage = %s, want the last known one", status)
+	}
+	m := metrics()
+	if v, ok := m[web]; ok {
+		t.Errorf("noct_monitor_up is %v during the outage, want no series", v)
+	}
+	if _, ok := m[site]; !ok {
+		t.Error("another monitor lost its noct_monitor_up")
 	}
 }

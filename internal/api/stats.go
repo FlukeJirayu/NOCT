@@ -103,23 +103,25 @@ func ptrInt(v *int64) *int {
 }
 
 // rollupPoint turns a 10m or 1h bucket into a chart point: status is the worst in the
-// bucket (down > maintenance > up), responseMs the average of up checks.
-func rollupPoint(bucket, up, down, maint int64, avg *float64, minMs, maxMs *int64) HeartbeatPoint {
+// bucket (down > maintenance > unknown > up), responseMs the average of up checks.
+func rollupPoint(bucket, up, down, maint, unknown int64, avg *float64, minMs, maxMs *int64) HeartbeatPoint {
 	st := Up
 	switch {
 	case down > 0:
 		st = Down
 	case maint > 0:
 		st = Maintenance
+	case unknown > 0:
+		st = Unknown
 	}
 	var ms *int
 	if avg != nil {
 		v := int(math.Round(*avg))
 		ms = &v
 	}
-	u, d, mt := int(up), int(down), int(maint)
+	u, d, mt, un := int(up), int(down), int(maint), int(unknown)
 	return HeartbeatPoint{Time: time.UnixMilli(bucket).UTC(), Status: st, ResponseMs: ms, MinResponseMs: ptrInt(minMs), MaxResponseMs: ptrInt(maxMs),
-		UpCount: &u, DownCount: &d, MaintenanceCount: &mt}
+		UpCount: &u, DownCount: &d, MaintenanceCount: &mt, UnknownCount: &un}
 }
 
 func (s *Server) ListHeartbeats(ctx context.Context, req ListHeartbeatsRequestObject) (ListHeartbeatsResponseObject, error) {
@@ -168,7 +170,7 @@ func (s *Server) ListHeartbeats(ctx context.Context, req ListHeartbeatsRequestOb
 			return nil, err
 		}
 		for _, h := range rows {
-			items = append(items, rollupPoint(h.Bucket, h.Up, h.Down, h.Maintenance, h.AvgMs, h.MinMs, h.MaxMs))
+			items = append(items, rollupPoint(h.Bucket, h.Up, h.Down, h.Maintenance, h.Unknown, h.AvgMs, h.MinMs, h.MaxMs))
 		}
 	case ListHeartbeatsParamsResolutionN1h:
 		rows, err := r.ListRollup1h(ctx, store.ListRollup1hParams{MonitorID: req.MonitorId, Bucket: floorMs(p.From, time.Hour), Bucket_2: to.UnixMilli(), Limit: q})
@@ -176,7 +178,7 @@ func (s *Server) ListHeartbeats(ctx context.Context, req ListHeartbeatsRequestOb
 			return nil, err
 		}
 		for _, h := range rows {
-			items = append(items, rollupPoint(h.Bucket, h.Up, h.Down, h.Maintenance, h.AvgMs, h.MinMs, h.MaxMs))
+			items = append(items, rollupPoint(h.Bucket, h.Up, h.Down, h.Maintenance, h.Unknown, h.AvgMs, h.MinMs, h.MaxMs))
 		}
 	}
 	if len(items) > limit {

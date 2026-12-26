@@ -16,6 +16,8 @@
 	const shown = $derived(beats.slice(-count));
 	const offset = $derived(count - shown.length); // empty slots on the left
 
+	const word = (s: Beat['status']) => (s === 'unknown' ? t.bar.unknown : t.status[s]);
+
 	const counts = $derived(
 		shown.reduce<Record<string, number>>(
 			(acc, b) => ((acc[b.status] = (acc[b.status] ?? 0) + 1), acc),
@@ -28,7 +30,7 @@
 			: t.bar.summary(
 					shown.length,
 					Object.entries(counts)
-						.map(([s, n]) => `${t.status[s as Beat['status']]} ${n}`)
+						.map(([s, n]) => `${word(s as Beat['status'])} ${n}`)
 						.join(', ')
 				)
 	);
@@ -58,7 +60,7 @@
 					? 'fill: none; stroke: var(--status-paused)'
 					: `fill: var(--status-${b.status})`}
 			>
-				<title>{fmt.format(new Date(b.time))} · {t.status[b.status]}</title>
+				<title>{fmt.format(new Date(b.time))} · {word(b.status)}</title>
 			</rect>
 		{/each}
 	</svg>

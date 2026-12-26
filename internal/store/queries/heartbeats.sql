@@ -20,31 +20,33 @@ WHERE monitor_id = ? AND time >= ? AND time < ?
 ORDER BY time LIMIT ?;
 
 -- name: UpsertRollup10m :exec
--- Adds one beat. up/down/maintenance are 0 or 1 (pending counts as down), ms is NULL
+-- Adds one beat. up/down/maintenance/unknown are 0 or 1 (pending counts as down), ms is NULL
 -- unless up, and may be NULL for an up beat (upsideDown on a failed connection).
 -- SQLite evaluates every SET expression against the old row.
 -- shortcut: avg weights by up, so a timed beat after an untimed up beat is under-weighted; add a sample count column if that matters.
-INSERT INTO heartbeats_10m (monitor_id, bucket, up, down, maintenance, avg_ms, min_ms, max_ms)
-VALUES (@monitor_id, @bucket, @up, @down, @maintenance, @ms, @ms, @ms)
+INSERT INTO heartbeats_10m (monitor_id, bucket, up, down, maintenance, unknown, avg_ms, min_ms, max_ms)
+VALUES (@monitor_id, @bucket, @up, @down, @maintenance, @unknown, @ms, @ms, @ms)
 ON CONFLICT (monitor_id, bucket) DO UPDATE SET
     avg_ms = CASE WHEN excluded.avg_ms IS NOT NULL THEN (coalesce(avg_ms, 0) * up + excluded.avg_ms) / (up + 1) ELSE avg_ms END,
     min_ms = CASE WHEN excluded.avg_ms IS NOT NULL THEN min(coalesce(min_ms, excluded.min_ms), excluded.min_ms) ELSE min_ms END,
     max_ms = CASE WHEN excluded.avg_ms IS NOT NULL THEN max(coalesce(max_ms, excluded.max_ms), excluded.max_ms) ELSE max_ms END,
     up = up + excluded.up,
     down = down + excluded.down,
-    maintenance = maintenance + excluded.maintenance;
+    maintenance = maintenance + excluded.maintenance,
+    unknown = unknown + excluded.unknown;
 
 -- name: UpsertRollup1h :exec
 -- Same as UpsertRollup10m for the 1h table.
-INSERT INTO heartbeats_1h (monitor_id, bucket, up, down, maintenance, avg_ms, min_ms, max_ms)
-VALUES (@monitor_id, @bucket, @up, @down, @maintenance, @ms, @ms, @ms)
+INSERT INTO heartbeats_1h (monitor_id, bucket, up, down, maintenance, unknown, avg_ms, min_ms, max_ms)
+VALUES (@monitor_id, @bucket, @up, @down, @maintenance, @unknown, @ms, @ms, @ms)
 ON CONFLICT (monitor_id, bucket) DO UPDATE SET
     avg_ms = CASE WHEN excluded.avg_ms IS NOT NULL THEN (coalesce(avg_ms, 0) * up + excluded.avg_ms) / (up + 1) ELSE avg_ms END,
     min_ms = CASE WHEN excluded.avg_ms IS NOT NULL THEN min(coalesce(min_ms, excluded.min_ms), excluded.min_ms) ELSE min_ms END,
     max_ms = CASE WHEN excluded.avg_ms IS NOT NULL THEN max(coalesce(max_ms, excluded.max_ms), excluded.max_ms) ELSE max_ms END,
     up = up + excluded.up,
     down = down + excluded.down,
-    maintenance = maintenance + excluded.maintenance;
+    maintenance = maintenance + excluded.maintenance,
+    unknown = unknown + excluded.unknown;
 
 -- name: ListRollup10m :many
 SELECT * FROM heartbeats_10m

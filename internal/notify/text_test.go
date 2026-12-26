@@ -82,6 +82,24 @@ func golden() []goldenText {
 		e, f := expiring("cert.expiring", c.left, Facts{})
 		out = append(out, goldenText{e: e, f: f, th: "[⚠️ Cert] site: cert ของ example.com " + c.th, en: "[⚠️ Cert] site: The certificate of example.com " + c.en})
 	}
+	docker := Monitor{Name: "Docker", Type: "docker"}
+	for _, d := range []struct {
+		f      Facts
+		th, en string
+	}{
+		{Facts{Affected: 1}, "ติดต่อ Docker ไม่ได้ จึงไม่รู้สถานะของ docker monitor 1 ตัว", "Cannot reach Docker, so the status of 1 docker monitor is unknown"},
+		{Facts{Affected: 7}, "ติดต่อ Docker ไม่ได้ จึงไม่รู้สถานะของ docker monitor 7 ตัว", "Cannot reach Docker, so the status of 7 docker monitors is unknown"},
+		{Facts{Affected: 7, Listed: true}, "Docker ตอบรายการ container แต่ไม่ตอบสถานะของแต่ละตัว จึงไม่รู้สถานะของ docker monitor 7 ตัว",
+			"Docker answers the container list, but not about any container, so the status of 7 docker monitors is unknown"},
+	} {
+		d.f.Reason = "timeout"
+		out = append(out, goldenText{e: Event{Event: "docker.unreachable", Monitor: docker, Time: at}, f: &d.f,
+			th: "[🔴 Down] Docker\n" + d.th + " (timeout)\nเวลา (Asia/Bangkok): 2027-01-04 10:04:05",
+			en: "[🔴 Down] Docker\n" + d.en + " (timeout)\nTime (Asia/Bangkok): 4 Jan 2027 10:04:05"})
+	}
+	out = append(out, goldenText{e: Event{Event: "docker.reachable", Monitor: docker, DowntimeSeconds: seconds(90), Time: at}, f: &Facts{},
+		th: "[✅ Up] Docker\nติดต่อ Docker ได้แล้ว\nล่มไป 1 นาที\nเวลา (Asia/Bangkok): 2027-01-04 10:04:05",
+		en: "[✅ Up] Docker\nDocker answers again\nWas down for 1 min\nTime (Asia/Bangkok): 4 Jan 2027 10:04:05"})
 	seven := []string{"a", "b", "c", "d", "e", "f", "g"}
 	for _, d := range []struct {
 		left     time.Duration
