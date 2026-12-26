@@ -745,7 +745,7 @@ An incident starts when a monitor is confirmed down. It ends at the monitor's ne
 |---|---|
 | A check passes | Shows as `Resolved`. |
 | Somebody pauses the monitor | Shows as `Ended (paused)`, because Noct no longer checks. |
-| Somebody changes the check settings | Shows as `Ended (settings changed)`, because the monitor starts over. If it still fails, a new incident starts. |
+| Somebody changes the check settings | Shows as `Ended (settings changed)`, because the monitor starts over. If it still fails, a new incident starts. The check settings are the target and the other options of the check, the interval, the retry interval, the timeout, the retries and the inverted result. The name, the tags, the channels, how often the alert repeats, and the certificate and domain expiry warnings are not: changing those keeps the status, the incident and the alert that was sent. |
 | Docker cannot be reached | Stays open until Docker says that the containers run again. No new incident starts for the monitors that [cannot be checked](#when-docker-is-unreachable). |
 | Noct restarts | Stays open. Time while Noct was stopped counts. |
 | A maintenance window starts or ends | Stays open, and the time in the window counts. No new incident starts inside a window. |
