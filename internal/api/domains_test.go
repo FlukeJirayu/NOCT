@@ -65,7 +65,7 @@ func TestImportWithoutDomainOption(t *testing.T) {
 	}
 }
 
-// The check does not read the option, so changing it is no reason to start over.
+// The check reads neither expiry option, so changing one is no reason to start over.
 func TestDomainOptionKeepsOutage(t *testing.T) {
 	c := loggedIn(t)
 	tg := newTarget(t)
@@ -74,11 +74,12 @@ func TestDomainOptionKeepsOutage(t *testing.T) {
 	if res := c.do("POST", "/notifications", map[string]any{"name": "n", "type": "webhook", "webhook": map[string]any{"url": tg.URL}}, &n); res.StatusCode != 201 {
 		t.Fatalf("create channel = %d", res.StatusCode)
 	}
-	body := func(on bool, url string) map[string]any {
-		return map[string]any{"name": "site", "type": "http", "retries": 0, "notificationIds": []int64{n.Id}, "http": map[string]any{"url": url, "domainExpiryAlert": on}}
+	body := func(domain, cert bool, url string) map[string]any {
+		return map[string]any{"name": "site", "type": "http", "retries": 0, "notificationIds": []int64{n.Id},
+			"http": map[string]any{"url": url, "domainExpiryAlert": domain, "certExpiryAlert": cert}}
 	}
 	var m Monitor
-	c.do("POST", "/monitors", body(false, tg.URL), &m)
+	c.do("POST", "/monitors", body(false, false, tg.URL), &m)
 	waitFor(t, "down", func() bool { m, _ = c.monitor(m.Id); return m.Status == Down })
 	if _, err := c.store().W.ExecContext(t.Context(), "UPDATE monitors SET cert_expires_at = 5"); err != nil {
 		t.Fatal(err)
@@ -94,9 +95,10 @@ func TestDomainOptionKeepsOutage(t *testing.T) {
 		return s
 	}
 	before, hits := state(), tg.hits.Load()
-	for _, on := range []bool{true, false, true} {
-		if res := c.do("PUT", "/monitors/"+itoa(m.Id), body(on, tg.URL), &m); res.StatusCode != 200 || *m.Http.DomainExpiryAlert != on {
-			t.Fatalf("PUT = %d %v", res.StatusCode, m.Http.DomainExpiryAlert)
+	for _, on := range [][2]bool{{true, false}, {false, false}, {false, true}, {true, true}} {
+		if res := c.do("PUT", "/monitors/"+itoa(m.Id), body(on[0], on[1], tg.URL), &m); res.StatusCode != 200 ||
+			*m.Http.DomainExpiryAlert != on[0] || val(m.Http.CertExpiryAlert) != on[1] {
+			t.Fatalf("PUT = %d %v %v, want %v", res.StatusCode, m.Http.DomainExpiryAlert, m.Http.CertExpiryAlert, on)
 		}
 	}
 	time.Sleep(1500 * time.Millisecond) // a reset checks at once, and the writer commits each second
@@ -106,7 +108,7 @@ func TestDomainOptionKeepsOutage(t *testing.T) {
 	if got := tg.hits.Load(); got > hits+1 { // the alert itself may still have been on its way
 		t.Errorf("%d more requests to the target and the channel, want no new check or alert", got-hits)
 	}
-	c.do("PUT", "/monitors/"+itoa(m.Id), body(true, tg.URL+"/other"), &m)
+	c.do("PUT", "/monitors/"+itoa(m.Id), body(true, true, tg.URL+"/other"), &m)
 	if got := state(); got == before {
 		t.Error("a new URL no longer starts over")
 	}
