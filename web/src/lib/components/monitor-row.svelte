@@ -82,7 +82,7 @@
 		role={wide ? 'presentation' : undefined}
 		class="grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 py-3 pl-1 lg:contents"
 	>
-		<div role={wide ? 'rowheader' : undefined} class="min-w-0 lg:py-3">
+		<div role={wide ? 'rowheader' : undefined} class="min-w-0 max-[23rem]:col-span-2 lg:py-3">
 			<a
 				href={resolve('/monitors/[id]', { id: String(m.id) })}
 				class="outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
@@ -124,7 +124,7 @@
 			role={cell}
 			class="min-w-0 max-lg:contents lg:flex lg:flex-wrap lg:items-center lg:gap-1 lg:py-3"
 		>
-			<span class="flex justify-self-end">
+			<span class="flex justify-self-end max-[23rem]:col-span-2 max-[23rem]:justify-self-start">
 				<StatusBadge
 					{status}
 					text={known ? t.dashboard.forSpan(t.status[status], spanText(known.time)) : undefined}
