@@ -519,8 +519,10 @@ func TestDockerWatchSilenceBeginsWithAnAnsweredMonitor(t *testing.T) {
 		w.answered(id, at(80), at(80), false, false)
 	}
 	w.missed(1, false, at(90), false)
+	w.look(1).asked = at(92)
 	w.answered(2, at(95), at(95), false, true)
-	w.missed(1, false, at(100), true) // it waited already
+	w.missed(1, false, at(100), true) // it waited already, and was asked about before that answer
+	w.look(1).asked = time.Time{}
 	w.missed(2, false, at(110), false)
 	w.missed(3, false, at(110), false)
 	for id := int64(1); id <= 3; id++ {
@@ -685,5 +687,37 @@ func TestDockerWatchAnyAnswerEndsADeafOutage(t *testing.T) {
 	w.lost(at(0), true)
 	if w.any(at(30)); w.down || w.deaf {
 		t.Errorf("down %v, deaf %v after an answer about a container", w.down, w.deaf)
+	}
+}
+
+// Docker's last answer comes when every monitor is without one already, so none of them is the
+// first to miss anything afterwards. The silence then begins with the first request that began
+// after that answer and got none, and it is an outage 20 s later, not only after 2 minutes.
+func TestDockerWatchSilenceBeginsAnewAfterTheLastAnswer(t *testing.T) {
+	var w dockerWatch
+	for id := int64(1); id <= 3; id++ {
+		w.answered(id, at(80), at(80), false, false)
+	}
+	for id := int64(1); id <= 3; id++ {
+		w.missed(id, false, at(90), false)
+	}
+	w.any(at(95)) // about one container of several, and none about the next
+	ask := func(began, ended int) {
+		for id := int64(1); id <= 3; id++ {
+			w.look(id).asked = at(began)
+			w.missed(id, false, at(ended), true)
+		}
+	}
+	if ask(94, 100); !w.silent.IsZero() {
+		t.Fatal("the silence begins with a request from before the answer")
+	}
+	if ask(100, 101); !w.silent.Equal(at(101)) {
+		t.Fatalf("silent since %v, want since the first request after the answer that got none", w.silent)
+	}
+	if ask(120, 120); w.down {
+		t.Fatal("an outage 19 s into the silence")
+	}
+	if ask(121, 121); !w.down || !w.since.Equal(at(101)) {
+		t.Errorf("down %v since %v, want an outage since 101 s", w.down, w.since)
 	}
 }

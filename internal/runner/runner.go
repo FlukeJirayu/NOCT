@@ -175,15 +175,20 @@ func (r *Runner) Start() error {
 			if row.Type == "push" {
 				delay = interval(row) // a full window from now, see live.lastPush
 			}
-			// The watch that asked Docker about a monitor without an answer, to have it checked
-			// as soon as there is one, did not outlive the restart: this check takes its place.
-			if l.docker && r.Docker != nil && (unknown || state.Status == monitor.Down) {
-				delay = 0
-			}
 			l.mu.Lock()
 			r.addDocker(l)
+			// The watch that asked Docker about a monitor without an answer, to have it checked
+			// as soon as there is one, did not outlive the restart: a check now takes its place.
+			// A maintenance window that ended meanwhile asks for that check itself, see sync.
+			early := l.docker && r.Docker != nil && (unknown || state.Status == monitor.Down)
+			ended := early && r.sync(l)
 			l.mu.Unlock()
-			r.schedule(row.ID, delay)
+			if early {
+				delay = 0
+			}
+			if !ended {
+				r.schedule(row.ID, delay)
+			}
 		}
 	}
 	return nil

@@ -890,6 +890,7 @@ func TestDockerPlays(t *testing.T) {
 			982341707, // a monitor that alerted alone at a question is checked when Docker answers about it
 			982377777, // the same for a monitor that was down already
 			8300162,   // a question ends without an answer after a check of the same monitor got one
+			982606492, // a restart just after a maintenance window, with a latest check without an answer
 		} {
 			runPlay(t, newPlay(seed), count)
 		}

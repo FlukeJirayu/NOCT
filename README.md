@@ -923,7 +923,7 @@ The timing is fixed:
 
 | What | When |
 | --- | --- |
-| Docker counts as unreachable | when a check or a question of every docker monitor began 20 seconds or more after the first monitor that had its answers got none, and ended without an answer. With timeouts of 10 seconds that is about 40 seconds. A shorter interruption sends nothing. |
+| Docker counts as unreachable | when a check or a question of every docker monitor began 20 seconds or more after the silence began, and ended without an answer. The silence begins when a monitor that had its answers gets none, or with the first request without an answer that began after Docker's latest answer. With timeouts of 10 seconds that is about 40 seconds. A shorter interruption sends nothing. |
 | No monitor gets an answer, but the container list does | after 2 minutes and three times without an answer, checks and questions together |
 | One monitor alone gets no answer | after 2 minutes and three times without an answer, checks and questions together |
 | Docker counts as back | after 90 seconds of answers, and when the checks and questions that began in them have ended |

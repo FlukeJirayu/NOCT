@@ -343,3 +343,31 @@ func TestDockerPanicInTheListQuestion(t *testing.T) {
 		d.expect("back", ch, lost, back)
 	})
 }
+
+// The only docker monitor has two containers, and Docker goes away slowly: the check at 3:00 gets
+// an answer about g1 and none about g2, and from 3:05 nothing answers, the container list
+// neither. The monitor was without an answer before Docker's last one, and still the outage is
+// told as fast as when Docker goes away at once.
+func TestDockerGoesAwaySlowly(t *testing.T) {
+	for _, code := range []int{502, 0} {
+		dockerTest(t, nil, func(d *dockerRig) {
+			ch := d.channel()
+			f := &tracedDocker{start: time.Now()}
+			f.rule = func(name string, at time.Duration) (int, time.Duration) {
+				if at >= 185*time.Second || name == "g2" && at >= 179*time.Second {
+					return code, 0
+				}
+				return 200, 0
+			}
+			d.dc.SetTransport(f)
+			start := time.Now()
+			d.monitorEvery(time.Minute, store.CreateMonitorParams{Name: "g", Type: "docker", Config: `{"containers":["g1","g2"]}`, TimeoutS: 10}, ch)
+			time.Sleep(10 * time.Minute)
+			d.expect("away", ch, lost)
+			if took := d.after(start.Add(185*time.Second), ch, lost); took > 70*time.Second {
+				logAlerts(t, d, start, ch)
+				t.Errorf("code %d: docker.unreachable %v after Docker's last answer, want within about a minute", code, took)
+			}
+		})
+	}
+}

@@ -299,8 +299,9 @@ func (w *dockerWatch) missed(id int64, partly bool, now time.Time, ask bool) (ne
 	w.up = time.Time{}
 	if !partly {
 		// The silence begins when a monitor that lacked nothing gets no answer. One that
-		// waited already says nothing new: Docker may have answered another a moment ago.
-		if w.silent.IsZero() && first {
+		// waited already says nothing new, Docker may have answered another a moment ago,
+		// unless its request began after Docker's latest answer about any container.
+		if w.silent.IsZero() && (first || l.from.After(w.last)) {
 			w.silent = now
 		}
 	}
