@@ -206,20 +206,22 @@ func (q *Queries) StatusPageIncidents(ctx context.Context, arg StatusPageInciden
 }
 
 const statusPageIncidentsBefore = `-- name: StatusPageIncidentsBefore :many
-SELECT i.started_at, i.ended_at
-FROM incidents i INDEXED BY incidents_monitor_started
-WHERE i.monitor_id = ?1 AND i.ended_at < CAST(?2 AS INTEGER)
-ORDER BY i.ended_at DESC, i.id DESC LIMIT ?4 OFFSET ?3
+SELECT i.id, i.started_at, i.ended_at
+FROM incidents i INDEXED BY incidents_monitor_ended
+WHERE i.monitor_id = ?1 AND i.ended_at <= CAST(?2 AS INTEGER)
+    AND (i.ended_at < CAST(?2 AS INTEGER) OR i.id < CAST(?3 AS INTEGER))
+ORDER BY i.ended_at DESC, i.id DESC LIMIT ?4
 `
 
 type StatusPageIncidentsBeforeParams struct {
 	MonitorID int64
-	Before    int64
-	Skip      int64
+	Ended     int64
+	ID        int64
 	Max       int64
 }
 
 type StatusPageIncidentsBeforeRow struct {
+	ID        int64
 	StartedAt int64
 	EndedAt   *int64
 }
@@ -227,11 +229,13 @@ type StatusPageIncidentsBeforeRow struct {
 // The outages of a monitor that ended before the days of the page, those that ended last
 // first: the page may have to join them with one that began before its days. By their end,
 // because after one that ended too early to touch, none can touch.
+// The next ones are those before the last one read, by its end and id: the index gives them
+// without reading the others.
 func (q *Queries) StatusPageIncidentsBefore(ctx context.Context, arg StatusPageIncidentsBeforeParams) ([]StatusPageIncidentsBeforeRow, error) {
 	rows, err := q.db.QueryContext(ctx, statusPageIncidentsBefore,
 		arg.MonitorID,
-		arg.Before,
-		arg.Skip,
+		arg.Ended,
+		arg.ID,
 		arg.Max,
 	)
 	if err != nil {
@@ -241,7 +245,7 @@ func (q *Queries) StatusPageIncidentsBefore(ctx context.Context, arg StatusPageI
 	var items []StatusPageIncidentsBeforeRow
 	for rows.Next() {
 		var i StatusPageIncidentsBeforeRow
-		if err := rows.Scan(&i.StartedAt, &i.EndedAt); err != nil {
+		if err := rows.Scan(&i.ID, &i.StartedAt, &i.EndedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

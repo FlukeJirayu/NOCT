@@ -980,3 +980,35 @@ func TestPublicStatusJoinsAcrossNestedOutages(t *testing.T) {
 			a.StartedAt.Format(time.RFC3339), a.DurationMinutes, b.StartedAt.Format(time.RFC3339), b.DurationMinutes, long.Format(time.RFC3339))
 	}
 }
+
+// Ten services that each flapped 10,000 times before the days of the page and are down since:
+// the older outages are read through the index, a page at a time, so the answer stays quick.
+func TestPublicStatusLongChainsAreFast(t *testing.T) {
+	c := loggedIn(t)
+	today := time.Now().UTC().Truncate(oneDay)
+	edge := today.AddDate(0, 0, -89)
+	var entries []object
+	for i := range 10 {
+		id := c.tagged(fmt.Sprintf("m%d", i))
+		entries = append(entries, publicEntry(id, fmt.Sprintf("Shop %d", i)))
+		// 20 s down of every 40 s, up to an hour before the first day
+		if _, err := c.store().W.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
+			INSERT INTO incidents (monitor_id, started_at, ended_at, alerts_recorded) SELECT ?1, ?2 - i * 40000, ?2 - i * 40000 + 20000, 1 FROM n`,
+			id, edge.Add(-time.Hour).UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.store().StartIncident(context.Background(), store.StartIncidentParams{MonitorID: id, StartedAt: edge.Add(-time.Hour - 10*time.Second).UnixMilli()}); err != nil {
+			t.Fatal(err)
+		}
+		c.hourly(id, today, 0, 1, 0)
+	}
+	c.publish(entries...)
+	began := time.Now()
+	page := c.build(today.Add(12 * time.Hour))
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("the answer took %v", took)
+	}
+	if want := edge.Add(-time.Hour - 10000*40*time.Second).Truncate(time.Minute); len(page.Incidents) != 10 || !page.Incidents[0].StartedAt.Equal(want) {
+		t.Errorf("%d incidents, the first from %v, want 10 from %s", len(page.Incidents), page.Incidents, want.Format(time.RFC3339))
+	}
+}

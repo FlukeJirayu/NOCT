@@ -207,14 +207,16 @@ func (s *Server) buildPublicStatus(ctx context.Context, now time.Time) (PublicSt
 		// the one that ended last on, as long as the chain goes on: after one that does not
 		// touch, none does, also if the clock was set back and outages lie in each other.
 		goesOn := first.Add(-time.Minute).Before(firstDay)
+		ended, last := firstDay.UnixMilli(), int64(0) // the first read: all that ended before the first day
 		for n := 0; goesOn && n < maxPublicJoins; n++ {
 			earlier, err := q.StatusPageIncidentsBefore(ctx, store.StatusPageIncidentsBeforeParams{
-				MonitorID: row.MonitorID, Before: firstDay.UnixMilli(), Max: maxPublicJoins, Skip: int64(n * maxPublicJoins)})
+				MonitorID: row.MonitorID, Ended: ended, ID: last, Max: maxPublicJoins})
 			if err != nil {
 				return PublicStatus{}, err
 			}
 			for _, in := range earlier {
-				if goesOn = *in.EndedAt >= first.Add(-time.Minute).UnixMilli(); !goesOn {
+				ended, last = *in.EndedAt, in.ID
+				if goesOn = ended >= first.Add(-time.Minute).UnixMilli(); !goesOn {
 					break
 				}
 				add(i, in.StartedAt, in.EndedAt)

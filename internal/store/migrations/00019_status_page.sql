@@ -3,6 +3,9 @@
 --
 -- status_page_entries: the monitors on the page, in the order of position. Visitors see
 -- display_name and never the name of the monitor. An entry goes with its monitor.
+--
+-- incidents_monitor_ended: the page reads the outages of a monitor from the one that ended last
+-- on, to join those that touch.
 
 -- +goose Up
 CREATE TABLE status_page (
@@ -21,6 +24,9 @@ CREATE TABLE status_page_entries (
     group_name   TEXT    NOT NULL -- '' is no group
 );
 
+CREATE INDEX incidents_monitor_ended ON incidents (monitor_id, ended_at, id);
+
 -- +goose Down
+DROP INDEX incidents_monitor_ended;
 DROP TABLE status_page_entries;
 DROP TABLE status_page;

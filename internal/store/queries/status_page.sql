@@ -48,7 +48,10 @@ ORDER BY i.ended_at IS NOT NULL, i.started_at DESC, i.id DESC LIMIT @max;
 -- The outages of a monitor that ended before the days of the page, those that ended last
 -- first: the page may have to join them with one that began before its days. By their end,
 -- because after one that ended too early to touch, none can touch.
-SELECT i.started_at, i.ended_at
-FROM incidents i INDEXED BY incidents_monitor_started
-WHERE i.monitor_id = @monitor_id AND i.ended_at < CAST(@before AS INTEGER)
-ORDER BY i.ended_at DESC, i.id DESC LIMIT @max OFFSET @skip;
+-- The next ones are those before the last one read, by its end and id: the index gives them
+-- without reading the others.
+SELECT i.id, i.started_at, i.ended_at
+FROM incidents i INDEXED BY incidents_monitor_ended
+WHERE i.monitor_id = @monitor_id AND i.ended_at <= CAST(@ended AS INTEGER)
+    AND (i.ended_at < CAST(@ended AS INTEGER) OR i.id < CAST(@id AS INTEGER))
+ORDER BY i.ended_at DESC, i.id DESC LIMIT @max;
