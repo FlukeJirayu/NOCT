@@ -113,6 +113,8 @@ On a server that the internet can reach, do not stay on plain `http`: see
 2. Select **Send test** next to the channel. The page shows `Test message sent`, and the
    message arrives. It starts with `[🔔 Test]`, or with `[🔔 ทดสอบ]` when alerts are in Thai. A
    webhook gets JSON with `"event": "test"` instead. If sending fails, the page shows the reason.
+   For email that is the step that failed and the server's code, for example
+   `the mail server refused the login (535)`, but never the server's own text.
 3. Open **Monitors** and select **Add monitor**. Enter a name, keep the type **HTTP(S)** and
    enter the URL to watch. Check that your channel is ticked under **Send alerts to**, then
    select **Save**.
