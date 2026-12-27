@@ -597,6 +597,7 @@ func TestPublicStatusOutageEdges(t *testing.T) {
 // The work for one answer has a limit, and outages of monitors that are not on the page are not
 // read for it.
 func TestPublicStatusOutagesAreBounded(t *testing.T) {
+	alone(t) // the page has a time limit
 	c := loggedIn(t)
 	id, other := c.tagged("flapping"), c.tagged("not listed")
 	c.publish(publicEntry(id, "Shop"))
@@ -862,6 +863,7 @@ func TestPublicStatusJoinsAcrossTheFirstDay(t *testing.T) {
 
 // Many windows for many services in long outages do not make an answer slow.
 func TestPublicStatusManyWindowsIsFast(t *testing.T) {
+	alone(t) // the page has a time limit
 	c := loggedIn(t)
 	var entries []object
 	now := time.Now().Add(400 * oneDay).UTC().Truncate(oneDay).Add(12 * time.Hour)
@@ -998,6 +1000,7 @@ func TestPublicStatusJoinsAcrossNestedOutages(t *testing.T) {
 // Ten services that each flapped 10,000 times before the days of the page and are down since:
 // the older outages are read through the index, a page at a time, so the answer stays quick.
 func TestPublicStatusLongChainsAreFast(t *testing.T) {
+	alone(t) // the page has a time limit
 	c := loggedIn(t)
 	today := time.Now().UTC().Truncate(oneDay)
 	edge := today.AddDate(0, 0, -89)
