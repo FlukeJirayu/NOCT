@@ -26,9 +26,12 @@
 	const more = $derived(
 		[at && L.updated(at), kind === 'paused' && L.pausedHint].filter(Boolean).join('. ')
 	);
-	const filter = $derived(
-		kind === 'down' || kind === 'warning' || kind === 'maintenance' ? monitors.counts.filter : null
+	const counted = $derived(
+		kind === 'down' || kind === 'warning' || kind === 'unknown' || kind === 'maintenance'
+			? kind
+			: null
 	);
+	const filter = $derived(counted && monitors.counts.filter);
 </script>
 
 <!-- The text is cut on a narrow phone; the name and the title have all of it. -->
@@ -41,11 +44,7 @@
 	title={[monitors.text, more].filter(Boolean).join(', ')}
 >
 	<StatusBadge
-		status={kind === 'up' || kind === 'down' || kind === 'warning' || kind === 'maintenance'
-			? kind
-			: kind === 'unhealthy'
-				? 'warning'
-				: 'paused'}
+		status={counted ?? (kind === 'up' ? 'up' : kind === 'unhealthy' ? 'warning' : 'paused')}
 		icon={kind in icons ? icons[kind as keyof typeof icons] : undefined}
 		text={monitors.text}
 	/>

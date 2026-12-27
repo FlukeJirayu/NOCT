@@ -1,7 +1,7 @@
 import { untrack } from 'svelte';
 import { api, apiBase } from '#lib/api/client.js';
 import type { components } from '#lib/api/schema.js';
-import { countStatuses, liveKind, SILENT_MS } from '#lib/live-status.js';
+import { countStatuses, liveKind, problemsOf, SILENT_MS } from '#lib/live-status.js';
 import { bulkProblem, shownStatus, type BulkProblem } from '#lib/monitor-list.js';
 import { t } from '#lib/strings.js';
 
@@ -61,12 +61,13 @@ class MonitorStore {
 	);
 
 	text = $derived.by(() => {
-		const { down, warning, maintenance } = this.counts;
 		if (this.kind === 'maintenance')
-			return t.live.maintenance(Math.max(maintenance, this.inMaintenance));
-		if (this.kind === 'warning') return t.live.warning(warning);
-		if (this.kind !== 'down') return t.live[this.kind];
-		return warning ? `${t.live.down(down)}, ${t.live.warning(warning)}` : t.live.down(down);
+			return t.live.maintenance(Math.max(this.counts.maintenance, this.inMaintenance));
+		if (this.kind === 'down' || this.kind === 'warning' || this.kind === 'unknown')
+			return problemsOf(this.counts)
+				.map((k) => t.live[k](this.counts[k]))
+				.join(', ');
+		return t.live[this.kind];
 	});
 
 	#source: EventSource | null = null;
