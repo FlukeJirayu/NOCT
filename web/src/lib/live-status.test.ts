@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { countStatuses, liveKind } from './live-status.ts';
+import { countStatuses, liveKind, problemsOf } from './live-status.ts';
 
 const kind = (statuses: string[], s: Partial<Parameters<typeof liveKind>[0]> = {}) =>
 	liveKind({
@@ -27,8 +27,27 @@ void test('live data: the worst state wins', () => {
 });
 
 void test('a status this page does not know is a warning, not up', () => {
-	assert.equal(kind(['up', 'unknown']), 'warning');
+	assert.equal(kind(['up', 'new-status']), 'warning');
+	assert.equal(countStatuses(['up', 'new-status']).filter, 'new-status');
+});
+
+void test('unknown is named as unknown, after down and warnings, and is never up', () => {
+	assert.equal(kind(['up', 'unknown']), 'unknown');
+	assert.equal(kind(['maintenance', 'unknown']), 'unknown');
+	assert.equal(kind(['unknown', 'pending']), 'warning');
+	assert.equal(kind(['unknown', 'down']), 'down');
 	assert.equal(countStatuses(['up', 'unknown']).filter, 'unknown');
+
+	const counts = countStatuses(['up', 'unknown', 'down', 'unknown', 'unknown']);
+	assert.equal(counts.warning, 0);
+	assert.equal(counts.unknown, 3);
+	assert.deepEqual(problemsOf(counts), ['down', 'unknown']);
+	assert.deepEqual(problemsOf(countStatuses(['unknown', 'pending', 'down'])), [
+		'down',
+		'warning',
+		'unknown'
+	]);
+	assert.deepEqual(problemsOf(countStatuses(['up', 'paused', 'maintenance'])), []);
 });
 
 void test('counts, and the status to list for them', () => {
@@ -38,6 +57,7 @@ void test('counts, and the status to list for them', () => {
 		active: 4,
 		down: 2,
 		warning: 1,
+		unknown: 0,
 		maintenance: 0,
 		filter: 'down'
 	});

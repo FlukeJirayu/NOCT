@@ -985,7 +985,8 @@ container that Docker reports as stopped or missing, or cannot read (such as a 5
 its monitor and alerts as usual, also while Docker comes and goes.
 
 - **Monitors without an answer show as unknown.** The overview has one row for all of them, and
-  the page of each shows the reason. These checks do not count in the uptime, nor as one of the
+  the page of each shows the reason. The status at the top of every page counts them as unknown,
+  not as warnings. These checks do not count in the uptime, nor as one of the
   retries of the monitor.
 - **Noct then asks Docker itself, every 10 seconds**: about the containers of the monitor that
   got no answer, and about those of other monitors, to learn whether Docker answers at all.
