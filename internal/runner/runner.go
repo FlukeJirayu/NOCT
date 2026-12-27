@@ -334,10 +334,13 @@ func (r *Runner) job(ctx context.Context, id int64) time.Duration {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	r.sync(l)
+	gone := r.get(id) != l // deleted: from then on nothing is recorded or told about it, as in Push
+	if !gone {
+		r.sync(l)
+	}
 	// Shutdown, a pause/reset/delete or the end of a maintenance window during the check:
 	// record nothing (no false down).
-	if ctx.Err() != nil || l.gen != gen {
+	if ctx.Err() != nil || gone || l.gen != gen {
 		if l.docker {
 			r.dockerMu.Lock()
 			r.docker.dropped(id)
@@ -471,15 +474,16 @@ func (r *Runner) Updated(ctx context.Context, row store.Monitor, reset bool) err
 		return err
 	}
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	r.sync(l) // with the old tags: the new ones say nothing about the time before
 	l.row, l.cfg, l.tags = row, fresh.cfg, fresh.tags
 	r.sync(l)
-	l.mu.Unlock()
 	if !reset {
 		return nil
 	}
-	// Decided under the lock in transition: a pause that lands first must stay paused.
-	return r.transition(ctx, row.ID, func(l *live) (monitor.Outcome, bool) {
+	// Without letting go of the lock: a check that ends in between would pass for one of the new
+	// settings. And decided under it: a pause that lands first must stay paused.
+	return r.transitionLocked(ctx, row.ID, l, func(l *live) (monitor.Outcome, bool) {
 		return monitor.Reset(l.state), l.state.Status != monitor.Paused
 	}, true)
 }
@@ -492,6 +496,11 @@ func (r *Runner) transition(ctx context.Context, id int64, apply func(*live) (mo
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return r.transitionLocked(ctx, id, l, apply, schedule)
+}
+
+// transitionLocked is transition for a caller that holds l.mu.
+func (r *Runner) transitionLocked(ctx context.Context, id int64, l *live, apply func(*live) (monitor.Outcome, bool), schedule bool) error {
 	if r.get(id) != l { // deleted while we waited for the lock
 		return nil
 	}
