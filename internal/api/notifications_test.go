@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -36,20 +37,34 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: code, Status: http.StatusText(code), Body: io.NopCloser(strings.NewReader(reply)), Header: http.Header{}, Request: r}, nil
 }
 
-var discord = &fakeDiscord{bodies: make(chan string, 16)}
+// discords has the fake Discord of each test: tests run side by side, and each must see only
+// what its own servers sent.
+var discords sync.Map
 
-func resetDiscord(code int, reply string) {
-	discord.code.Store(int32(code))
-	discord.reply.Store(reply)
-	for len(discord.bodies) > 0 {
-		<-discord.bodies
+// discordOf is the fake Discord of t, which answers 204 until reset says otherwise.
+func discordOf(t *testing.T) *fakeDiscord {
+	f := &fakeDiscord{bodies: make(chan string, 16)}
+	f.code.Store(204)
+	got, loaded := discords.LoadOrStore(t, f)
+	if !loaded {
+		t.Cleanup(func() { discords.Delete(t) })
+	}
+	return got.(*fakeDiscord)
+}
+
+func (f *fakeDiscord) reset(code int, reply string) {
+	f.code.Store(int32(code))
+	f.reply.Store(reply)
+	for len(f.bodies) > 0 {
+		<-f.bodies
 	}
 }
 
 const hook = "https://discord.com/api/webhooks/123/secret-token"
 
 func TestNotificationLifecycle(t *testing.T) {
-	resetDiscord(204, "")
+	discord := discordOf(t)
+	discord.reset(204, "")
 	c := loggedIn(t)
 
 	for _, tc := range []struct {
@@ -103,7 +118,7 @@ func TestNotificationLifecycle(t *testing.T) {
 		t.Fatal("no test message")
 	}
 
-	resetDiscord(401, `{"message": "Invalid Webhook Token", "code": 50027}`)
+	discord.reset(401, `{"message": "Invalid Webhook Token", "code": 50027}`)
 	var p Problem
 	if res := c.do("POST", "/notifications/"+id+"/test", nil, &p); res.StatusCode != 502 || p.Detail == nil || *p.Detail != "401 Unauthorized: Invalid Webhook Token" {
 		t.Errorf("rejected test = %d %+v", res.StatusCode, p.Detail)
@@ -126,7 +141,8 @@ func TestNotificationLifecycle(t *testing.T) {
 // the status change, the worker sends it; then recovery sends up with the downtime. A change of
 // the language in between applies without a restart.
 func TestAlertReachesChannel(t *testing.T) {
-	resetDiscord(204, "")
+	discord := discordOf(t)
+	discord.reset(204, "")
 	c := loggedIn(t)
 	c.do("PUT", "/settings", map[string]any{"alertLanguage": "th"}, nil)
 	tg := newTarget(t)
@@ -166,7 +182,8 @@ func TestAlertReachesChannel(t *testing.T) {
 
 // TestAlertDelivery covers the alerts field of the list and of one monitor.
 func TestAlertDelivery(t *testing.T) {
-	resetDiscord(204, "")
+	discord := discordOf(t)
+	discord.reset(204, "")
 	c := loggedIn(t)
 	ctx := t.Context()
 	channel := func(name string) int64 {
@@ -213,12 +230,12 @@ func TestAlertDelivery(t *testing.T) {
 	expect("both fail", map[int64]AlertDelivery{none: "none", onlyA: "failing", both: "failing"})
 
 	// A rejected test leaves the error; a delivered one clears it.
-	resetDiscord(401, "")
+	discord.reset(401, "")
 	if res := c.do("POST", "/notifications/"+itoa(b)+"/test", nil, nil); res.StatusCode != 502 {
 		t.Fatalf("rejected test = %d", res.StatusCode)
 	}
 	expect("test of b rejected", map[int64]AlertDelivery{none: "none", onlyA: "failing", both: "failing"})
-	resetDiscord(204, "")
+	discord.reset(204, "")
 	if res := c.do("POST", "/notifications/"+itoa(b)+"/test", nil, nil); res.StatusCode != 204 {
 		t.Fatalf("test = %d", res.StatusCode)
 	}
@@ -305,7 +322,8 @@ func (d *countingDB) QueryContext(ctx context.Context, q string, args ...any) (*
 }
 
 func TestChannelTypes(t *testing.T) {
-	resetDiscord(200, "")
+	discord := discordOf(t)
+	discord.reset(200, "")
 	c := loggedIn(t)
 	for _, tc := range []struct {
 		body   map[string]any
