@@ -29,6 +29,27 @@ func TestClientIP(t *testing.T) {
 		{"garbage XFF stops the walk", "10.0.0.2:5000", "nonsense", "10.0.0.2"},
 		{"ipv4-mapped ipv6", "[::ffff:127.0.0.1]:5000", "198.51.100.7", "198.51.100.7"},
 	}
+	// A CDN in front of the proxy: the proxy adds the CDN's address after the client's.
+	const fromCDN = "198.51.100.7, 192.0.2.44"
+	cdn, err := ParseConfig("", "10.0.0.0/8, 192.0.2.0/24")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, xff, want string
+		cfg             Config
+	}{
+		{"CDN not trusted: all its users share its address", fromCDN, "192.0.2.44", cfg},
+		{"CDN trusted: the client it reports", fromCDN, "198.51.100.7", cdn},
+		{"CDN trusted, request around it: the real sender", "192.0.2.44, 203.0.113.9", "203.0.113.9", cdn},
+	} {
+		r := httptest.NewRequest("POST", "/", nil)
+		r.RemoteAddr = "10.0.0.2:5000"
+		r.Header.Set("X-Forwarded-For", c.xff)
+		if got := c.cfg.ClientIP(r); got != netip.MustParseAddr(c.want) {
+			t.Errorf("%s: got %v, want %s", c.name, got, c.want)
+		}
+	}
 	for _, c := range cases {
 		r := httptest.NewRequest("POST", "/", nil)
 		r.RemoteAddr = c.remote
