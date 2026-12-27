@@ -644,6 +644,7 @@ func TestExportSecretsNeedsHeader(t *testing.T) {
 
 // Broken and hostile files are refused as a whole, in bounded time, and change nothing.
 func TestImportHostileFiles(t *testing.T) {
+	alone(t) // each answer has a time limit
 	c := loggedIn(t)
 	file := func(monitors string) string {
 		return `{"noct":{"format":1},"notifications":[],"monitors":[` + monitors + `]}`

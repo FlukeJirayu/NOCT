@@ -215,6 +215,7 @@ func (m *subject) expect(plan []planned, now time.Time) expected {
 }
 
 func TestMaintenanceRandomPlays(t *testing.T) {
+	t.Parallel()
 	// Two that once failed: a window that starts right after another. Then 15 others, about a second
 	// each with -race; PLAYS=2000 looks harder, and SEED=100000 elsewhere.
 	seeds := []uint64{100742, 103683}
