@@ -8,6 +8,7 @@
 	import StatusBadge from '#lib/components/status-badge.svelte';
 	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { problemsOf } from '#lib/live-status.js';
 	import { pinnedShown, shownStatus } from '#lib/monitor-list.js';
 	import { monitors } from '#lib/monitors.svelte.js';
 	import { navGroups } from '#lib/nav.js';
@@ -22,9 +23,7 @@
 	const path = $derived(page.url.pathname);
 	// While the statuses are old: their count without a colour, or a question mark for "all up".
 	const old = $derived(monitors.old && monitors.items.length > 0);
-	const problem = $derived(
-		monitors.counts.down ? 'down' : monitors.counts.warning ? 'warning' : null
-	);
+	const problem = $derived(problemsOf(monitors.counts).at(0));
 	const pins = $derived(pinnedShown(monitors.items, locale));
 </script>
 

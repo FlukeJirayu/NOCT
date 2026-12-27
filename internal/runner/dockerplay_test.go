@@ -870,6 +870,7 @@ func runPlay(t *testing.T, p *dockerPlay, count func(what string)) {
 // TestDockerPlays plays the seeds from NOCT_DOCKER_SEED on. NOCT_DOCKER_PLAYS sets how many,
 // for a longer run.
 func TestDockerPlays(t *testing.T) {
+	t.Parallel()
 	first, _ := strconv.ParseUint(os.Getenv("NOCT_DOCKER_SEED"), 10, 64)
 	n, err := strconv.Atoi(os.Getenv("NOCT_DOCKER_PLAYS"))
 	if err != nil {

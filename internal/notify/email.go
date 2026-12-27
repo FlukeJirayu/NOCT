@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"time"
@@ -51,7 +52,7 @@ func sendEmail(ctx context.Context, cfg EmailConfig, text string) error {
 		conn, err = (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 	}
 	if err != nil {
-		return err
+		return mailError("the connection", err)
 	}
 	if d, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(d)
@@ -63,36 +64,59 @@ func sendEmail(ctx context.Context, cfg EmailConfig, text string) error {
 		return errors.New("no SMTP greeting from server")
 	}
 	defer func() { _ = c.Close() }()
+	if err := c.Hello("localhost"); err != nil { // the default name; said here so that its error has its own stage
+		return mailError("EHLO", err)
+	}
 	if cfg.Security == "starttls" {
 		if err := c.StartTLS(tlsCfg); err != nil {
-			return fmt.Errorf("starttls: %w", err)
+			return mailError("STARTTLS", err)
 		}
 	}
 	if cfg.Username != "" {
 		// PlainAuth refuses to send the password over an unencrypted link (except to localhost).
 		if err := c.Auth(smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.SMTPHost)); err != nil {
-			return fmt.Errorf("auth: %w", err)
+			if err.Error() == "unencrypted connection" { // from PlainAuth, which has no error value for it
+				return errors.New("the login needs an encrypted connection")
+			}
+			return mailError("the login", err)
 		}
 	}
 	if err := c.Mail(from.Address); err != nil {
-		return err
+		return mailError("the sender address", err)
 	}
-	for _, a := range to {
+	for i, a := range to {
 		if err := c.Rcpt(a.Address); err != nil {
-			return err
+			return mailError(fmt.Sprintf("recipient %d", i+1), err)
 		}
 	}
 	w, err := c.Data()
 	if err != nil {
-		return err
+		return mailError("DATA", err)
 	}
 	if _, err := w.Write(message(from, to, text)); err != nil {
-		return err
+		return mailError("the message", err)
 	}
 	if err := w.Close(); err != nil {
-		return err
+		return mailError("the message", err)
 	}
-	return c.Quit()
+	if err := c.Quit(); err != nil {
+		return mailError("QUIT", err)
+	}
+	return nil
+}
+
+// mailError says at which stage a mail failed, with the server's code but, for the reason in
+// ClientError, never its words: a server can repeat the login it was sent.
+func mailError(stage string, err error) error {
+	var reply *textproto.Error
+	if errors.As(err, &reply) {
+		return fmt.Errorf("the mail server refused %s (%d)", stage, reply.Code)
+	}
+	var record tls.RecordHeaderError
+	if errors.As(err, &record) {
+		return fmt.Errorf("failed at %s: the server did not answer with TLS", stage)
+	}
+	return fmt.Errorf("failed at %s: %w", stage, ClientError(err))
 }
 
 // message builds a UTF-8 plain-text mail whose subject is the first line of text.
