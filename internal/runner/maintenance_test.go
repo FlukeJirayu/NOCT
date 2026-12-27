@@ -51,6 +51,7 @@ func (b *bench) must(err error) {
 }
 
 func inBubble(t *testing.T, m store.CreateMonitorParams, f func(b *bench)) {
+	parallel(t)
 	path := filepath.Join(t.TempDir(), "t.db")
 	synctest.Test(t, func(t *testing.T) {
 		b := &bench{T: t, path: path, begin: time.Now()}

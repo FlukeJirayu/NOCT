@@ -52,8 +52,13 @@ func TestPinChangesOnlyTheFlag(t *testing.T) {
 			if res := c.do(step.method, fmt.Sprintf("/monitors/%d/pin", id), nil, nil); res.StatusCode != 204 {
 				t.Fatalf("%s = %d, want 204", step.method, res.StatusCode)
 			}
+			// The first check's own event can still be on its way, so read up to the pin's.
 			var e MonitorUpdatedEvent
-			if next(t, events, "monitor.updated", &e); e.Monitor.Id != id || e.Monitor.Pinned != step.want || e.Monitor.Status != status {
+			for next(t, events, "monitor.updated", &e); e.Monitor.Id != id || e.Monitor.Pinned != step.want; {
+				e = MonitorUpdatedEvent{}
+				next(t, events, "monitor.updated", &e)
+			}
+			if e.Monitor.Status != status {
 				t.Errorf("event after %s = %+v", step.method, e.Monitor)
 			}
 			if m, _ := c.monitor(id); m.Pinned != step.want {
