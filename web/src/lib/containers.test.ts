@@ -4,7 +4,9 @@ import {
 	chooseCards,
 	containerKind,
 	filterContainers,
+	groupMembers,
 	groupOpen,
+	groupPlans,
 	parseProjectChoice,
 	projectCards
 } from './containers.ts';
@@ -220,4 +222,62 @@ void test('parseProjectChoice reads a list of names and takes anything else as n
 	assert.deepEqual(parseProjectChoice('[]'), []);
 	for (const bad of [null, '', 'shop', '[', 'null', '{}', '"shop"', '3', '[1]', '["a",null]'])
 		assert.equal(parseProjectChoice(bad), null, String(bad));
+});
+
+const fleet = [
+	{ project: 'shop', name: 'shop-web-1', state: 'running' },
+	{ project: 'shop', name: 'shop-db-1', state: 'running' },
+	{ project: 'shop', name: 'shop-migrate-1', state: 'exited' },
+	{ project: 'blog', name: 'blog-1', state: 'running' },
+	{ project: 'jobs', name: 'jobs-1', state: 'exited' },
+	{ project: '', name: 'proxy', state: 'running' }
+];
+const docker = (id: number, ...names: string[]) => ({
+	id,
+	type: 'docker',
+	target: `container ${names.join(', ')}`
+});
+
+void test('groupMembers takes the running containers, or all when none runs', () => {
+	assert.deepEqual(groupMembers(fleet, 'shop'), ['shop-web-1', 'shop-db-1']);
+	assert.deepEqual(groupMembers(fleet, 'jobs'), ['jobs-1']);
+});
+
+void test('groupPlans lists the single monitors a new group replaces', () => {
+	const plans = groupPlans(fleet, [
+		docker(1, 'shop-web-1'),
+		docker(2, 'shop-migrate-1'), // not a member: it does not run
+		docker(3, 'proxy'),
+		{ id: 4, type: 'http', target: 'container shop-db-1' }
+	]);
+	assert.deepEqual(plans, [
+		{ project: 'blog', members: ['blog-1'], monitorId: null, singles: [] },
+		{ project: 'jobs', members: ['jobs-1'], monitorId: null, singles: [] },
+		{ project: 'shop', members: ['shop-web-1', 'shop-db-1'], monitorId: null, singles: [1] }
+	]);
+});
+
+void test('groupPlans finds the group a project has, as the server would', () => {
+	const byId = (monitors: Parameters<typeof groupPlans>[1]) =>
+		Object.fromEntries(groupPlans(fleet, monitors).map((p) => [p.project, p.monitorId]));
+	// Several containers of one project; one that is gone does not matter.
+	assert.equal(byId([docker(1, 'shop-web-1', 'shop-old-1')]).shop, 1);
+	assert.deepEqual(
+		groupPlans(fleet, [docker(1, 'shop-web-1', 'shop-db-1'), docker(2, 'shop-web-1')])[2].singles,
+		[]
+	);
+	// A group mixed from two projects belongs to neither.
+	assert.deepEqual(byId([docker(1, 'shop-web-1', 'blog-1')]), {
+		blog: null,
+		jobs: null,
+		shop: null
+	});
+	// One container: a group only for a project that has just that one.
+	assert.deepEqual(byId([docker(1, 'blog-1'), docker(2, 'shop-web-1')]), {
+		blog: 1,
+		jobs: null,
+		shop: null
+	});
+	// Nothing of the group exists now.
+	assert.equal(byId([docker(1, 'gone-1', 'gone-2')]).shop, null);
 });

@@ -928,7 +928,14 @@ With `DOCKER_HOST` set, Noct adds:
   project or one by one. Projects start folded, and each one's header counts its containers
   that need a look or have stopped. Search by name or image, and filter by state (running,
   warning, stopped) or by project; a search or filter unfolds what it finds. From there you can open a container's log, or create a monitor
-  for one container or for a whole project.
+  for one container.
+- **One monitor per project.** On the Container page, "Add group monitor" in a project's
+  header creates a monitor for the running containers of that project with one click: it has
+  the project's name, the default settings and the default alert channels, and you can edit
+  it later. "One monitor per project" does the same for every project that has none. If
+  some of those containers already have a monitor of their own, Noct asks first whether to
+  delete them; that also deletes their history, and without it one outage alerts twice. A
+  project that has a group monitor shows a link to it instead.
 - **Overview.** One card per Compose project shows the state of its containers and its RAM
   as a share of the server's. A stopped container is grey, not red, because a job that
   finished is not an outage. Up to 6 projects are shown, those with a problem first.
