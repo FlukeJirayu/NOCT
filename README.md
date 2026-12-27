@@ -923,8 +923,9 @@ With `DOCKER_HOST` set, Noct adds:
   - restarted since the previous check, which catches crash loops fast enough to look
     "running" at every check.
 - **Container page.** Lists every container with its state and health, grouped by Compose
-  project or one by one. Search by name or image, and filter by state (running, warning,
-  stopped) or by project. From there you can open a container's log, or create a monitor
+  project or one by one. Projects start folded, and each one's header counts its containers
+  that need a look or have stopped. Search by name or image, and filter by state (running,
+  warning, stopped) or by project; a search or filter unfolds what it finds. From there you can open a container's log, or create a monitor
   for one container or for a whole project.
 - **Overview.** One card per Compose project shows the state of its containers and its RAM
   as a share of the server's. A stopped container is grey, not red, because a job that
