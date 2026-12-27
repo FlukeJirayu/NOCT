@@ -42,7 +42,7 @@
 	</span>
 	{#if sub}
 		<span class="mt-0.5 flex gap-1 text-[0.8125rem] text-muted-foreground tabular-nums">
-			<span class="truncate">{sub}</span>
+			<span class="truncate" title={sub}>{sub}</span>
 			{#if tail}<span class="shrink-0">{tail}</span>{/if}
 		</span>
 	{/if}
