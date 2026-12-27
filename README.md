@@ -62,7 +62,7 @@ With `docker run`:
 ```bash
 docker run -d --name noct --restart unless-stopped \
   -p 8080:8080 -v noct-data:/data -e TZ=Etc/UTC \
-  ghcr.io/flukejirayu/noct:v0.2.0-rc.2
+  ghcr.io/flukejirayu/noct:v0.2.0-rc.3
 ```
 
 Or with Docker Compose: save [`deploy/compose.yaml`](deploy/compose.yaml) in an empty
@@ -194,8 +194,8 @@ macOS and Windows (amd64 and arm64), and `checksums.txt` with their SHA-256 sums
 example, on Linux amd64:
 
 ```bash
-curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.2.0-rc.2/noct_0.2.0-rc.2_linux_amd64.tar.gz
-curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.2.0-rc.2/checksums.txt
+curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.2.0-rc.3/noct_0.2.0-rc.2_linux_amd64.tar.gz
+curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.2.0-rc.3/checksums.txt
 sha256sum -c --ignore-missing checksums.txt
 tar -xzf noct_0.2.0-rc.2_linux_amd64.tar.gz noct
 ./noct
@@ -968,7 +968,7 @@ services:
     environment: { CONTAINERS: 1 } # GET /containers/* only; POST stays off
     volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
   noct:
-    image: ghcr.io/flukejirayu/noct:v0.2.0-rc.2
+    image: ghcr.io/flukejirayu/noct:v0.2.0-rc.3
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
       DOCKER_AUTO_MONITOR: "true"
