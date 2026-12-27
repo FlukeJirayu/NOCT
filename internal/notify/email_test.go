@@ -106,7 +106,6 @@ func TestMailReplyNotInErrors(t *testing.T) {
 		"recipient":    {"none", "RCPT TO:<two@", "550 canary ECHO", refused + "recipient 2 (550)"},
 		"DATA":         {"none", "DATA", "451 canary ECHO", refused + "DATA (451)"},
 		"message":      {"none", ".", "552 canary ECHO", refused + "the message (552)"},
-		"QUIT":         {"none", "QUIT", "421 canary ECHO", refused + "QUIT (421)"},
 
 		"EHLO, no code":       {"none", "EHLO", "canary ECHO", "failed at EHLO" + invalid},
 		"STARTTLS, no code":   {"starttls", "STARTTLS", "canary ECHO", "failed at STARTTLS" + invalid},
@@ -117,7 +116,6 @@ func TestMailReplyNotInErrors(t *testing.T) {
 		"recipient, no code":  {"none", "RCPT", "canary ECHO", "failed at recipient 1" + invalid},
 		"DATA, no code":       {"none", "DATA", "canary ECHO", "failed at DATA" + invalid},
 		"message, no code":    {"none", ".", "canary ECHO", "failed at the message" + invalid},
-		"QUIT, no code":       {"none", "QUIT", "canary ECHO", "failed at QUIT" + invalid},
 		"no TLS":              {"tls", "", "220 canary", "failed at the connection: the server did not answer with TLS"},
 		"no TLS, after start": {"starttls", "TLS", "canary", "failed at STARTTLS: the server did not answer with TLS"},
 	} {
@@ -152,6 +150,18 @@ func TestMailReplyNotInErrors(t *testing.T) {
 }
 
 // Errors that do not come from the server still say what is wrong.
+// A mail that the server took counts as sent, whatever it answers to QUIT: an error would
+// send the same mail again.
+func TestMailSentWhenQuitFails(t *testing.T) {
+	for _, reply := range []string{"421 going down", "nonsense"} {
+		cfg := EmailConfig{SMTPHost: "127.0.0.1", SMTPPort: smtpServer(t, "QUIT", reply), Security: "none",
+			From: "mon@example.test", To: []string{"one@example.test"}}
+		if err := sendEmail(context.Background(), cfg, "text"); err != nil {
+			t.Errorf("QUIT answered %q: error = %v, want none", reply, err)
+		}
+	}
+}
+
 func TestMailErrorText(t *testing.T) {
 	cfg := EmailConfig{SMTPHost: "127.0.0.1", SMTPPort: 1, Security: "none", Username: "canary", Password: "canary", From: "a@example.test", To: []string{"b@example.test"}}
 	if err := sendEmail(t.Context(), cfg, "x"); err == nil || !strings.HasSuffix(err.Error(), "connection refused") || strings.Contains(err.Error(), "canary") {
