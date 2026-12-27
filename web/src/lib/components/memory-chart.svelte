@@ -130,10 +130,11 @@
 			{t.memory.noPoints}
 		</p>
 	{:else}
-		<!-- One legend entry a line on phones, so a longer value does not move the page. -->
+		<!-- One legend entry a line on phones, so a longer value does not move the page. Long
+		     container names wrap. -->
 		<div
 			bind:this={box}
-			class="max-sm:[&_.u-legend_tr]:block!"
+			class="[&_.u-legend]:wrap-anywhere max-sm:[&_.u-legend_:is(th,td,.u-label)]:inline! max-sm:[&_.u-legend_tr]:block!"
 			role="img"
 			aria-label={t.memory.chartLabel(series.map((s) => s.name).join(', '))}
 		></div>
