@@ -23,9 +23,11 @@ export type ContainerKind = ReturnType<typeof containerKind>;
 
 // The containers page's filters. project undefined keeps every project; '' keeps the
 // containers that have none.
+type ContainerFilter = { q: string; kind: ContainerKind | null; project?: string };
+
 export function filterContainers<
 	T extends { name: string; image: string; project: string; state: string; health?: string | null }
->(items: T[], f: { q: string; kind: ContainerKind | null; project?: string }): T[] {
+>(items: T[], f: ContainerFilter): T[] {
 	const q = f.q.trim().toLowerCase();
 	return items.filter(
 		(c) =>
@@ -33,6 +35,16 @@ export function filterContainers<
 			(!f.kind || containerKind(c) === f.kind) &&
 			(f.project === undefined || c.project === f.project)
 	);
+}
+
+// Whether a project's box on the containers page is open: only when the user opened it, or
+// when a filter is on, so that what it found can be seen.
+export function groupOpen(
+	opened: Record<string, boolean>,
+	project: string,
+	f: ContainerFilter
+): boolean {
+	return !!f.q.trim() || f.kind !== null || f.project !== undefined || opened[project] === true;
 }
 
 type Named = { project: string; name: string };
