@@ -503,7 +503,7 @@ have a command-line flag, which overrides the variable: `-addr` for `ADDR` and `
 | `ADDR` | `:8080` | Listen address. |
 | `DATA_DIR` | `/data` in the image, `./data` otherwise | Directory of `monitor.db`. Noct creates the database with mode `0600`. |
 | `DOCKER_HOST` | unset | Docker Engine API address: `tcp://host:port`, `http://host:port` (the same) or `unix:///path`. Turns on docker monitors, the Container page and memory readings per container. |
-| `DOCKER_AUTO_MONITOR` | `false` | `true`: Noct creates a docker monitor for each new container and deletes it once the container is gone. `project`: one monitor per Compose project instead. See [Automatic monitors](#automatic-monitors). Needs `DOCKER_HOST`. |
+| `DOCKER_AUTO_MONITOR` | `false` | `true`: Noct creates a docker monitor for each new container and deletes it once the container is gone. `project`: one monitor per Compose project instead. Applies until you change **Automatic monitors** on the Settings page, which then decides. See [Automatic monitors](#automatic-monitors). Needs `DOCKER_HOST`. |
 | `RDAP_BOOTSTRAP_URL` | `https://data.iana.org/rdap/dns.json` | The list of registries for [Domain expiry](#domain-expiry), for example a mirror of it. Must be `https` with a public address; `http` works only with a loopback IP address, for tests. |
 
 Noct refuses to start if a value is invalid, for example a malformed `PUBLIC_URL` or
@@ -1118,12 +1118,21 @@ such a monitor, because it is neither 1 nor 0. Alert on `noct_docker_up == 0`.
 
 ### Automatic monitors
 
-With `DOCKER_AUTO_MONITOR=true`, Noct reads the container list every minute. Each new
-container gets a monitor with default settings, the tags `docker` and `auto`, and the
-default alert channels.
+Turn this on under **Settings → Automatic monitors**: off, one monitor per container, or
+one per Compose project. No restart is needed. Until you change it there, the value of
+`DOCKER_AUTO_MONITOR` applies (`true` is one per container). After that the setting
+decides and the variable is ignored; the log line `docker monitors enabled` at start
+says which of the two is in use.
 
-- **First run.** Containers that already exist when the feature is first turned on are
-  recorded, not monitored.
+While it is on, Noct reads the container list every minute. Each new container gets a
+monitor with default settings, the tags `docker` and `auto`, and the default alert
+channels.
+
+- **Turning it on.** Containers that exist when you turn it on are recorded, not
+  monitored, also after it was off for a while. For those, use "One monitor per project"
+  on the Container page.
+- **Turning it off.** Noct stops creating and deleting monitors. The monitors it created
+  stay, also when their container is removed later.
 - **One-off jobs.** A container gets a monitor only after it has been running for 10
   minutes without a restart, so CI jobs and `docker run --rm` jobs are skipped.
 - **Containers that are gone.** When a container no longer exists, Noct waits, then deletes
@@ -1143,8 +1152,8 @@ default alert channels.
   recreated, and a container that already has a monitor does not get a second one. After
   Noct deletes a monitor itself, a container that returns under that name counts as new.
 - **Groups.** A new container of a Compose project joins the project's group monitor, if
-  there is one. Groups that mix projects are left alone. With
-  `DOCKER_AUTO_MONITOR=project`, Noct starts such a group, named after the project, for
+  there is one. Groups that mix projects are left alone. With one monitor per Compose
+  project, Noct starts such a group, named after the project, for
   new containers of a project that has none. Containers outside Compose still get their
   own monitor.
 - **Opt-out.** Give a container the label `noct.monitor=false` to keep it out.

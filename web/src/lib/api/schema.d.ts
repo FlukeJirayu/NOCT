@@ -1660,13 +1660,22 @@ export interface components {
          * @enum {string}
          */
         AlertLanguage: "th" | "en";
+        /**
+         * @description Whether Noct creates docker monitors by itself. `container`: one for each new container. `project`: one for each Compose project, and one for each container outside Compose. `off`: none, and the monitors it created earlier are left as they are. Until it is changed here, the value comes from `DOCKER_AUTO_MONITOR`. Turning it on does not add monitors for the containers that exist at that moment.
+         * @enum {string}
+         */
+        DockerAutoMonitor: "off" | "container" | "project";
         Settings: {
             alertLanguage: components["schemas"]["AlertLanguage"];
             /** @description An example alert in that language, as a chat channel gets it */
             alertSample: string;
+            dockerAutoMonitor: components["schemas"]["DockerAutoMonitor"];
+            /** @description Whether `DOCKER_HOST` is set. Without it `dockerAutoMonitor` is `off` and cannot be changed. */
+            dockerConfigured: boolean;
         };
         SettingsInput: {
             alertLanguage?: components["schemas"]["AlertLanguage"];
+            dockerAutoMonitor?: components["schemas"]["DockerAutoMonitor"];
         };
         StatusPage: {
             enabled: boolean;

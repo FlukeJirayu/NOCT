@@ -3,6 +3,7 @@ import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ depends }) => {
 	depends('app:api-keys');
-	const { data } = await api.GET('/api-keys');
-	return { keys: data?.items ?? null }; // null = loading failed
+	depends('app:settings');
+	const [keys, settings] = await Promise.all([api.GET('/api-keys'), api.GET('/settings')]);
+	return { keys: keys.data?.items ?? null, settings: settings.data ?? null }; // null = loading failed
 };

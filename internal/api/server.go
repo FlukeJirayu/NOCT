@@ -43,8 +43,11 @@ type Server struct {
 	Hub        *realtime.Hub
 	Notifier   *notify.Worker
 	Docker     *docker.Client // nil when DOCKER_HOST is unset
-	Memory     *memory.Collector
-	Log        *slog.Logger
+	// AutoMonitorDefault is the mode of DOCKER_AUTO_MONITOR. It applies until the setting
+	// is changed on the settings page; "" is off.
+	AutoMonitorDefault DockerAutoMonitor
+	Memory             *memory.Collector
+	Log                *slog.Logger
 
 	logStreams atomic.Int32
 	lastWrite  atomic.Pointer[time.Time] // see WatchHealth; nil until it runs

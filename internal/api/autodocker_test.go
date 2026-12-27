@@ -64,7 +64,11 @@ func newWatch(t *testing.T, f *fakeList, byProject bool) (*client, *containerWat
 	c.do("POST", "/auth/setup", admin, nil)
 	v, _ := testServers.Load(srv.URL)
 	s := v.(*Server)
-	w := &containerWatch{s: s, byProject: byProject, timeout: pollTimeout, missing: map[string]time.Time{}}
+	s.AutoMonitorDefault = DockerAutoMonitorContainer
+	if byProject {
+		s.AutoMonitorDefault = DockerAutoMonitorProject
+	}
+	w := &containerWatch{s: s, timeout: pollTimeout, missing: map[string]time.Time{}}
 	return c, w
 }
 
@@ -434,7 +438,9 @@ func TestAutoMonitorPollTimeout(t *testing.T) {
 	defer eng.Close()
 	defer close(stop)
 	dc, _ := docker.New("tcp://" + strings.TrimPrefix(eng.URL, "http://"))
-	w := &containerWatch{s: &Server{Docker: dc}, timeout: 50 * time.Millisecond}
+	v, _ := testServers.Load(newTestServerDocker(t, "", false, dc).URL)
+	v.(*Server).AutoMonitorDefault = DockerAutoMonitorContainer
+	w := &containerWatch{s: v.(*Server), timeout: 50 * time.Millisecond}
 	done := make(chan error, 1)
 	go func() { done <- w.poll(context.Background(), start) }()
 	select {
@@ -444,5 +450,97 @@ func TestAutoMonitorPollTimeout(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("poll still waiting for Docker")
+	}
+}
+
+// The setting turns the watcher on and off, and turning it on gives nothing to the
+// containers of that moment, also when Noct restarts before the next poll.
+func TestAutoMonitorSetting(t *testing.T) {
+	in := func(p string) map[string]string { return map[string]string{"com.docker.compose.project": p} }
+	f := &fakeList{}
+	c, w := newWatch(t, f, false)
+	now := start.Add(minUptime)
+	poll := func() {
+		t.Helper()
+		if err := w.poll(context.Background(), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := func(mode string) {
+		t.Helper()
+		var s Settings
+		if res := c.do("PUT", "/settings", map[string]any{"dockerAutoMonitor": mode}, &s); res.StatusCode != 200 || string(s.DockerAutoMonitor) != mode || !s.DockerConfigured {
+			t.Fatalf("PUT %s = %d %+v", mode, res.StatusCode, s)
+		}
+	}
+	check := func(when string, want map[string]string) {
+		t.Helper()
+		if got := groups(t, c); !maps.Equal(got, want) {
+			t.Errorf("%s:\n got %v\nwant %v", when, got, want)
+		}
+	}
+	var s Settings
+	if c.do("GET", "/settings", nil, &s); s.DockerAutoMonitor != DockerAutoMonitorContainer {
+		t.Errorf("without a stored setting = %s, want the mode of DOCKER_AUTO_MONITOR", s.DockerAutoMonitor)
+	}
+
+	f.set(ctr("old", "running", nil))
+	poll()
+	set("off")
+	f.set(ctr("old", "running", nil), ctr("while-off", "running", nil))
+	poll()
+	check("off", map[string]string{})
+
+	set("container")
+	w = &containerWatch{s: w.s, timeout: pollTimeout, missing: map[string]time.Time{}} // a restart
+	f.breakDocker(true)
+	if err := w.poll(context.Background(), now); err == nil {
+		t.Error("a poll without Docker reported no error")
+	}
+	f.breakDocker(false)
+	poll()
+	poll()
+	check("turned on", map[string]string{})
+
+	f.set(ctr("old", "running", nil), ctr("while-off", "running", nil), ctr("later", "running", nil))
+	poll()
+	check("a container after turning on", map[string]string{"later": "container later"})
+
+	// The mode is read at every poll.
+	set("project")
+	f.set(ctr("old", "running", nil), ctr("while-off", "running", nil), ctr("later", "running", nil), ctr("shop-web", "running", in("shop")))
+	poll()
+	set("container")
+	f.set(ctr("old", "running", nil), ctr("while-off", "running", nil), ctr("later", "running", nil), ctr("shop-web", "running", in("shop")),
+		ctr("shop-db", "running", in("shop")), ctr("blog-web", "running", in("blog")))
+	poll()
+	check("project, then container", map[string]string{
+		"later":    "container later",
+		"shop":     "container shop-web", // one container: not a group while the mode is container
+		"shop-db":  "container shop-db",
+		"blog-web": "container blog-web",
+	})
+	set("project")
+	f.set(ctr("old", "running", nil), ctr("while-off", "running", nil), ctr("later", "running", nil), ctr("shop-web", "running", in("shop")),
+		ctr("shop-db", "running", in("shop")), ctr("blog-web", "running", in("blog")), ctr("shop-worker", "running", in("shop")))
+	poll()
+	check("back to project", map[string]string{
+		"later":    "container later",
+		"shop":     "container shop-web, shop-worker", // the group this mode started takes the next one
+		"shop-db":  "container shop-db",
+		"blog-web": "container blog-web",
+	})
+
+	// A value that this version does not know never creates monitors.
+	if err := c.store().SetAutoMonitorMode(t.Context(), "everything"); err != nil {
+		t.Fatal(err)
+	}
+	f.set(ctr("unknown-mode", "running", nil))
+	poll()
+	if c.do("GET", "/settings", nil, &s); s.DockerAutoMonitor != DockerAutoMonitorOff || groups(t, c)["unknown-mode"] != "" {
+		t.Errorf("unknown stored mode = %s %v, want off and no monitor", s.DockerAutoMonitor, groups(t, c))
+	}
+	if res := c.do("PUT", "/settings", map[string]any{"dockerAutoMonitor": "everything"}, nil); res.StatusCode != 422 {
+		t.Errorf("PUT of an unknown mode = %d, want 422", res.StatusCode)
 	}
 }
