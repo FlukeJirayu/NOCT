@@ -33,10 +33,24 @@ func newTestServer(t *testing.T, publicURL string, tls bool) *httptest.Server {
 	return newTestServerDocker(t, publicURL, tls, nil)
 }
 
-// newTestServerDocker is newTestServer with Docker monitors and container routes on dc.
+// inParallel holds the tests that are parallel already, or must not be: a test may start
+// several servers.
+var inParallel sync.Map
+
+// alone keeps t out of the parallel tests. It goes before the first server of t.
+func alone(t *testing.T) { inParallel.Store(t, true) }
+
+// newTestServerDocker is newTestServer with Docker monitors and container routes on dc. From
+// here on t runs beside the other tests, each with its own database, unless alone(t) came first.
 func newTestServerDocker(t *testing.T, publicURL string, tls bool, dc *docker.Client) *httptest.Server {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
+	if _, again := inParallel.LoadOrStore(t, true); !again {
+		t.Parallel()
+	}
+	t.Cleanup(func() { inParallel.Delete(t) })
+	path := filepath.Join(t.TempDir(), "test.db")
+	seedDB(t, path)
+	st, err := store.Open(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +68,7 @@ func newTestServerDocker(t *testing.T, publicURL string, tls bool, dc *docker.Cl
 		Limiter:    &auth.Limiter{},
 		SetupToken: testSetupToken,
 		Hub:        realtime.NewHub(),
-		Notifier:   notify.New(st, &http.Client{Transport: discord}, log),
+		Notifier:   notify.New(st, &http.Client{Transport: discordOf(t)}, log),
 		Docker:     dc,
 		Memory:     memory.NewCollector(st, dc, log),
 		Log:        log,
@@ -225,6 +239,7 @@ func TestSessionCookieSecureFlag(t *testing.T) {
 }
 
 func TestLoginRateLimit(t *testing.T) {
+	alone(t) // a slow run earns a sixth guess: one comes back every 12 s
 	c := newClient(t, newTestServer(t, "", false))
 	c.do("POST", "/auth/setup", admin, nil)
 	wrong := map[string]string{"username": "admin", "password": "wrong password"}
@@ -253,6 +268,7 @@ func TestParallelGuessesAreLimited(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			alone(t) // the number of guesses let through depends on the time taken
 			c := newClient(t, newTestServer(t, "", false))
 			var u User
 			c.do("POST", "/auth/setup", admin, &u)
