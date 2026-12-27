@@ -136,3 +136,52 @@ export function chooseCards<T extends { project: string; problem: boolean }>(
 		gone: (choice ?? []).filter((p) => p && !cards.some((c) => c.project === p)).length
 	};
 }
+
+// The containers a new group monitor of a project checks: the running ones, because a
+// finished one-off job would keep the group down. All of them when none runs.
+export function groupMembers(containers: (Named & { state: string })[], project: string): string[] {
+	const all = containers.filter((c) => c.project === project);
+	const running = all.filter((c) => c.state === 'running');
+	return (running.length ? running : all).map((c) => c.name);
+}
+
+// The containers of a docker monitor, from the target text of the monitor list. A container
+// name cannot hold a comma.
+function monitored(m: { type: string; target: string }): string[] {
+	return m.type === 'docker' && m.target.startsWith('container ')
+		? m.target.slice('container '.length).split(', ')
+		: [];
+}
+
+// What "one monitor per project" would do for each Compose project. monitorId is the group
+// the project already has, by the rule the server uses when a new container joins a group:
+// a docker monitor of several containers of which those that exist are all in the project.
+// A project of one container counts as covered by a monitor of that container. singles are
+// the monitors that check just one member, which the new group makes redundant.
+export function groupPlans(
+	containers: (Named & { state: string })[],
+	monitors: { id: number; type: string; target: string }[]
+) {
+	const projectOf = new Map(containers.map((c) => [c.name, c.project]));
+	const checks = monitors.map((m) => ({ id: m.id, names: monitored(m) }));
+	return groupByProject(containers)
+		.filter((g) => g.project)
+		.map(({ project }) => {
+			const members = groupMembers(containers, project);
+			const group = checks.find(({ names }) => {
+				const known = names.filter((n) => projectOf.has(n));
+				const whole = names.length > 1 || members.length === 1;
+				return whole && known.length > 0 && known.every((n) => projectOf.get(n) === project);
+			});
+			return {
+				project,
+				members,
+				monitorId: group?.id ?? null,
+				singles: group
+					? []
+					: checks
+							.filter(({ names }) => names.length === 1 && members.includes(names[0]))
+							.map((c) => c.id)
+			};
+		});
+}

@@ -2,7 +2,9 @@
 	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import Activity from '@lucide/svelte/icons/activity';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Layers from '@lucide/svelte/icons/layers';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CirclePause from '@lucide/svelte/icons/circle-pause';
 	import Clock from '@lucide/svelte/icons/clock';
@@ -10,6 +12,8 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import GroupMonitors from '#lib/components/group-monitors.svelte';
+	import { createGroups, grouping } from '#lib/group-monitors.svelte.js';
 	import LoadFailed from '#lib/components/load-failed.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { formatBytes } from '#lib/memory.js';
@@ -19,9 +23,11 @@
 		filterContainers,
 		groupByProject,
 		groupOpen,
+		groupPlans,
 		type ContainerKind
 	} from '#lib/containers.js';
 	import type { components } from '#lib/api/schema.js';
+	import { monitors } from '#lib/monitors.svelte.js';
 	import { t } from '#lib/strings.js';
 	import type { PageProps } from './$types';
 
@@ -61,14 +67,19 @@
 	// Groups the user opened. All start closed: the header counts what is not up.
 	const opened = $state<Record<string, boolean>>({});
 
-	// Starts with the running containers: a finished one-off job would keep the group down.
-	function groupMonitorUrl(project: string): string {
-		const all = data.containers.filter((c) => c.project === project);
-		const running = all.filter((c) => c.state === 'running');
-		const query = (running.length ? running : all).map(
-			(c) => `&container=${encodeURIComponent(c.name)}`
-		);
-		return `${resolve('/monitors/new')}?name=${encodeURIComponent(project)}${query.join('')}`;
+	// One monitor per project. Nothing is offered before the monitor list is here: a project
+	// that has a group must not get a second one.
+	const plans = $derived(monitors.loaded ? groupPlans(data.containers, monitors.items) : []);
+	const planOf = $derived(new Map(plans.map((p) => [p.project, p])));
+	const pending = $derived(plans.filter((p) => p.monitorId === null));
+	let asking = $state<string[] | null>(null);
+	// One click when nothing has to be decided. A project whose containers have monitors of
+	// their own asks whether the group replaces them.
+	function addGroup(project: string) {
+		const plan = planOf.get(project);
+		if (!plan) return;
+		if (plan.singles.length) asking = [project];
+		else void createGroups([plan], false);
 	}
 
 	const groups = $derived(
@@ -220,7 +231,13 @@
 			<p class="ml-auto text-sm text-muted-foreground" aria-live="polite">
 				{L.count(shown.length, data.containers.length)}
 			</p>
+			{#if pending.length > 1}
+				<Button size="sm" onclick={() => (asking = pending.map((p) => p.project))}>
+					<Layers aria-hidden="true" />{L.groupAll(pending.length)}
+				</Button>
+			{/if}
 		</div>
+		<GroupMonitors plans={pending} bind:open={asking} />
 		{#if shown.length === 0}
 			<div class="panel px-4 py-16 text-center">
 				{#if data.containers.length && projectGone}
@@ -284,8 +301,23 @@
 										</span>
 									{/if}
 								</p>
-								{#if g.project}
-									<Button variant="outline" size="sm" href={groupMonitorUrl(g.project)}>
+								{#if planOf.get(g.project)?.monitorId != null}
+									<Button
+										variant="ghost"
+										size="sm"
+										href={resolve('/monitors/[id]', {
+											id: String(planOf.get(g.project)?.monitorId)
+										})}
+									>
+										<Activity aria-hidden="true" />{L.groupOpen}
+									</Button>
+								{:else if planOf.has(g.project)}
+									<Button
+										variant="outline"
+										size="sm"
+										disabled={grouping.busy}
+										onclick={() => addGroup(g.project)}
+									>
 										<Plus aria-hidden="true" />{L.addGroupMonitor}
 									</Button>
 								{/if}
