@@ -552,6 +552,15 @@ certificate in front of it:
          config: [{ subnet: 172.28.0.0/24 }]
    ```
 
+   **Behind a CDN or a second proxy**, add its address ranges as well, as the provider
+   publishes them, for example `TRUSTED_PROXIES=172.28.0.1,203.0.113.0/24`. Noct limits failed
+   logins for each client address, and takes the right-most address in `X-Forwarded-For` that
+   is not a trusted proxy. Without the ranges that address is the CDN's own, so all users
+   share one limit, and a stranger who types wrong passwords can keep you from logging in.
+   With them it is the address the CDN reports for the client. A request that goes around
+   the CDN still counts under the address it really came from, because Noct trusts the
+   header only as far as the chain of trusted proxies reaches.
+
 5. If the proxy runs on the same host, publish the port only there, with
    `-p 127.0.0.1:8080:8080` (or that value under `ports` in Compose), so that nobody can go
    around the proxy.
