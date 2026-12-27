@@ -10,7 +10,8 @@ import Wrench from '@lucide/svelte/icons/wrench';
 import { resolve } from '$app/paths';
 import { t } from '#lib/strings.js';
 
-// The pages, for the menu and the search box.
+// The pages, for the menu and the search box. `under` is a search word and has no sub-path:
+// compare the address with `href`.
 export const navGroups = [
 	{
 		label: t.nav.watch,
