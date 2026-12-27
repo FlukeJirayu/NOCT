@@ -113,6 +113,8 @@ On a server that the internet can reach, do not stay on plain `http`: see
 2. Select **Send test** next to the channel. The page shows `Test message sent`, and the
    message arrives. It starts with `[🔔 Test]`, or with `[🔔 ทดสอบ]` when alerts are in Thai. A
    webhook gets JSON with `"event": "test"` instead. If sending fails, the page shows the reason.
+   For email that is the step that failed and the server's code, for example
+   `the mail server refused the login (535)`, but never the server's own text.
 3. Open **Monitors** and select **Add monitor**. Enter a name, keep the type **HTTP(S)** and
    enter the URL to watch. Check that your channel is ticked under **Send alerts to**, then
    select **Save**.
@@ -921,8 +923,9 @@ With `DOCKER_HOST` set, Noct adds:
   - restarted since the previous check, which catches crash loops fast enough to look
     "running" at every check.
 - **Container page.** Lists every container with its state and health, grouped by Compose
-  project or one by one. Search by name or image, and filter by state (running, warning,
-  stopped) or by project. From there you can open a container's log, or create a monitor
+  project or one by one. Projects start folded, and each one's header counts its containers
+  that need a look or have stopped. Search by name or image, and filter by state (running,
+  warning, stopped) or by project; a search or filter unfolds what it finds. From there you can open a container's log, or create a monitor
   for one container or for a whole project.
 - **Overview.** One card per Compose project shows the state of its containers and its RAM
   as a share of the server's. A stopped container is grey, not red, because a job that
@@ -985,7 +988,8 @@ container that Docker reports as stopped or missing, or cannot read (such as a 5
 its monitor and alerts as usual, also while Docker comes and goes.
 
 - **Monitors without an answer show as unknown.** The overview has one row for all of them, and
-  the page of each shows the reason. These checks do not count in the uptime, nor as one of the
+  the page of each shows the reason. The status at the top of every page counts them as unknown,
+  not as warnings. These checks do not count in the uptime, nor as one of the
   retries of the monitor.
 - **Noct then asks Docker itself, every 10 seconds**: about the containers of the monitor that
   got no answer, and about those of other monitors, to learn whether Docker answers at all.

@@ -18,6 +18,7 @@
 		containerKind as kind,
 		filterContainers,
 		groupByProject,
+		groupOpen,
 		type ContainerKind
 	} from '#lib/containers.js';
 	import type { components } from '#lib/api/schema.js';
@@ -43,8 +44,8 @@
 	const projects = $derived(groupByProject(data.containers).map((g) => g.project));
 	const inProject = $derived(project === ALL ? undefined : project);
 	const projectGone = $derived(inProject !== undefined && !projects.includes(inProject));
-	const shown = $derived(filterContainers(data.containers, { q, kind: only, project: inProject }));
-	const filtered = $derived(!!q.trim() || only !== null || inProject !== undefined);
+	const filter = $derived({ q, kind: only, project: inProject });
+	const shown = $derived(filterContainers(data.containers, filter));
 	function clear() {
 		q = '';
 		only = null;
@@ -57,8 +58,8 @@
 		grouped = on;
 		localStorage.setItem(VIEW_KEY, on ? 'grouped' : 'separate');
 	}
-	// Groups the user opened or closed; the rest open only when something in them is not up.
-	const toggled = $state<Record<string, boolean>>({});
+	// Groups the user opened. All start closed: the header counts what is not up.
+	const opened = $state<Record<string, boolean>>({});
 
 	// Starts with the running containers: a finished one-off job would keep the group down.
 	function groupMonitorUrl(project: string): string {
@@ -70,24 +71,17 @@
 		return `${resolve('/monitors/new')}?name=${encodeURIComponent(project)}${query.join('')}`;
 	}
 
-	// Colour always comes with an icon and text.
 	const groups = $derived(
 		groupByProject(shown).map((g) => {
-			const up = g.items.filter((c) => kind(c) === 'up').length;
+			const count = (k: ContainerKind) => g.items.filter((c) => kind(c) === k).length;
 			const used = g.items.reduce((n, c) => n + (data.memory[c.name] ?? 0), 0);
-			// The group takes the state of its worst member.
-			const state =
-				up === g.items.length
-					? ('up' as const)
-					: g.items.some((c) => kind(c) === 'pending')
-						? ('pending' as const)
-						: ('paused' as const);
 			return {
 				...g,
-				up,
-				state,
+				up: count('up'),
+				pending: count('pending'),
+				paused: count('paused'),
 				used,
-				open: filtered || (toggled[g.project] ?? up < g.items.length)
+				open: groupOpen(opened, g.project, filter)
 			};
 		})
 	);
@@ -253,7 +247,7 @@
 										type="button"
 										class="flex w-full items-center gap-2 py-1 text-left font-semibold"
 										aria-expanded={g.open}
-										onclick={() => (toggled[g.project] = !g.open)}
+										onclick={() => (opened[g.project] = !g.open)}
 									>
 										<ChevronRight
 											class="size-4 shrink-0 transition-transform {g.open ? 'rotate-90' : ''}"
@@ -263,14 +257,31 @@
 									</button>
 								</h2>
 								{@render ram(g.used)}
-								<span
-									class="inline-flex items-center gap-1 text-sm font-medium text-status-{g.state}"
-								>
-									{#if g.state === 'up'}<CircleCheck class="size-4" aria-hidden="true" />
-									{:else if g.state === 'pending'}<Clock class="size-4" aria-hidden="true" />
-									{:else}<CirclePause class="size-4" aria-hidden="true" />{/if}
-									{L.upOf(g.up, g.items.length)}
-								</span>
+								<!-- Colour always comes with an icon and text. -->
+								<p class="flex flex-wrap items-center gap-x-3 text-sm font-medium tabular-nums">
+									{#if g.up === g.items.length}
+										<span class="inline-flex items-center gap-1 text-status-up">
+											<CircleCheck class="size-4" aria-hidden="true" />
+											{L.upOf(g.up, g.items.length)}
+										</span>
+									{:else}
+										<span class="text-muted-foreground">{L.upOf(g.up, g.items.length)}</span>
+									{/if}
+									{#if g.pending}
+										<span class="inline-flex items-center gap-1 text-status-pending">
+											<Clock class="size-4" aria-hidden="true" />
+											{L.kinds.pending}
+											{g.pending}
+										</span>
+									{/if}
+									{#if g.paused}
+										<span class="inline-flex items-center gap-1 text-status-paused">
+											<CirclePause class="size-4" aria-hidden="true" />
+											{L.kinds.paused}
+											{g.paused}
+										</span>
+									{/if}
+								</p>
 								{#if g.project}
 									<Button variant="outline" size="sm" href={groupMonitorUrl(g.project)}>
 										<Plus aria-hidden="true" />{L.addGroupMonitor}

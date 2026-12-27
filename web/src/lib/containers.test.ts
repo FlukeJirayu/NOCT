@@ -4,6 +4,7 @@ import {
 	chooseCards,
 	containerKind,
 	filterContainers,
+	groupOpen,
 	parseProjectChoice,
 	projectCards
 } from './containers.ts';
@@ -34,6 +35,21 @@ void test('filterContainers combines search, state and project', () => {
 	assert.deepEqual(names({ q: '', kind: null, project: 'shop' }), ['shop-web-1', 'shop-db-1']);
 	assert.deepEqual(names({ q: '', kind: null, project: '' }), ['cron']);
 	assert.deepEqual(names({ q: 'web', kind: 'up', project: 'shop' }), ['shop-web-1']);
+});
+
+void test('groupOpen opens a project only on a click or while a filter is on', () => {
+	const off = { q: '', kind: null };
+	assert.equal(groupOpen({}, 'shop', off), false);
+	assert.equal(groupOpen({ shop: true }, 'shop', off), true);
+	assert.equal(groupOpen({ shop: true }, 'blog', off), false);
+	assert.equal(groupOpen({ shop: false }, 'shop', off), false);
+	assert.equal(groupOpen({}, 'constructor', off), false);
+	assert.equal(groupOpen({}, 'shop', { ...off, q: ' ' }), false);
+	assert.equal(groupOpen({}, 'shop', { ...off, q: 'web' }), true);
+	assert.equal(groupOpen({}, 'shop', { ...off, kind: 'pending' }), true);
+	// ?project=shop, and ?project= for the containers without one
+	assert.equal(groupOpen({}, 'shop', { ...off, project: 'shop' }), true);
+	assert.equal(groupOpen({}, '', { ...off, project: '' }), true);
 });
 
 const box = (project: string, name: string, state = 'running', health = '') => ({

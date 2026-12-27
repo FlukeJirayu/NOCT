@@ -251,6 +251,7 @@ func TestMetricsAnswersWhileDatabaseIsBusy(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			alone(t) // the scrape has a time limit
 			c := loggedIn(t)
 			scrape, s := scraper(t, c), c.server()
 			c.srv.Client().Timeout = 15 * time.Second // fail instead of hanging

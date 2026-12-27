@@ -136,9 +136,22 @@ func (d *dockerRig) transport(rt http.RoundTripper) {
 	d.via.mu.Unlock()
 }
 
-// dockerTest runs fn on a fake clock.
+// inParallel marks t parallel once: a test may come here several times, from a loop.
+var inParallel sync.Map
+
+// parallel lets t run beside the other tests. Each has its own database, Docker and clock.
+func parallel(t *testing.T) {
+	t.Helper()
+	if _, again := inParallel.LoadOrStore(t, true); !again {
+		t.Cleanup(func() { inParallel.Delete(t) })
+		t.Parallel()
+	}
+}
+
+// dockerTest runs fn on a fake clock, in parallel with the other tests.
 func dockerTest(t *testing.T, containers map[string]string, fn func(d *dockerRig)) {
 	t.Helper()
+	parallel(t)
 	path := filepath.Join(t.TempDir(), "t.db")
 	synctest.Test(t, func(t *testing.T) {
 		dc, err := docker.New("tcp://docker")
@@ -591,7 +604,6 @@ func TestDockerFlapsForHours(t *testing.T) {
 		tc.up, tc.down = tc.up*time.Second, tc.down*time.Second
 		const hours = 2 * time.Hour
 		t.Run(fmt.Sprint(tc.up, tc.down), func(t *testing.T) {
-			t.Parallel()
 			c := running(3)
 			c["dead"] = "running"
 			dockerTest(t, c, func(d *dockerRig) {
