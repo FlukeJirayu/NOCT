@@ -10,33 +10,41 @@ export type Counts = {
 	active: number; // neither paused nor in maintenance
 	down: number;
 	warning: number;
+	unknown: number; // Docker gave no answer
 	maintenance: number; // the last check failed, during maintenance
 	filter: string | null; // the one status to list; null = no single one
 };
 
 const calm = ['up', 'paused', 'maintenance'];
 
-// Any status not known here is a warning: it needs a look, and is not up.
+// Any status this page does not know is a warning: it needs a look, and is not up.
 export function countStatuses(statuses: string[]): Counts {
 	const down = statuses.filter((s) => s === 'down').length;
-	const warnings = statuses.filter((s) => s !== 'down' && !calm.includes(s));
+	const unsure = statuses.filter((s) => s !== 'down' && !calm.includes(s));
+	const unknown = unsure.filter((s) => s === 'unknown').length;
 	const maintenance = statuses.filter((s) => s === 'maintenance').length;
 	return {
 		total: statuses.length,
 		active: statuses.filter((s) => s !== 'paused' && s !== 'maintenance').length,
 		down,
-		warning: warnings.length,
+		warning: unsure.length - unknown,
+		unknown,
 		maintenance,
 		filter: down
 			? 'down'
-			: warnings.length
-				? new Set(warnings).size === 1
-					? warnings[0]
+			: unsure.length
+				? new Set(unsure).size === 1
+					? unsure[0]
 					: null
 				: maintenance
 					? 'maintenance'
 					: null
 	};
+}
+
+// The counts to name, worst first.
+export function problemsOf(counts: Counts) {
+	return (['down', 'warning', 'unknown'] as const).filter((k) => counts[k]);
 }
 
 export type LiveKind =
@@ -48,6 +56,7 @@ export type LiveKind =
 	| 'none'
 	| 'down'
 	| 'warning'
+	| 'unknown'
 	| 'maintenance' // no problem, but not everything is up
 	| 'idle'
 	| 'up';
@@ -67,10 +76,10 @@ export function liveKind(s: {
 	if (!s.live && s.lostMs >= OFFLINE_MS) return 'disconnected';
 	if (!s.live || s.silentMs >= SILENT_MS) return s.first ? 'connecting' : 'reconnecting';
 	if (!s.healthy) return 'unhealthy';
-	const { total, active, down, warning, maintenance } = s.counts;
+	const { total, active, maintenance } = s.counts;
 	if (!total) return 'none';
-	if (down) return 'down';
-	if (warning) return 'warning';
+	const [worst] = problemsOf(s.counts);
+	if (worst) return worst;
 	if (maintenance) return 'maintenance';
 	return active ? 'up' : 'idle';
 }

@@ -47,6 +47,7 @@ func bootWith(t *testing.T, path string, probe Probe) (st *store.Store, r *Runne
 func bootAll(t *testing.T, path string, probe Probe, dockerAPI DockerAPI, onCommit func([]stats.Beat)) (st *store.Store, r *Runner, w *stats.Writer, stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
+	seedDB(t, path)
 	st, err := store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)

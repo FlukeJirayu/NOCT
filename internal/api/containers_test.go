@@ -105,6 +105,7 @@ func TestContainersListAndMonitor(t *testing.T) {
 
 // A Docker that accepts the connection and never answers must not hold the request open.
 func TestContainersListTimeout(t *testing.T) {
+	alone(t) // it sets listTimeout, and the answer has a time limit
 	old := listTimeout
 	listTimeout = 100 * time.Millisecond
 	t.Cleanup(func() { listTimeout = old })

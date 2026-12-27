@@ -113,6 +113,8 @@ On a server that the internet can reach, do not stay on plain `http`: see
 2. Select **Send test** next to the channel. The page shows `Test message sent`, and the
    message arrives. It starts with `[🔔 Test]`, or with `[🔔 ทดสอบ]` when alerts are in Thai. A
    webhook gets JSON with `"event": "test"` instead. If sending fails, the page shows the reason.
+   For email that is the step that failed and the server's code, for example
+   `the mail server refused the login (535)`, but never the server's own text.
 3. Open **Monitors** and select **Add monitor**. Enter a name, keep the type **HTTP(S)** and
    enter the URL to watch. Check that your channel is ticked under **Send alerts to**, then
    select **Save**.
@@ -984,7 +986,8 @@ container that Docker reports as stopped or missing, or cannot read (such as a 5
 its monitor and alerts as usual, also while Docker comes and goes.
 
 - **Monitors without an answer show as unknown.** The overview has one row for all of them, and
-  the page of each shows the reason. These checks do not count in the uptime, nor as one of the
+  the page of each shows the reason. The status at the top of every page counts them as unknown,
+  not as warnings. These checks do not count in the uptime, nor as one of the
   retries of the monitor.
 - **Noct then asks Docker itself, every 10 seconds**: about the containers of the monitor that
   got no answer, and about those of other monitors, to learn whether Docker answers at all.
