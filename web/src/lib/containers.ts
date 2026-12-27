@@ -107,3 +107,32 @@ export function projectCards<T extends CardContainer>(
 			(a, b) => Number(!a.project) - Number(!b.project) || Number(b.problem) - Number(a.problem)
 		);
 }
+
+// The projects the user chose for the overview, as localStorage keeps them; '' stands for the
+// containers without a project. null is no choice; what cannot be read counts as none.
+export function parseProjectChoice(stored: string | null): string[] | null {
+	try {
+		const v: unknown = JSON.parse(stored ?? 'null');
+		return Array.isArray(v) && v.every((p) => typeof p === 'string') ? v : null;
+	} catch {
+		return null;
+	}
+}
+
+// Which of projectCards' cards the overview shows. Without a choice: the first max projects and
+// the containers without one. gone counts the chosen projects that Docker does not have now.
+export function chooseCards<T extends { project: string; problem: boolean }>(
+	cards: T[],
+	choice: string[] | null,
+	max: number
+) {
+	const isShown = (c: T, i: number) =>
+		choice ? choice.includes(c.project) : !c.project || i < max; // it comes last
+	const hidden = cards.filter((c, i) => !isShown(c, i));
+	return {
+		shown: cards.filter(isShown),
+		hidden: hidden.length,
+		hiddenProblems: hidden.filter((c) => c.problem).length,
+		gone: (choice ?? []).filter((p) => p && !cards.some((c) => c.project === p)).length
+	};
+}

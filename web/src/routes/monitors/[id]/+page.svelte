@@ -488,9 +488,11 @@
 			<table class="w-full text-sm">
 				<thead class="text-left text-xs text-muted-foreground">
 					<tr>
-						<th class="py-2 pr-4 font-medium">{L.time}</th><th class="py-2 pr-4 font-medium">
+						<th class="py-2 pr-2 font-medium sm:pr-4">{L.time}</th><th
+							class="py-2 pr-2 font-medium sm:pr-4"
+						>
 							{L.status}
-						</th><th class="py-2 pr-4 font-medium">{L.lasted}</th><th
+						</th><th class="py-2 font-medium sm:pr-4">{L.lasted}</th><th
 							class="py-2 font-medium max-sm:hidden"
 						>
 							{L.message}
@@ -501,16 +503,16 @@
 				{#each changes as c, i (i)}
 					<tbody class="border-t">
 						<tr>
-							<td class="py-2 pr-4 whitespace-nowrap tabular-nums">
+							<td class="py-2 pr-2 tabular-nums sm:pr-4 sm:whitespace-nowrap">
 								{fmt.format(new Date(c.time))}
 							</td>
-							<td class="py-2 pr-4 whitespace-nowrap">
+							<td class="py-2 pr-2 whitespace-nowrap sm:pr-4">
 								<StatusBadge status={c.status} />
 								{#if c.previousStatus}<span class="block text-xs text-muted-foreground">
 										{L.from(t.status[c.previousStatus])}
 									</span>{/if}
 							</td>
-							<td class="py-2 pr-4 whitespace-nowrap tabular-nums">{lasted(i)}</td>
+							<td class="py-2 whitespace-nowrap tabular-nums sm:pr-4">{lasted(i)}</td>
 							<td class="py-2 wrap-anywhere text-muted-foreground max-sm:hidden">
 								{c.message ?? ''}
 							</td>

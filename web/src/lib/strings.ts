@@ -139,6 +139,14 @@ const th = {
 			title: 'Container แยกตาม project',
 			containers: (n: number) => `${n} container`,
 			showAll: (n: number) => `ดูทั้ง ${n} project`,
+			hidden: (n: number, problems: number) =>
+				`ไม่ได้แสดง ${n}${problems ? ` มีปัญหา ${problems}` : ''} · ดูทั้งหมด`,
+			choose: 'เลือก project',
+			chooseTitle: 'Project ที่แสดงในภาพรวม',
+			chooseBody: 'จำไว้ในเบราว์เซอร์นี้เท่านั้น',
+			automatic: (max: number) => `เลือกอัตโนมัติ: ไม่เกิน ${max} project โดยให้ตัวที่มีปัญหาขึ้นก่อน`,
+			gone: (n: number) => `อีก ${n} project ที่เลือกไว้ไม่มีใน Docker ตอนนี้ จะแสดงเมื่อกลับมา`,
+			noneShown: 'ไม่มี project ที่เลือกไว้ให้แสดง',
 			more: (n: number) => `+${n} container`,
 			allRunning: 'ทำงานอยู่ทั้งหมด',
 			counts: {
@@ -1202,6 +1210,17 @@ const en: typeof th = {
 			title: 'Containers by project',
 			containers: (n: number) => (n === 1 ? '1 container' : `${n} containers`),
 			showAll: (n: number) => `Show all ${n} projects`,
+			hidden: (n: number, problems: number) =>
+				`${n} not shown${problems ? `, ${problems} with a problem` : ''} · Show all`,
+			choose: 'Choose projects',
+			chooseTitle: 'Projects on the overview',
+			chooseBody: 'Kept in this browser only.',
+			automatic: (max: number) => `Choose automatically: up to ${max}, those with a problem first`,
+			gone: (n: number) =>
+				n === 1
+					? '1 more chosen project is not in Docker now. It is shown when it is back.'
+					: `${n} more chosen projects are not in Docker now. They are shown when they are back.`,
+			noneShown: 'No chosen projects to show',
 			more: (n: number) => `+${n} more`,
 			allRunning: 'All running',
 			counts: {
