@@ -563,8 +563,8 @@
 								<span class="w-24 shrink-0"><StatusBadge status={m.status} /></span>
 								<span class="min-w-0 flex-[1_1_18rem]">
 									<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-										<span class="font-semibold">{m.name}</span>
-										<span class="truncate text-[0.8125rem] text-muted-foreground">
+										<span class="font-semibold wrap-anywhere">{m.name}</span>
+										<span class="truncate text-[0.8125rem] text-muted-foreground" title={m.target}>
 											{t.typeShort[m.type]} · {m.target}
 										</span>
 									</span>
@@ -638,8 +638,8 @@
 								</span>
 								<span class="min-w-0 flex-[1_1_18rem]">
 									<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-										<span class="font-semibold">{m.name}</span>
-										<span class="truncate text-[0.8125rem] text-muted-foreground">
+										<span class="font-semibold wrap-anywhere">{m.name}</span>
+										<span class="truncate text-[0.8125rem] text-muted-foreground" title={m.target}>
 											{t.typeShort[m.type]} · {m.target}
 										</span>
 									</span>
@@ -680,7 +680,10 @@
 								<span class="min-w-0 flex-[1_1_18rem]">
 									<span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
 										<span class="font-semibold wrap-anywhere">{d.name}</span>
-										<span class="truncate text-[0.8125rem] text-muted-foreground">
+										<span
+											class="truncate text-[0.8125rem] text-muted-foreground"
+											title={d.monitors.map((m) => m.name).join(', ')}
+										>
 											{d.monitors.map((m) => m.name).join(', ')}
 										</span>
 									</span>
@@ -719,7 +722,7 @@
 										<span class="font-mono text-[0.84375rem] font-semibold break-all">
 											{c.name}
 										</span>
-										<span class="text-[0.8125rem] text-muted-foreground">
+										<span class="text-[0.8125rem] wrap-anywhere text-muted-foreground">
 											{L.container(c.project)}
 										</span>
 									</span>
@@ -1107,7 +1110,7 @@
 			{/if}
 		</section>
 
-		<div class="grid content-start gap-4">
+		<div class="grid grid-cols-1 content-start gap-4">
 			<MetricCard
 				title={t.memory.host}
 				value={hostPct}
