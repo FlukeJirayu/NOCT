@@ -184,8 +184,10 @@
 	<Command.LinkItem {value} {href} onclick={followed}>
 		<look.icon class="size-4 {look.cls}" aria-hidden="true" />
 		<span class="grid min-w-0 flex-1">
-			<span class="truncate">{name}</span>
-			<span class="truncate text-xs font-normal text-muted-foreground">{detail}</span>
+			<span class="truncate" title={name}>{name}</span>
+			<span class="truncate text-xs font-normal text-muted-foreground" title={detail}>
+				{detail}
+			</span>
 		</span>
 		<span class="shrink-0 text-xs font-medium {look.cls}">{state}</span>
 	</Command.LinkItem>
