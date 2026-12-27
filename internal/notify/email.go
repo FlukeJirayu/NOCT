@@ -99,9 +99,8 @@ func sendEmail(ctx context.Context, cfg EmailConfig, text string) error {
 	if err := w.Close(); err != nil {
 		return mailError("the message", err)
 	}
-	if err := c.Quit(); err != nil {
-		return mailError("QUIT", err)
-	}
+	// The server has the mail. An error from here on would send it again at the retry.
+	_ = c.Quit()
 	return nil
 }
 
