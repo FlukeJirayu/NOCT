@@ -131,7 +131,7 @@
 					style={slot >= 0 ? `background: var(${colorOf(c.name)}); border-color: transparent` : ''}
 					aria-hidden="true"
 				></span>
-				<span class="truncate text-sm">{c.name}</span>
+				<span class="truncate text-sm" title={c.name}>{c.name}</span>
 				{#if c.growth}<TrendingUp
 						class="size-4 shrink-0 text-status-pending"
 						aria-label={L.growing}
@@ -249,7 +249,7 @@
 				{#if growing.length + near.length === 0}
 					<p class="mt-4 text-sm">{L.noWarnings}</p>
 				{:else}
-					<ul class="mt-4 grid gap-2 text-sm">
+					<ul class="mt-4 grid grid-cols-1 gap-2 text-sm">
 						{#each growing as c (c.name)}
 							<li class="flex items-start gap-2">
 								<TrendingUp class="mt-0.5 size-4 shrink-0 text-status-pending" aria-hidden="true" />
@@ -257,6 +257,7 @@
 									<a
 										href={resolve('/containers/[name]', { name: c.name })}
 										class="block truncate font-medium hover:underline"
+										title={c.name}
 									>
 										{c.name}
 									</a>
@@ -279,6 +280,7 @@
 									<a
 										href={resolve('/containers/[name]', { name: c.name })}
 										class="block truncate font-medium hover:underline"
+										title={c.name}
 									>
 										{c.name}
 									</a>
@@ -319,7 +321,7 @@
 								style="background: var({colorOf(name)})"
 								aria-hidden="true"
 							></span>
-							<span class="truncate">{name}</span><X aria-hidden="true" />
+							<span class="truncate" title={name}>{name}</span><X aria-hidden="true" />
 						</Button>
 					{/each}
 					<Button variant="ghost" size="xs" onclick={() => slots.fill(null)}>{L.showHost}</Button>
@@ -379,7 +381,7 @@
 											: ''}"
 										aria-hidden="true"
 									/>
-									<span class="truncate text-sm font-medium">
+									<span class="truncate text-sm font-medium" title={g.project || undefined}>
 										{g.project || t.containers.noProject}
 									</span>
 									<span class="shrink-0 text-xs text-muted-foreground">
