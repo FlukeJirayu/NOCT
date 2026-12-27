@@ -30,13 +30,15 @@ const (
 )
 
 // WatchContainers creates a docker monitor for each new container and deletes it once the
-// container no longer exists (DOCKER_AUTO_MONITOR).
+// container no longer exists. The setting dockerAutoMonitor turns it on and off and is read
+// at every poll; while it is off a poll does nothing.
 // It polls the container list every interval, which needs only the CONTAINERS permission
 // of a socket proxy, unlike the event stream.
 //
 // Rules:
-//   - On the very first run every existing container is recorded as seen and gets
-//     nothing, so turning the feature on does not flood the dashboard.
+//   - On the very first run, and on the first one after the setting is turned on, every
+//     existing container is recorded as seen and gets nothing, so turning the feature on
+//     does not flood the dashboard.
 //   - A new container gets a monitor once it has been running for minUptime without a
 //     restart, so CI jobs and other one-off containers are skipped.
 //   - A name is handled once (store table docker_seen): deleting an auto-created monitor
@@ -48,9 +50,9 @@ const (
 //     a user chose, or kept in a PUT, are never taken out.
 //   - The label noct.monitor=false opts a container out.
 //   - A new container of a Compose project that already has a group monitor joins it.
-//     With byProject, the first new container of a project starts such a group.
-func (s *Server) WatchContainers(ctx context.Context, interval time.Duration, byProject bool) {
-	w := &containerWatch{s: s, byProject: byProject, timeout: pollTimeout, missing: map[string]time.Time{}}
+//     In the mode "project", the first new container of a project starts such a group.
+func (s *Server) WatchContainers(ctx context.Context, interval time.Duration) {
+	w := &containerWatch{s: s, timeout: pollTimeout, missing: map[string]time.Time{}}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -67,7 +69,7 @@ func (s *Server) WatchContainers(ctx context.Context, interval time.Duration, by
 
 type containerWatch struct {
 	s         *Server
-	byProject bool
+	byProject bool                 // of the poll that runs now
 	timeout   time.Duration        // of one poll
 	missing   map[string]time.Time // auto_containers not in the list, since when
 }
@@ -76,9 +78,18 @@ func (w *containerWatch) poll(ctx context.Context, now time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, w.timeout)
 	defer cancel()
 	s := w.s
+	mode, err := s.autoMonitorMode(ctx)
+	if err != nil {
+		return err
+	}
+	if mode == DockerAutoMonitorOff {
+		clear(w.missing) // nobody was looking, so the time missing starts over
+		return nil
+	}
+	w.byProject = mode == DockerAutoMonitorProject
 	list, err := s.Docker.List(ctx)
 	if err != nil {
-		clear(w.missing) // nobody was looking, so the time missing starts over
+		clear(w.missing)
 		return err
 	}
 	if err := w.removeGone(ctx, list, now); err != nil {
@@ -92,7 +103,11 @@ func (w *containerWatch) poll(ctx context.Context, now time.Time) error {
 	mark := func(name string) error {
 		return store.New(s.Store.W).AddDockerSeen(ctx, store.AddDockerSeenParams{Name: name, SeenAt: now.UnixMilli()})
 	}
-	if len(seenList) == 0 {
+	baseline, err := q.AutoMonitorBaseline(ctx)
+	if err != nil {
+		return err
+	}
+	if len(seenList) == 0 || baseline != 0 {
 		// "" is no container name; it records that this first run happened even when
 		// the host has no containers yet.
 		if err := mark(""); err != nil {
@@ -102,6 +117,9 @@ func (w *containerWatch) poll(ctx context.Context, now time.Time) error {
 			if err := mark(c.Name); err != nil {
 				return err
 			}
+		}
+		if err := store.New(s.Store.W).ClearAutoMonitorBaseline(ctx); err != nil {
+			return err
 		}
 		s.Log.Info("auto-monitor: recorded existing containers", "count", len(list))
 		return nil

@@ -97,21 +97,22 @@ func main() {
 		log.Error("config", "err", err)
 		os.Exit(1)
 	}
-	autoMonitor, byProject := false, false
+	autoMonitor := api.DockerAutoMonitorOff
 	if v := os.Getenv("DOCKER_AUTO_MONITOR"); v == "project" {
-		autoMonitor, byProject = true, true
+		autoMonitor = api.DockerAutoMonitorProject
 	} else if v != "" {
-		if autoMonitor, err = strconv.ParseBool(v); err != nil {
+		on, err := strconv.ParseBool(v)
+		if err != nil {
 			log.Error("config", "err", "DOCKER_AUTO_MONITOR must be true, false or project")
 			os.Exit(1)
 		}
+		if on {
+			autoMonitor = api.DockerAutoMonitorContainer
+		}
 	}
-	if autoMonitor && dc == nil {
+	if autoMonitor != api.DockerAutoMonitorOff && dc == nil {
 		log.Error("config", "err", "DOCKER_AUTO_MONITOR needs DOCKER_HOST")
 		os.Exit(1)
-	}
-	if dc != nil {
-		log.Info("docker monitors enabled", "docker_host", os.Getenv("DOCKER_HOST"), "auto_monitor", autoMonitor, "by_project", byProject)
 	}
 
 	rdap, err := domain.NewClient(envOr("RDAP_BOOTSTRAP_URL", domain.DefaultBootstrapURL), *dataDir, version)
@@ -124,7 +125,20 @@ func main() {
 	go sessions.Cleanup(ctx)
 	go purge.New(st, log).Run(ctx)
 	hub := realtime.NewHub()
-	server := &api.Server{Version: version, Store: st, Sessions: sessions, Limiter: &auth.Limiter{}, Hub: hub, Docker: dc, Memory: memory.NewCollector(st, dc, log), Log: log}
+	server := &api.Server{Version: version, Store: st, Sessions: sessions, Limiter: &auth.Limiter{}, Hub: hub, Docker: dc, AutoMonitorDefault: autoMonitor, Memory: memory.NewCollector(st, dc, log), Log: log}
+	if dc != nil {
+		// The settings page overrides DOCKER_AUTO_MONITOR, so say which value is in use.
+		stored, err := store.New(st.R).AutoMonitorMode(ctx)
+		if err != nil {
+			log.Error("read settings", "err", err)
+			os.Exit(1)
+		}
+		mode, source := stored, "settings page"
+		if stored == "" {
+			mode, source = string(autoMonitor), "DOCKER_AUTO_MONITOR"
+		}
+		log.Info("docker monitors enabled", "docker_host", os.Getenv("DOCKER_HOST"), "auto_monitor", mode, "auto_monitor_from", source)
+	}
 	if n, err := store.New(st.R).CountUsers(ctx); err != nil {
 		log.Error("count users", "err", err)
 		os.Exit(1)
@@ -160,8 +174,8 @@ func main() {
 	domainsDone := make(chan struct{})
 	go func() { domain.NewJob(st, rdap, log).Run(ctx); close(domainsDone) }()
 	go server.WatchHealth(ctx, 30*time.Second)
-	if autoMonitor {
-		go server.WatchContainers(ctx, time.Minute, byProject)
+	if dc != nil {
+		go server.WatchContainers(ctx, time.Minute)
 	}
 	apiHandler, err := api.NewHandler(server)
 	if err != nil {

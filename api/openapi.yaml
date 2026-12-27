@@ -2338,20 +2338,37 @@ components:
         starts with `en`; one from before this setting keeps `th`. Applies to alerts from now
         on: an alert that is already queued keeps its language.
 
+    DockerAutoMonitor:
+      type: string
+      enum: ["off", container, project]
+      description: >
+        Whether Noct creates docker monitors by itself. `container`: one for each new
+        container. `project`: one for each Compose project, and one for each container outside
+        Compose. `off`: none, and the monitors it created earlier are left as they are. Until it
+        is changed here, the value comes from `DOCKER_AUTO_MONITOR`. Turning it on does not
+        add monitors for the containers that exist at that moment.
+
     Settings:
       type: object
-      required: [alertLanguage, alertSample]
+      required: [alertLanguage, alertSample, dockerAutoMonitor, dockerConfigured]
       properties:
         alertLanguage: { $ref: "#/components/schemas/AlertLanguage" }
         alertSample:
           type: string
           description: An example alert in that language, as a chat channel gets it
+        dockerAutoMonitor: { $ref: "#/components/schemas/DockerAutoMonitor" }
+        dockerConfigured:
+          type: boolean
+          description: >
+            Whether `DOCKER_HOST` is set. Without it `dockerAutoMonitor` is `off` and cannot be
+            changed.
 
     SettingsInput:
       type: object
       minProperties: 1
       properties:
         alertLanguage: { $ref: "#/components/schemas/AlertLanguage" }
+        dockerAutoMonitor: { $ref: "#/components/schemas/DockerAutoMonitor" }
 
     StatusPage:
       type: object

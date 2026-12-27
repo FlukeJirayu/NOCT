@@ -6,6 +6,7 @@
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import { api } from '#lib/api/client.js';
+	import AutoMonitorSetting from '#lib/components/auto-monitor-setting.svelte';
 	import { isHttpsRequired } from '#lib/api/errors.js';
 	import { copyText } from '#lib/clipboard.js';
 	import type { components } from '#lib/api/schema.js';
@@ -138,6 +139,8 @@
 
 <main class="page">
 	<PageHeader title={L.title} />
+
+	<AutoMonitorSetting settings={data.settings} onretry={() => invalidate('app:settings')} />
 
 	<FormSection title={L.keysTitle} description={L.keysHint}>
 		<div class="grid gap-4">

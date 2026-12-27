@@ -29,6 +29,19 @@ func TestSettings(t *testing.T) {
 	if res := c.do("PUT", "/settings", map[string]any{"alertLanguage": "en", "x": 1}, &s); res.StatusCode != 200 || s.AlertLanguage != En {
 		t.Errorf("with an unknown key too = %d %s, want 200 en", res.StatusCode, s.AlertLanguage)
 	}
+	// Without DOCKER_HOST automatic monitors are off, whatever is stored, and cannot be changed.
+	if err := c.store().SetAutoMonitorMode(t.Context(), "project"); err != nil {
+		t.Fatal(err)
+	}
+	if c.do("GET", "/settings", nil, &s); s.DockerAutoMonitor != DockerAutoMonitorOff || s.DockerConfigured {
+		t.Errorf("without Docker = %s configured=%v, want off and false", s.DockerAutoMonitor, s.DockerConfigured)
+	}
+	if res := c.do("PUT", "/settings", map[string]any{"dockerAutoMonitor": "container", "alertLanguage": "th"}, nil); res.StatusCode != 422 {
+		t.Errorf("turning it on without Docker = %d, want 422", res.StatusCode)
+	}
+	if c.do("GET", "/settings", nil, &s); s.AlertLanguage != En {
+		t.Errorf("a refused change still set the language to %s", s.AlertLanguage)
+	}
 	if res := newClient(t, c.srv).do("GET", "/settings", nil, nil); res.StatusCode != 401 {
 		t.Errorf("without login = %d, want 401", res.StatusCode)
 	}
