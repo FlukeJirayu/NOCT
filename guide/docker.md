@@ -70,7 +70,7 @@ services:
     environment: { CONTAINERS: 1 } # GET /containers/* only; POST stays off
     volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
   noct:
-    image: ghcr.io/flukejirayu/noct:v0.2.0
+    image: ghcr.io/flukejirayu/noct:v0.3.0
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
       DOCKER_AUTO_MONITOR: "true"

@@ -110,7 +110,7 @@ You need a machine with Docker, `amd64` or `arm64`.
    ```bash
    docker run -d --name noct --restart unless-stopped \
      -p 8080:8080 -v noct-data:/data -e TZ=Etc/UTC \
-     ghcr.io/flukejirayu/noct:v0.2.0
+     ghcr.io/flukejirayu/noct:v0.3.0
    ```
 
 2. Get the setup token from its log:
