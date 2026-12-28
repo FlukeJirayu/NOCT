@@ -26,7 +26,7 @@ With `docker run`:
 ```bash
 docker run -d --name noct --restart unless-stopped \
   -p 8080:8080 -v noct-data:/data -e TZ=Etc/UTC \
-  ghcr.io/flukejirayu/noct:v0.2.0
+  ghcr.io/flukejirayu/noct:v0.3.0
 ```
 
 Or with Docker Compose: save [`deploy/compose.yaml`](../deploy/compose.yaml) in an empty
@@ -103,10 +103,10 @@ macOS and Windows (amd64 and arm64), and `checksums.txt` with their SHA-256 sums
 example, on Linux amd64:
 
 ```bash
-curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.2.0/noct_0.2.0_linux_amd64.tar.gz
-curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.2.0/checksums.txt
+curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.3.0/noct_0.3.0_linux_amd64.tar.gz
+curl -fLO https://github.com/FlukeJirayu/NOCT/releases/download/v0.3.0/checksums.txt
 sha256sum -c --ignore-missing checksums.txt
-tar -xzf noct_0.2.0_linux_amd64.tar.gz noct
+tar -xzf noct_0.3.0_linux_amd64.tar.gz noct
 ./noct
 ```
 
