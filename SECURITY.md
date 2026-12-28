@@ -4,7 +4,7 @@
 
 While Noct is below version 1.0, only the
 [latest release](https://github.com/FlukeJirayu/NOCT/releases/latest) gets security fixes.
-Fixes are not backported. Upgrade as described in the [README](README.md#upgrade).
+Fixes are not backported. Upgrade as described in the [install guide](guide/install.md#upgrade).
 
 ## Report a vulnerability
 
@@ -35,7 +35,7 @@ there if you want to be credited.
 In scope: the code in this repository, the published binaries and the image
 `ghcr.io/flukejirayu/noct`.
 
-The [security model](README.md#security-model) in the README describes what Noct protects
+The [security model](guide/security.md#security-model) in the guide describes what Noct protects
 and what it does by design. For example, the admin can make the server probe its own
 network, and notification secrets are stored in plaintext in the database. Those two are
 not vulnerabilities. A way around a protection listed there is.

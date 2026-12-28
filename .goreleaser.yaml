@@ -27,7 +27,7 @@ archives:
       - goos: windows
         formats: [zip]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files: [LICENSE, NOTICE, README.md, licenses/*]
+    files: [LICENSE, NOTICE, README.md, guide/*, licenses/*]
 
 checksum:
   name_template: checksums.txt

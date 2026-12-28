@@ -1,17 +1,17 @@
 # Noct from the published image. Start it with: docker compose up -d
-# The README explains setup, upgrades and every environment variable.
+# The guide (guide/install.md, guide/configuration.md) explains setup, upgrades and every environment variable.
 name: noct
 
 services:
   noct:
     image: ghcr.io/flukejirayu/noct:v0.2.0
-    container_name: noct # the docker commands in the README use this name
+    container_name: noct # the docker commands in the guide use this name
     restart: unless-stopped
     ports: ["8080:8080"]
     volumes: ["noct-data:/data"]
     environment:
       TZ: Etc/UTC # time zone for times in alert messages
-      # Behind a reverse proxy, see "Reverse proxy and HTTPS" in the README:
+      # Behind a reverse proxy, see "Reverse proxy and HTTPS" in guide/configuration.md:
       # With an https PUBLIC_URL, login works only through a proxy listed in TRUSTED_PROXIES.
       # PUBLIC_URL: https://status.example.com
       # TRUSTED_PROXIES: 192.0.2.1
@@ -29,4 +29,4 @@ services:
 
 volumes:
   noct-data:
-    name: noct-data # without the project prefix, as in the README
+    name: noct-data # without the project prefix, as in the guide
